@@ -68,7 +68,7 @@ input[type=text],input[type=password],input[type=file]{font:inherit;color:inheri
 </head>
 <body>
 <div class="wrap">
-<header><div><h1>Apex</h1><p class="sub">Serwer aplikacji nawigacji na tablet · Stacja</p></div><nav><a href="/">Ekran Tab5</a><a href="/apex" class="on">Apex</a></nav></header>
+<header><div><h1>Apex</h1><p class="sub">Serwer aplikacji nawigacji na tablet · Stacja</p></div><nav><a href="/">Ekran Tab5</a><a href="/apex" class="on">Apex</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener">Mapy Apex ↗</a></nav></header>
 <div id="app"><p class="note">Ładuję…</p></div>
 </div>
 <script>
@@ -95,7 +95,7 @@ function render(){const d=D;let h="";
   $("#blog").onclick=f;$("#pin").onkeydown=e=>{if(e.key==="Enter")f()};return}
  const bz=d.biezaca,k=d.kontakt;
  const nowych=UW?UW.filter(u=>!u.zalatwiona).length:null;
- const tabs=`<nav><a href="#" data-tab="apex" class="${TAB==="apex"?"on":""}">Wersje i klucze</a><a href="#" data-tab="uwagi" class="${TAB==="uwagi"?"on":""}">Uwagi${nowych?" ("+nowych+")":""}</a></nav>`;
+ const tabs=`<nav><a href="#" data-tab="apex" class="${TAB==="apex"?"on":""}">Wersje i klucze</a><a href="#" data-tab="uwagi" class="${TAB==="uwagi"?"on":""}">Uwagi${nowych?" ("+nowych+")":""}</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener" title="Agent map Apex na Macu: budowa, stan, publikacja">Budowa map (Mac) ↗</a></nav>`;
  if(TAB==="uwagi"){$("#app").innerHTML=tabs+widokUwag();wiaz();return}
  const kontakt=k?`${esc(k.ts)} · ${esc(k.ip)}${k.wersja?" · Apex "+esc(k.wersja):""}`:"tablet jeszcze się nie połączył";
  h+=`${tabs}${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}
