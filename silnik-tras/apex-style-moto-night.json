@@ -624,13 +624,31 @@
       "class"
      ],
      "city",
-     22,
+     24,
      "town",
-     19,
-     15
+     20,
+     "village",
+     16,
+     14
     ],
     "text-transform": "uppercase",
-    "text-letter-spacing": 0.1
+    "text-letter-spacing": 0.1,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "city",
+     0,
+     "town",
+     1,
+     "village",
+     2,
+     3
+    ],
+    "text-max-width": 8,
+    "text-padding": 4
    },
    "paint": {
     "text-color": "#b9b9be",

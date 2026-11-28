@@ -67,6 +67,10 @@ def main(kind, src, dst):
             props = {"class": "rail"}
         elif kind == "place" and g.get("type") == "Point" and p.get("name"):
             props = {"name": p["name"], "class": p.get("place")}
+            # Ważność nazw: miasta od z6, miasteczka od z8, wsie od z11, dzielnice od z13. Bez tego
+            # --drop-densest-as-needed wycina w gęstych okolicach (Śląsk) także miasta przy oddaleniu.
+            mz = {"city": 6, "town": 8, "village": 11, "suburb": 13}.get(p.get("place"))
+            if mz: out.write(json.dumps({"type": "Feature", "properties": props, "geometry": g, "tippecanoe": {"minzoom": mz}}, ensure_ascii=False)+"\n"); n += 1; props = None
         elif kind == "poi" and g.get("type") == "Point":
             props = {"amenity": p.get("amenity"), "name": p.get("name", "")}
         if props is not None:
