@@ -104,7 +104,7 @@ function render(){const d=D;let h="";
  <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?"ustawiony":"<b style='color:var(--bad)'>NIE ustawiony – tablet dostaje 401</b>"}</span>
  <span>Klucz TomTom</span><span>${d.tomtom_ustawiony?"ustawiony":"brak (korki wyłączone)"}</span></div>
  <p class="note">Tablet pobiera: <span class="mono">/api/nav/apex/app/manifest.json</span>, <span class="mono">…/app/apex.apk</span>, <span class="mono">…/config</span>; wysyła <span class="mono">…/log</span>. Dostęp tylko z sieci domowej.</p></section>
- <section class="card"><h2>Wersje</h2>
+ ${d.apk_aktywne?` <section class="card"><h2>Wersje</h2>
  <div class="tbl"><table><thead><tr><th>Wersja</th><th>Kod</th><th>Dodano</th><th>Rozmiar</th><th>sha256</th><th></th></tr></thead><tbody>
  ${d.wersje.map(x=>`<tr><td style="font-weight:600">${esc(x.versionName)} ${x.versionCode===bz?'<span class="cur">bieżąca</span>':""}</td><td>${x.versionCode}</td><td>${esc(x.dodano)}</td><td>${rozm(x.bytes)}</td><td class="mono">${esc(x.sha256.slice(0,16))}…</td>
  <td style="white-space:nowrap">${x.versionCode===bz?"":`<button type="button" class="b-link" data-bz="${x.versionCode}">Ustaw jako bieżącą</button> · `}<button type="button" class="b-link" data-us="${x.versionCode}" style="color:var(--bad)">Usuń</button></td></tr>`).join("")||'<tr><td colspan="6" class="note">Brak wgranych wersji.</td></tr>'}
@@ -115,7 +115,7 @@ function render(){const d=D;let h="";
  <details><summary class="note">Ręcznie, gdy wersji nie da się odczytać</summary><div class="row2" style="margin-top:8px"><input type="text" id="vc" inputmode="numeric" placeholder="versionCode"><input type="text" id="vn" placeholder="versionName"></div></details>
  <label class="note"><input type="checkbox" id="wym"> wymuś świadomie (niższy/równy kod albo wersja z formularza)</label>
  <div class="bar" id="pasek" hidden><i></i></div>
- <button type="button" class="b-main" id="bwg">Wgraj APK</button></section>
+ <button type="button" class="b-main" id="bwg">Wgraj APK</button></section>`:`<section class="card"><h2>Wersje APK ze Stacji</h2><p class="note">Wyłączone: Apex aktualizuje się z publicznej strony apex-pobieranie. Kod i wgrane wersje zostają; można to włączyć jako zapas.</p><button type="button" class="b-out" id="apkon">Włącz dystrybucję APK ze Stacji</button></section>`}
  <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}</section>
  <section class="card"><h2>Klucze</h2>
  <div><div class="note">Klucz TomTom (korki, zamknięcia; trzymany tylko tu, nie w repo ani w APK)</div><div class="row2"><input type="password" id="ktt" autocomplete="off" placeholder="${d.tomtom_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.tomtomKey):""}"><button type="button" class="b-out" id="pokt">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zt">Zapisz</button></div></div>
@@ -127,6 +127,7 @@ function render(){const d=D;let h="";
  <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="npin" inputmode="numeric" placeholder="nowy PIN (4–12 cyfr)"><button type="button" class="b-out" id="zp">Zmień PIN</button><button type="button" class="b-link" id="wyl">Wyloguj</button></div></section>`;
  $("#app").innerHTML=h;wiaz();
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ on("#apkon",()=>akcja("/api/apex/ustawienia",{apkAktywne:true},"Dystrybucja APK ze Stacji włączona."));
  on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
  on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany."));
  if(MAPA===null)ladujMape();

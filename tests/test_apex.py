@@ -171,6 +171,15 @@ class Apex(unittest.TestCase):
         self.assertTrue(st["tomtom_ustawiony"] and st["klucz_app_ustawiony"])
         self.assertNotIn("TT-123", json.dumps(st))  # stan nie zdradza kluczy
         self.assertEqual(self.js("GET", "/api/nav/apex/config", naglowki=K)[1], {"tomtomKey": "TT-123"})
+        # 1.3.1: dystrybucja APK ze Stacji domyślnie wyłączona (aktualizacje idą z apex-pobieranie); config i dziennik działają
+        s, j = self.js("GET", "/api/nav/apex/app/manifest.json", naglowki=K)
+        self.assertEqual(s, 404)
+        self.assertIn("wyłączona", j["blad"])
+        self.assertEqual(self.zadaj("GET", "/api/nav/apex/app/apex.apk", naglowki=K)[0], 404)
+        self.assertEqual(self.js("POST", "/api/apex/wgraj", apk(vc=1), G)[0], 409)
+        self.assertFalse(self.js("GET", "/api/apex/stan", naglowki=G)[1]["apk_aktywne"])
+        self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"apkAktywne": True}, G)[0], 200)
+        self.assertTrue(self.js("GET", "/api/apex/stan", naglowki=G)[1]["apk_aktywne"])
         # brak wersji: 404
         self.assertEqual(self.zadaj("GET", "/api/nav/apex/app/manifest.json", naglowki=K)[0], 404)
         # walidacja wgrywania

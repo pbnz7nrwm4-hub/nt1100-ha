@@ -532,6 +532,8 @@ def _app(h, metoda, path, q):
         return _json(h, 401, {"blad": "zły albo brak klucza"})
     A.odnotuj_kontakt(h, _ip(h))
     r = path[len("/api/nav/apex"):]
+    if r.startswith("/app/") and not A.ust().get("apkAktywne"):
+        return _json(h, 404, {"blad": "dystrybucja APK ze Stacji jest wyłączona (aktualizacje z apex-pobieranie)"})
     if metoda == "GET" and r == "/app/manifest.json":
         m = A.biezaca()
         if not m:
@@ -578,6 +580,7 @@ def _gui(h, metoda, path, q):
         u = A.ust()
         b = A.biezaca()
         return _json(h, 200, {"zalogowany": True, "pin_ustawiony": True, "wersje": A.lista(),
+                              "apk_aktywne": bool(u.get("apkAktywne")),
                               "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "",
                               "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
@@ -609,6 +612,8 @@ def _gui(h, metoda, path, q):
         A.ustaw_pin(str(d.get("pin") or ""))
         return _json(h, 200, {"ok": True})
     if metoda == "POST" and r == "/wgraj":
+        if not A.ust().get("apkAktywne"):
+            raise BladApex("Dystrybucja APK ze Stacji jest wyłączona (aktualizacje idą z apex-pobieranie). Włącz ją w sekcji Klucze.", 409)
         def liczba(k):
             try:
                 return int(q.get(k, [""])[0])
@@ -645,6 +650,8 @@ def _gui(h, metoda, path, q):
             if len(e) > 200 or re.search(r"\s", e):
                 raise BladApex("Klucz Ekipy wygląda źle (spacje albo za długi).")
             u["ekipaAdmin"] = e
+        if "apkAktywne" in d:
+            u["apkAktywne"] = d["apkAktywne"] is True
         if "mapaUrl" in d:
             a = str(d["mapaUrl"]).strip().rstrip("/")
             if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):

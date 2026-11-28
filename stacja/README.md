@@ -115,3 +115,9 @@ więc przeglądarka nie zna klucza Ekipy. „Załatwione” i „Wróć do nowyc
 Klucz administratora Ekipy (`EKIPA_ADMIN` z pliku env serwisu) wpisujesz w „Klucze”; leży w pliku 0600 jak pozostałe.
 Sekcja „Mapa dla kolegów” pokazuje datę i rozmiar najnowszej paczki z silnika map (adres w „Klucze”); publikację w repozytorium pobierania
 robi Mac – Stacja niczego nie wysyła i nie ma kluczy GitHuba.
+
+## Dystrybucja APK ze Stacji wyłączona (od 1.3.1)
+
+Aplikacja aktualizuje się z publicznej strony apex-pobieranie, więc serwowanie APK ze Stacji jest domyślnie wyłączone: `…/app/manifest.json` i
+`…/app/apex.apk` odpowiadają 404, a wgrywanie jest zablokowane. Kod i wcześniej wgrane wersje zostają; w „Apex” przycisk
+„Włącz dystrybucję APK ze Stacji” przywraca zapas. `…/config` (klucz TomTom) i `…/log` działają jak dotąd.
