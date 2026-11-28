@@ -77,7 +77,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rozm=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.round(b/1024)+" KB";
 let SES=null;try{SES=sessionStorage.getItem("apexSesja")}catch(e){}
-let D=null,KOM="",KOMOK=false,SEK=null,timer=null;
+let D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="apex",UW=null,UWB="",MAPA=null,WSZ=false;
 async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&&!raw)h["Content-Type"]="application/json";
  const r=await fetch(p,b===undefined?{headers:h}:{method:"POST",headers:h,body:raw?b:JSON.stringify(b)});
  const j=await r.json().catch(()=>({}));if(r.status===401&&SES){SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}}
@@ -94,8 +94,11 @@ function render(){const d=D;let h="";
   const f=async()=>{try{const j=await api(nowy?"/api/apex/pin":"/api/apex/login",{pin:$("#pin").value});ustawSesje(j.sesja);KOM="";odswiez()}catch(e){msg(e.message);render()}};
   $("#blog").onclick=f;$("#pin").onkeydown=e=>{if(e.key==="Enter")f()};return}
  const bz=d.biezaca,k=d.kontakt;
+ const nowych=UW?UW.filter(u=>!u.zalatwiona).length:null;
+ const tabs=`<nav><a href="#" data-tab="apex" class="${TAB==="apex"?"on":""}">Wersje i klucze</a><a href="#" data-tab="uwagi" class="${TAB==="uwagi"?"on":""}">Uwagi${nowych?" ("+nowych+")":""}</a></nav>`;
+ if(TAB==="uwagi"){$("#app").innerHTML=tabs+widokUwag();wiaz();return}
  const kontakt=k?`${esc(k.ts)} · ${esc(k.ip)}${k.wersja?" · Apex "+esc(k.wersja):""}`:"tablet jeszcze się nie połączył";
- h+=`${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}
+ h+=`${tabs}${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}
  <section class="card"><h2>Stan</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
  <span>Ostatnie połączenie tabletu</span><span>${kontakt}</span>
  <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?"ustawiony":"<b style='color:var(--bad)'>NIE ustawiony – tablet dostaje 401</b>"}</span>
@@ -113,14 +116,20 @@ function render(){const d=D;let h="";
  <label class="note"><input type="checkbox" id="wym"> wymuś świadomie (niższy/równy kod albo wersja z formularza)</label>
  <div class="bar" id="pasek" hidden><i></i></div>
  <button type="button" class="b-main" id="bwg">Wgraj APK</button></section>
+ <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}</section>
  <section class="card"><h2>Klucze</h2>
  <div><div class="note">Klucz TomTom (korki, zamknięcia; trzymany tylko tu, nie w repo ani w APK)</div><div class="row2"><input type="password" id="ktt" autocomplete="off" placeholder="${d.tomtom_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.tomtomKey):""}"><button type="button" class="b-out" id="pokt">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zt">Zapisz</button></div></div>
+ <div><div class="note">Klucz administratora Ekipy (EKIPA_ADMIN z pliku env serwisu Ekipy; do czytania uwag)</div><div class="row2"><input type="password" id="kek" autocomplete="off" placeholder="${d.ekipa_ustawiona?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.ekipaAdmin):""}"><button type="button" class="b-main" id="zek">Zapisz</button></div></div>
+ <div><div class="note">Adres silnika map (do stanu paczki mapy; np. http://adres:8988)</div><div class="row2"><input type="text" id="kmu" placeholder="http://adres:port" value="${esc(d.mapa_url)}"><button type="button" class="b-main" id="zmu">Zapisz</button></div></div>
  <div><div class="note">Klucz aplikacji (wpisujesz go raz w Apex: Ustawienia → Połączenia; zmiana wymaga wpisania go na tablecie od nowa)</div><div class="row2"><input type="password" id="kap" autocomplete="off" placeholder="${d.klucz_app_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak – wygeneruj"}" value="${SEK?esc(SEK.kluczApp):""}"><button type="button" class="b-out" id="pokk">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zk">Zapisz</button><button type="button" class="b-out" id="gk">Generuj nowy</button></div></div></section>
  <section class="card"><h2>Dziennik z tabletu</h2>
  <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div style="white-space:nowrap">${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}" style="display:inline">Podgląd</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}" style="display:inline">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników – w Apex przycisk „Wyślij dziennik”.</p>'}</div></section>
  <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="npin" inputmode="numeric" placeholder="nowy PIN (4–12 cyfr)"><button type="button" class="b-out" id="zp">Zmień PIN</button><button type="button" class="b-link" id="wyl">Wyloguj</button></div></section>`;
- $("#app").innerHTML=h;
+ $("#app").innerHTML=h;wiaz();
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
+ on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany."));
+ if(MAPA===null)ladujMape();
  on("#bwg",wgraj);on("#wyl",()=>{SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
  on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony."));
  on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany."));
@@ -133,6 +142,27 @@ function render(){const d=D;let h="";
   try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true});msg("Wersja usunięta.",true)}catch(e){if(/wymuś/.test(e.message)&&confirm(e.message+"\n\nUsunąć mimo to?")){try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true,wymus:true});msg("Wersja usunięta.",true)}catch(e2){msg(e2.message)}}else msg(e.message)}odswiez()});
  document.querySelectorAll("[data-pd]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pd)+"?podglad=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
  document.querySelectorAll("[data-pb]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pb),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.pb;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}})}
+function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.tab;KOM="";if(TAB==="uwagi")ladujUwagi();else render()});
+ const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ on("#uwodsw",()=>ladujUwagi());on("#uwwsz",()=>{WSZ=!WSZ;render()});on("#mapaodsw",()=>{MAPA=null;ladujMape()});
+ document.querySelectorAll("[data-uz]").forEach(b=>b.onclick=async()=>{try{await api("/api/apex/uwaga-status",{id:b.dataset.uz,zalatwiona:b.dataset.stan==="1"});await ladujUwagi(true)}catch(e){UWB=e.message;render()}});
+ document.querySelectorAll("img[data-img]").forEach(async im=>{if(im.src)return;try{const r=await fetch("/api/apex/uwaga-plik/"+im.dataset.img,{headers:{"X-Sesja":SES}});if(!r.ok)throw 0;im.src=URL.createObjectURL(await r.blob());im.onclick=()=>window.open(im.src)}catch(e){im.alt="brak obrazu"}})}
+async function ladujUwagi(cicho){if(!cicho){UW=null;UWB="";TAB="uwagi";render()}try{UW=(await api("/api/apex/uwagi")).uwagi;UWB=""}catch(e){UW=[];UWB=e.message}render()}
+async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
+function mapaKarta(){const m=MAPA;if(!m||m.ustawiona===undefined)return '<p class="note">Sprawdzam…</p>';
+ if(!m.ustawiona)return '<p class="note">Wpisz adres silnika map w sekcji Klucze, żeby zobaczyć stan paczki.</p>';
+ const st=m.ok?`<div class="kv"><span>Zbudowana</span><span>${esc(m.built||"?")}</span><span>Rozmiar</span><span>${m.bytes?rozm(m.bytes):"?"}</span><span>sha256</span><span class="mono">${esc((m.sha256||"").slice(0,16))}…</span></div>`:`<p class="msg">${esc(m.blad||"brak danych")}</p>`;
+ return st+'<p class="note">Publikację dla kolegów (repozytorium pobierania) robi Mac: w wątku S6Vi napisz własnymi słowami, że chcesz opublikować najnowszą paczkę mapy. Stacja niczego nie wysyła i nie ma kluczy GitHuba.</p><button type="button" class="b-link" id="mapaodsw">Odśwież stan</button>'}
+function widokUwag(){let h=`${KOM?`<p class="msg">${esc(KOM)}</p>`:""}<section class="card"><div class="row2"><h2 style="flex:1">Uwagi z aplikacji</h2><label class="note"><input type="checkbox" id="uwwsz" ${WSZ?"checked":""}> pokaż załatwione</label><button type="button" class="b-out" id="uwodsw">Odśwież</button></div>`;
+ if(UWB)h+=`<p class="msg">${esc(UWB)}</p>`;
+ if(UW===null)h+='<p class="note">Ładuję…</p>';
+ else{const l=UW.filter(u=>WSZ||!u.zalatwiona);
+  h+=l.map(u=>`<div class="card" style="background:var(--bg)"><div class="note">${esc(kiedyTs(u.czas))} · ${esc(u.kto||"anonimowo")}${u.wersja?" · Apex "+esc(u.wersja):""}${u.mapa?" · mapa "+esc(u.mapa):""}${u.urzadzenie?" · "+esc(u.urzadzenie):""}${u.zalatwiona?" · <b>załatwiona "+esc(u.zalatwiona)+"</b>":""}</div>
+   <div style="white-space:pre-wrap">${esc(u.tekst)}</div>
+   <div class="row2">${(u.obrazy||[]).map(n=>`<img data-img="${esc(u.id)}/${esc(n)}" alt="zrzut" style="max-width:160px;max-height:160px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in">`).join("")}</div>
+   <button type="button" class="${u.zalatwiona?"b-out":"b-main"}" data-uz="${esc(u.id)}" data-stan="${u.zalatwiona?0:1}">${u.zalatwiona?"Wróć do nowych":"Załatwione"}</button></div>`).join("")||'<p class="note">Brak '+(WSZ?"uwag.":"nowych uwag.")+'</p>'}
+ return h+"</section>"}
+const kiedyTs=t=>{if(!t)return"";const d=new Date(t*1000);return d.toLocaleString("pl-PL",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"})};
 async function pokaz(){SEK=await api("/api/apex/sekrety");render()}
 async function akcja(p,b,ok){try{await api(p,b);msg(ok,true)}catch(e){msg(e.message)}odswiez()}
 function wgraj(){const f=$("#plik").files[0];if(!f){msg("Wybierz plik APK.");render();return}

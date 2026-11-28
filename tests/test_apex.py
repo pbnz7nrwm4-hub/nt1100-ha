@@ -13,7 +13,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "stacja"))
@@ -64,6 +64,41 @@ def apk(pakiet="pl.nt1100", vc=2, vn="0.2.0", utf8=True, manifest=True):
             z.writestr("AndroidManifest.xml", axml(pakiet, vc, vn, utf8))
         z.writestr("classes.dex", b"dex" * 1000)
     return b.getvalue()
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 20
+UWAGI = [{"id": "1764357000-aaaa1111", "tekst": "Za mały przycisk", "wersja": "0.3.27", "kto": "Tomek", "czas": 1764357000, "obrazy": ["0.png"]},
+         {"id": "1764358000-bbbb2222", "tekst": "Brak ulicy", "czas": 1764358000, "obrazy": []}]
+
+
+class Obca(BaseHTTPRequestHandler):
+    """Udaje serwis Ekipy (POST /v1/uwagi, /v1/uwaga-plik z X-Admin) i silnik map (GET /apex/manifest.json)."""
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/apex/manifest.json":
+            return self.odp(200, b'{"bytes":123456789,"sha256":"' + b"a" * 64 + b'","built":"2026-11-28T03:00:00Z"}')
+        self.odp(404, b"{}")
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        d = json.loads(self.rfile.read(n) or b"{}")
+        if self.headers.get("X-Admin") != "adm-ekipy":
+            return self.odp(401, b"{}")
+        if self.path == "/v1/uwagi":
+            return self.odp(200, json.dumps({"uwagi": UWAGI}).encode())
+        if self.path == "/v1/uwaga-plik" and d == {"id": UWAGI[0]["id"], "plik": "0.png"}:
+            return self.odp(200, PNG, "image/png")
+        self.odp(404, b"{}")
+
+    def odp(self, kod, t, typ="application/json"):
+        self.send_response(kod)
+        self.send_header("Content-Type", typ)
+        self.send_header("Content-Length", str(len(t)))
+        self.end_headers()
+        self.wfile.write(t)
 
 
 class Apex(unittest.TestCase):
@@ -214,6 +249,57 @@ class Apex(unittest.TestCase):
         # strona
         s, h, t = self.zadaj("GET", "/apex")
         self.assertTrue(s == 200 and b"Wgraj APK" in t)
+
+    def test_uwagi_i_mapa(self):
+        obca = ThreadingHTTPServer(("127.0.0.1", 0), Obca)
+        threading.Thread(target=obca.serve_forever, daemon=True).start()
+        adres = "http://127.0.0.1:%d" % obca.server_port
+        stara = apex.A
+        apex.otworz(tempfile.mkdtemp(prefix="apex-uw-"))
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), S.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.port = srv.server_port
+        apex.EKIPA_URL = adres
+        try:
+            G = {"X-Sesja": self.js("POST", "/api/apex/pin", {"pin": "4821"})[1]["sesja"]}
+            self.assertEqual(self.zadaj("GET", "/api/apex/uwagi")[0], 401)       # bez PIN-u nie
+            s, j = self.js("GET", "/api/apex/uwagi", naglowki=G)                  # bez klucza Ekipy: podpowiedź
+            self.assertEqual(s, 409)
+            self.assertIn("klucz administratora", j["blad"])
+            self.js("POST", "/api/apex/ustawienia", {"ekipaAdmin": "zly"}, G)
+            self.assertIn("odrzucił", self.js("GET", "/api/apex/uwagi", naglowki=G)[1]["blad"])
+            self.js("POST", "/api/apex/ustawienia", {"ekipaAdmin": "adm-ekipy"}, G)
+            lst = self.js("GET", "/api/apex/uwagi", naglowki=G)[1]["uwagi"]
+            self.assertEqual([u["tekst"] for u in lst], ["Brak ulicy", "Za mały przycisk"])  # najnowsze pierwsze
+            self.assertTrue(all(u["zalatwiona"] is None for u in lst))
+            self.assertNotIn("adm-ekipy", json.dumps(self.js("GET", "/api/apex/stan", naglowki=G)[1]))
+            # zrzut przez Stację (przeglądarka nie zna klucza Ekipy)
+            s, h, t = self.zadaj("GET", "/api/apex/uwaga-plik/%s/0.png" % UWAGI[0]["id"], naglowki=G)
+            self.assertEqual((s, t, h["Content-Type"]), (200, PNG, "image/png"))
+            self.assertEqual(self.zadaj("GET", "/api/apex/uwaga-plik/..%2f..%2fx/0.png", naglowki=G)[0], 404)
+            # status załatwione i powrót
+            self.assertEqual(self.js("POST", "/api/apex/uwaga-status", {"id": "zle"}, G)[0], 400)
+            self.js("POST", "/api/apex/uwaga-status", {"id": UWAGI[0]["id"], "zalatwiona": True}, G)
+            lst = self.js("GET", "/api/apex/uwagi", naglowki=G)[1]["uwagi"]
+            self.assertEqual([bool(u["zalatwiona"]) for u in lst], [False, True])
+            self.js("POST", "/api/apex/uwaga-status", {"id": UWAGI[0]["id"], "zalatwiona": False}, G)
+            self.assertFalse(any(u["zalatwiona"] for u in self.js("GET", "/api/apex/uwagi", naglowki=G)[1]["uwagi"]))
+            # serwis Ekipy wyłączony = czytelny błąd, nie awaria
+            apex.EKIPA_URL = "http://127.0.0.1:1"
+            self.assertEqual(self.js("GET", "/api/apex/uwagi", naglowki=G)[0], 502)
+            # stan paczki mapy
+            self.assertEqual(self.js("GET", "/api/apex/mapa", naglowki=G)[1], {"ustawiona": False})
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"mapaUrl": "http://u:p@x/ścieżka"}, G)[0], 400)
+            self.js("POST", "/api/apex/ustawienia", {"mapaUrl": adres + "/"}, G)
+            m = self.js("GET", "/api/apex/mapa", naglowki=G)[1]
+            self.assertEqual((m["ok"], m["bytes"], m["built"]), (True, 123456789, "2026-11-28T03:00:00Z"))
+            self.js("POST", "/api/apex/ustawienia", {"mapaUrl": "http://127.0.0.1:1"}, G)
+            self.assertFalse(self.js("GET", "/api/apex/mapa", naglowki=G)[1]["ok"])
+        finally:
+            apex.EKIPA_URL = "http://127.0.0.1:8765"
+            apex.A = stara
+            srv.shutdown()
+            obca.shutdown()
 
     def test_blokada_pinu(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-pin-"))

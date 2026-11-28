@@ -21,6 +21,8 @@ import shutil
 import struct
 import threading
 import time
+import urllib.error
+import urllib.request
 import zipfile
 from urllib.parse import parse_qs, urlsplit
 
@@ -30,6 +32,8 @@ MAX_LOG = 5 << 20
 MAX_DZIENNIKOW = 200
 SESJA_S = 12 * 3600
 PODGLAD_B = 200 * 1024
+EKIPA_URL = os.environ.get("STACJA_EKIPA_URL", "http://127.0.0.1:8765")  # serwis Ekipy w tym samym kontenerze
+RE_UWAGA = re.compile(r"[0-9]{10}-[0-9a-f]{8}")
 
 A = None  # jedyna instancja (otwiera ją main Stacji albo test)
 
@@ -357,6 +361,60 @@ class Apex:
                             "kiedy": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(p)))})
         return out
 
+    # ---- uwagi z aplikacji (serwis Ekipy, odczyt kluczem administratora)
+    def ekipa(self, sciezka, dane=None):
+        """POST do serwisu Ekipy z X-Admin; zwraca (typ, bajty). Błędy jako BladApex (bez ujawniania klucza)."""
+        klucz = self.ust().get("ekipaAdmin") or ""
+        if not klucz:
+            raise BladApex("Wpisz klucz administratora Ekipy w sekcji Klucze (EKIPA_ADMIN z pliku env serwisu Ekipy).", 409)
+        r = urllib.request.Request(EKIPA_URL.rstrip("/") + sciezka, data=json.dumps(dane or {}).encode(), method="POST",
+                                   headers={"Content-Type": "application/json", "X-Admin": klucz})
+        try:
+            with urllib.request.urlopen(r, timeout=8) as f:
+                return f.headers.get("Content-Type", ""), f.read(8 << 20)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise BladApex("Serwis Ekipy odrzucił klucz administratora – sprawdź EKIPA_ADMIN.", 409)
+            raise BladApex("Serwis Ekipy: błąd %d." % e.code, 502)
+        except (urllib.error.URLError, OSError):
+            raise BladApex("Serwis Ekipy nie odpowiada (%s)." % EKIPA_URL.split("//")[-1], 502)
+
+    def uwagi(self):
+        _, t = self.ekipa("/v1/uwagi")
+        stan = _wczytaj_json(os.path.join(self.kat, "uwagi_stan.json"), {})
+        out = []
+        for u in json.loads(t).get("uwagi", []):
+            u["zalatwiona"] = stan.get(u.get("id"))
+            out.append(u)
+        out.sort(key=lambda u: u.get("czas") or 0, reverse=True)
+        return out
+
+    def uwaga_status(self, ident, zalatwiona):
+        if not RE_UWAGA.fullmatch(ident or ""):
+            raise BladApex("Zły numer uwagi.")
+        with self.blokada:
+            p = os.path.join(self.kat, "uwagi_stan.json")
+            stan = _wczytaj_json(p, {})
+            if zalatwiona:
+                stan[ident] = _teraz()
+            else:
+                stan.pop(ident, None)
+            _zapisz_json(p, stan)
+
+    # ---- stan paczki mapy (silnik map: www/apex/manifest.json)
+    def mapa(self):
+        adres = (self.ust().get("mapaUrl") or "").rstrip("/")
+        if not adres:
+            return {"ustawiona": False}
+        try:
+            with urllib.request.urlopen(adres + "/apex/manifest.json", timeout=8) as f:
+                m = json.loads(f.read(65536))
+            return {"ustawiona": True, "ok": True, "bytes": m.get("bytes"), "sha256": m.get("sha256"), "built": m.get("built")}
+        except urllib.error.HTTPError as e:
+            return {"ustawiona": True, "ok": False, "blad": "brak paczki mapy (HTTP %d)" % e.code}
+        except (urllib.error.URLError, OSError, ValueError):
+            return {"ustawiona": True, "ok": False, "blad": "silnik map nie odpowiada"}
+
     # ---- kontakt tabletu
     def odnotuj_kontakt(self, h, ip):
         m = re.match(r"Apex/(\S+)", h.headers.get("User-Agent") or "")
@@ -520,12 +578,32 @@ def _gui(h, metoda, path, q):
         u = A.ust()
         b = A.biezaca()
         return _json(h, 200, {"zalogowany": True, "pin_ustawiony": True, "wersje": A.lista(),
+                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "",
                               "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
                               "dzienniki": A.dzienniki()})
     if metoda == "GET" and r == "/sekrety":
         u = A.ust()
-        return _json(h, 200, {"tomtomKey": u.get("tomtomKey") or "", "kluczApp": u.get("kluczApp") or ""})
+        return _json(h, 200, {"tomtomKey": u.get("tomtomKey") or "", "kluczApp": u.get("kluczApp") or "",
+                              "ekipaAdmin": u.get("ekipaAdmin") or ""})
+    if metoda == "GET" and r == "/uwagi":
+        return _json(h, 200, {"uwagi": A.uwagi()})
+    if metoda == "GET" and r == "/mapa":
+        return _json(h, 200, A.mapa())
+    m = re.fullmatch(r"/uwaga-plik/([0-9]{10}-[0-9a-f]{8})/([0-3]\.(?:jpg|png))", r)
+    if metoda == "GET" and m:
+        typ, dane = A.ekipa("/v1/uwaga-plik", {"id": m.group(1), "plik": m.group(2)})
+        h.send_response(200)
+        h.send_header("Content-Type", "image/png" if m.group(2).endswith("png") else "image/jpeg")
+        h.send_header("Content-Length", str(len(dane)))
+        h.send_header("X-Content-Type-Options", "nosniff")
+        h.end_headers()
+        h.wfile.write(dane)
+        return
+    if metoda == "POST" and r == "/uwaga-status":
+        d = _cialo(h)
+        A.uwaga_status(str(d.get("id") or ""), d.get("zalatwiona") is True)
+        return _json(h, 200, {"ok": True})
     if metoda == "POST" and r == "/pin":
         d = _cialo(h)
         A.ustaw_pin(str(d.get("pin") or ""))
@@ -562,6 +640,16 @@ def _gui(h, metoda, path, q):
             if len(k) < 12 or len(k) > 200 or re.search(r"\s", k):
                 raise BladApex("Klucz aplikacji: min. 12 znaków, bez spacji.")
             u["kluczApp"] = k
+        if "ekipaAdmin" in d:
+            e = str(d["ekipaAdmin"]).strip()
+            if len(e) > 200 or re.search(r"\s", e):
+                raise BladApex("Klucz Ekipy wygląda źle (spacje albo za długi).")
+            u["ekipaAdmin"] = e
+        if "mapaUrl" in d:
+            a = str(d["mapaUrl"]).strip().rstrip("/")
+            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
+                raise BladApex("Adres silnika map: http://adres:port (bez ścieżki i hasła).")
+            u["mapaUrl"] = a
         A.zapisz_ust(u)
         return _json(h, 200, {"ok": True})
     m = re.fullmatch(r"/dziennik/(apex-[\w.\-]+\.(?:txt|zip))", r)

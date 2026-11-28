@@ -106,3 +106,12 @@ na kontenerze (`pct enter 140`) uruchom `stacja-zrodlo <adres repozytorium> <adr
 (Enter = bez klucza). Polecenie sprawdza, czy da się pobrać gałąź `main`; jeśli nie, przywraca poprzednie źródło. Zapisuje
 `/etc/stacja/zrodlo`, `zrodlo_ca`, `zrodlo_klucz` (klucz nie trafia do argumentów procesów ani do repozytorium) i uruchamia instalator.
 `stacja-zrodlo` bez argumentów wraca do GitHuba. Instalacja pierwsza (jeszcze bez polecenia) i tak idzie z GitHuba.
+
+## Uwagi od kolegów i stan mapy (od 1.3.0)
+
+Zakładka „Uwagi” w `/apex` (za PIN-em) pokazuje uwagi wysłane z aplikacji do serwisu Ekipy w tym samym kontenerze
+(domyślnie `http://127.0.0.1:8765`, zmiana: `STACJA_EKIPA_URL`): tekst, kto, wersja, mapa, urządzenie i zrzuty. Zrzuty pobiera Stacja,
+więc przeglądarka nie zna klucza Ekipy. „Załatwione” i „Wróć do nowych” zapisują stan tylko w Stacji (serwis Ekipy niczego nie traci).
+Klucz administratora Ekipy (`EKIPA_ADMIN` z pliku env serwisu) wpisujesz w „Klucze”; leży w pliku 0600 jak pozostałe.
+Sekcja „Mapa dla kolegów” pokazuje datę i rozmiar najnowszej paczki z silnika map (adres w „Klucze”); publikację w repozytorium pobierania
+robi Mac – Stacja niczego nie wysyła i nie ma kluczy GitHuba.
