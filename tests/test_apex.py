@@ -268,6 +268,8 @@ class Apex(unittest.TestCase):
         # strona
         s, h, t = self.zadaj("GET", "/apex")
         self.assertTrue(s == 200 and b"Wgraj APK" in t)
+        s, h, t = self.zadaj("GET", "/qrcode.js")   # biblioteka QR serwowana lokalnie
+        self.assertTrue(s == 200 and b"qrcode" in t and "javascript" in h["Content-Type"])
 
     def test_uwagi_i_mapa(self):
         obca = ThreadingHTTPServer(("127.0.0.1", 0), Obca)
