@@ -6,6 +6,16 @@
 set -euo pipefail
 PORT="${1:-8990}"
 REPO=https://github.com/pbnz7nrwm4-hub/nt1100-ha
+# 1.2.1: źródłem kodu jest Forgejo (GitHub to lustro). Adres, certyfikat i klucz Forgejo ustawia polecenie stacja-zrodlo
+# (pliki w /etc/stacja, poza repozytorium – adres jest prywatny); bez nich Stacja pobiera z GitHuba jak dotąd.
+[ -s /etc/stacja/zrodlo ] && REPO=$(head -n1 /etc/stacja/zrodlo)
+gitz() {   # git z certyfikatem i kluczem Forgejo (klucz w środowisku, nie w argumentach procesu)
+  ( [ -s /etc/stacja/zrodlo_ca ] && export GIT_SSL_CAINFO=/etc/stacja/zrodlo_ca
+    if [ -s /etc/stacja/zrodlo_klucz ]; then
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $(cat /etc/stacja/zrodlo_klucz)"
+    fi
+    git "$@" )
+}
 KOD=/opt/stacja
 DANE=/var/lib/stacja
 ENV=/etc/stacja/stacja.env
@@ -23,9 +33,10 @@ chown root:stacja /etc/stacja
 chmod 750 /etc/stacja
 
 if [ -d "$KOD/.git" ]; then
-  git -C "$KOD" fetch -q --depth 1 origin main && git -C "$KOD" reset -q --hard origin/main
+  git -C "$KOD" remote set-url origin "$REPO"
+  gitz -C "$KOD" fetch -q --depth 1 origin main && git -C "$KOD" reset -q --hard origin/main
 else
-  git clone -q --depth 1 --branch main "$REPO" "$KOD"
+  gitz clone -q --depth 1 --branch main "$REPO" "$KOD"
 fi
 
 # esptool w osobnym środowisku (bez mieszania z pakietami systemu)
@@ -84,14 +95,43 @@ chmod 750 /usr/local/sbin/stacja-klucz
 # pct enter daje PATH bez /usr/local (tylko /sbin:/bin:/usr/sbin:/usr/bin) – skrót w /usr/sbin
 ln -sf /usr/local/sbin/stacja-klucz /usr/local/bin/stacja-klucz; ln -sf /usr/local/sbin/stacja-klucz /usr/sbin/stacja-klucz
 
+# Wybór źródła kodu: stacja-zrodlo <adres repozytorium> [adres certyfikatu CA]; bez argumentów wraca do GitHuba.
+cat > /usr/local/sbin/stacja-zrodlo <<'EOT'
+#!/bin/bash
+set -euo pipefail
+cd /etc/stacja
+if [ $# -eq 0 ]; then rm -f zrodlo zrodlo_ca zrodlo_klucz; echo "Źródło: GitHub (domyślne)."; exec bash /opt/stacja/stacja/instaluj.sh; fi
+umask 027
+cp -a zrodlo zrodlo.stare 2>/dev/null || true; cp -a zrodlo_ca zrodlo_ca.stare 2>/dev/null || true; cp -a zrodlo_klucz zrodlo_klucz.stare 2>/dev/null || true
+printf '%s\n' "$1" > zrodlo
+if [ -n "${2:-}" ]; then curl -fsSL "$2" -o zrodlo_ca; else rm -f zrodlo_ca; fi
+read -rsp "Klucz do Forgejo (tylko odczyt; Enter = bez klucza): " K; echo
+if [ -n "$K" ]; then printf '%s' "$K" > zrodlo_klucz; else rm -f zrodlo_klucz; fi
+chown root:stacja zrodlo* 2>/dev/null || true; chmod 640 zrodlo*
+G() { ( [ -s zrodlo_ca ] && export GIT_SSL_CAINFO=/etc/stacja/zrodlo_ca
+        [ -s zrodlo_klucz ] && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $(cat zrodlo_klucz)"
+        git "$@" ); }
+if ! G ls-remote "$1" main | grep -q refs/heads/main; then
+  echo "NIE DZIAŁA: nie mogę pobrać gałęzi main z tego adresu (adres, certyfikat albo klucz). Przywracam poprzednie źródło."
+  for f in zrodlo zrodlo_ca zrodlo_klucz; do if [ -e $f.stare ]; then mv -f $f.stare $f; else rm -f $f; fi; done
+  exit 1
+fi
+rm -f zrodlo.stare zrodlo_ca.stare zrodlo_klucz.stare
+exec bash /opt/stacja/stacja/instaluj.sh
+EOT
+chmod 750 /usr/local/sbin/stacja-zrodlo
+ln -sf /usr/local/sbin/stacja-zrodlo /usr/sbin/stacja-zrodlo
+
 # Aktualizacja kodu: co godzinę z main; restart tylko, gdy zmienił się katalog stacja/ i nic się nie wgrywa.
 cat > /usr/local/sbin/stacja-aktualizuj <<EOT
 #!/bin/bash
 set -euo pipefail
 cd $KOD
+$(declare -f gitz)
+[ -s /etc/stacja/zrodlo ] && git remote set-url origin "\$(head -n1 /etc/stacja/zrodlo)"
 PRZED=\$(git rev-parse HEAD:stacja)
 INST=\$(git rev-parse HEAD:stacja/instaluj.sh)
-git fetch -q --depth 1 origin main
+gitz fetch -q --depth 1 origin main
 git reset -q --hard origin/main
 PO=\$(git rev-parse HEAD:stacja)
 rm -f $DANE/aktualizuj

@@ -98,3 +98,11 @@ brak wersji), `GET …/app/apex.apk` (Range: 206/416), `GET …/config` (`{"tomt
 nazwa z datą i wersją z `User-Agent: Apex/<wersja>`), `POST …/route.ntr` (501). Dzienniki: `/var/lib/stacja/apex/dzienniki/`
 (ostatnie 200), w GUI podgląd i pobranie. Pliki wersji: `/var/lib/stacja/apex/wersje/<versionCode>/` (kopia katalogu danych Stacji
 obejmuje je razem z resztą).
+
+## Źródło kodu: Forgejo (od 1.2.1)
+
+Kod Stacji pochodzi z Forgejo (źródło prawdy); GitHub jest lustrem. Adres Forgejo jest prywatny, więc nie ma go w repozytorium:
+na kontenerze (`pct enter 140`) uruchom `stacja-zrodlo <adres repozytorium> <adres certyfikatu CA>`, potem wklej klucz tylko do odczytu
+(Enter = bez klucza). Polecenie sprawdza, czy da się pobrać gałąź `main`; jeśli nie, przywraca poprzednie źródło. Zapisuje
+`/etc/stacja/zrodlo`, `zrodlo_ca`, `zrodlo_klucz` (klucz nie trafia do argumentów procesów ani do repozytorium) i uruchamia instalator.
+`stacja-zrodlo` bez argumentów wraca do GitHuba. Instalacja pierwsza (jeszcze bez polecenia) i tak idzie z GitHuba.
