@@ -134,3 +134,9 @@ Aplikacja aktualizuje się z publicznej strony apex-pobieranie, więc serwowanie
   „Test: ceny paliw w pobliżu” w „Klucze” pokazuje, czy Google daje ceny w Polsce – bez tego testu nie zakładaj, że działa.
 - **Dziennik:** przy pliku tekstowym „Pokaż Claude” (liczba błędów, pierwsze błędy, końcówka do ok. 9 tys. znaków).
 - **Stan usług:** Ekipa, silnik map, liczba zapytań Google dziś.
+
+## Agent map (od 1.4.2)
+
+W „Mapa dla kolegów” Stacja prowadzi do strony agenta map (adres w „Klucze”, nie w repozytorium) i pokazuje podgląd jego stanu z `status.json`
+(adres w „Klucze”; wyświetla pola proste bez zgadywania ich znaczenia). Sterowanie (zbuduj, wstrzymaj, opublikuj po potwierdzeniu) zostaje
+w aplikacji agenta; Stacja niczego nie duplikuje. Przyciski wołające API agenta z poziomu Stacji dojdą, gdy będzie opisane to API (klucz/PIN).

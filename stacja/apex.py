@@ -523,6 +523,25 @@ class Apex:
         l = _wczytaj_json(os.path.join(self.kat, "places_licznik.json"), {})
         return l.get("n", 0) if l.get("dzien") == time.strftime("%Y-%m-%d") else 0
 
+    # ---- stan agenta map (status.json z Maca; wyświetlany ogólnie, bez zgadywania pól)
+    def agent_status(self):
+        adres = self.ust().get("agentStatusUrl") or ""
+        if not adres:
+            return {"ustawiony": False}
+        try:
+            with urllib.request.urlopen(adres, timeout=5) as f:
+                j = json.loads(f.read(128 << 10))
+        except urllib.error.HTTPError as e:
+            return {"ustawiony": True, "ok": False, "blad": "agent: HTTP %d" % e.code}
+        except (urllib.error.URLError, OSError, ValueError):
+            return {"ustawiony": True, "ok": False, "blad": "agent map nie odpowiada"}
+        pola = []
+        if isinstance(j, dict):
+            for k, v in list(j.items())[:30]:
+                if isinstance(v, (str, int, float, bool)) or v is None:
+                    pola.append([str(k)[:40], "" if v is None else str(v)[:200]])
+        return {"ustawiony": True, "ok": True, "pola": pola}
+
     # ---- stan usług
     def stan_uslug(self):
         out = {}
@@ -731,7 +750,7 @@ def _gui(h, metoda, path, q):
         return _json(h, 200, {"zalogowany": True, "pin_ustawiony": True, "wersje": A.lista(),
                               "apk_aktywne": bool(u.get("apkAktywne")), "places_ustawiony": bool(u.get("googlePlacesKey")),
                               "places_limit": int(u.get("placesLimitDobowy") or 200), "kopie": A.kopie(),
-                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "",
+                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "agent_status_url": u.get("agentStatusUrl") or "",
                               "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
                               "dzienniki": A.dzienniki()})
@@ -757,6 +776,8 @@ def _gui(h, metoda, path, q):
         if not p:
             return _json(h, 404, {"blad": "nie ma"})
         return _plik(h, p, "application/json", os.path.getsize(p), m.group(1))
+    if metoda == "GET" and r == "/agent-status":
+        return _json(h, 200, A.agent_status())
     if metoda == "GET" and r == "/mapa":
         return _json(h, 200, A.mapa())
     m = re.fullmatch(r"/uwaga-plik/([0-9]{10}-[0-9a-f]{8})/([0-3]\.(?:jpg|png))", r)
@@ -829,6 +850,16 @@ def _gui(h, metoda, path, q):
             if not 1 <= n <= 5000:
                 raise BladApex("Limit dobowy: 1–5000.")
             u["placesLimitDobowy"] = n
+        if "agentMapUrl" in d:
+            a = str(d["agentMapUrl"]).strip()
+            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):
+                raise BladApex("Adres agenta map: http://adres:port/ścieżka (bez hasła i parametrów).")
+            u["agentMapUrl"] = a
+        if "agentStatusUrl" in d:
+            a = str(d["agentStatusUrl"]).strip()
+            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):
+                raise BladApex("Adres statusu agenta: http://adres:port/status.json (bez hasła i parametrów).")
+            u["agentStatusUrl"] = a
         if "apkAktywne" in d:
             u["apkAktywne"] = d["apkAktywne"] is True
         if "mapaUrl" in d:

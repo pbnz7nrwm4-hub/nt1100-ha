@@ -78,6 +78,8 @@ class Obca(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/status.json":
+            return self.odp(200, json.dumps({"etap": "czeka", "ostatnia_budowa": "2026-11-20", "postep": 0.5, "zagniezdzone": {"a": 1}}).encode())
         if self.path == "/apex/manifest.json":
             return self.odp(200, b'{"bytes":123456789,"sha256":"' + b"a" * 64 + b'","built":"2026-11-28T03:00:00Z"}')
         self.odp(404, b"{}")
@@ -314,6 +316,18 @@ class Apex(unittest.TestCase):
             self.js("POST", "/api/apex/ustawienia", {"mapaUrl": adres + "/"}, G)
             m = self.js("GET", "/api/apex/mapa", naglowki=G)[1]
             self.assertEqual((m["ok"], m["bytes"], m["built"]), (True, 123456789, "2026-11-28T03:00:00Z"))
+            # adres agenta map (przycisk w GUI): walidacja i zapis
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": "javascript:alert(1)"}, G)[0], 400)
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": "http://u:p@x/a"}, G)[0], 400)
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": "http://127.0.0.1:8091/apex-mapy"}, G)[0], 200)
+            self.assertEqual(self.js("GET", "/api/apex/stan", naglowki=G)[1]["agent_map_url"], "http://127.0.0.1:8091/apex-mapy")
+            # stan agenta map: ogólny podgląd pól prostych
+            self.assertEqual(self.js("GET", "/api/apex/agent-status", naglowki=G)[1], {"ustawiony": False})
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentStatusUrl": adres + "/status.json"}, G)[0], 200)
+            st = self.js("GET", "/api/apex/agent-status", naglowki=G)[1]
+            self.assertEqual((st["ok"], st["pola"]), (True, [["etap", "czeka"], ["ostatnia_budowa", "2026-11-20"], ["postep", "0.5"]]))
+            self.js("POST", "/api/apex/ustawienia", {"agentStatusUrl": "http://127.0.0.1:1/status.json"}, G)
+            self.assertFalse(self.js("GET", "/api/apex/agent-status", naglowki=G)[1]["ok"])
             self.js("POST", "/api/apex/ustawienia", {"mapaUrl": "http://127.0.0.1:1"}, G)
             self.assertFalse(self.js("GET", "/api/apex/mapa", naglowki=G)[1]["ok"])
         finally:
