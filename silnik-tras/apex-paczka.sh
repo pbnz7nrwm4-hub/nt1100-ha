@@ -25,8 +25,13 @@ echo "$(date '+%F %T') apex: kafle i style"
 "$BIN/apex-build.sh" "$PBF" "$TMP/paczka" "$GLYPHS"
 echo "$(date '+%F %T') apex: core z mapy ekranu"
 cp -R "$WWW/mapa/." "$TMP/paczka/core/"
+echo "$(date '+%F %T') apex: adresy miejsc, ciekawe miejsca, opis paczki"
+python3 "$BIN/apex-dodatki.py" "$TMP/paczka" --poi "$KAT/dane/apex-poi.json" --miejsca "$WWW/miejsca.json" \
+  --region "${MAPA_APEX_NAZWA:-}"
 echo "$(date '+%F %T') apex: zip"
-( cd "$TMP/paczka" && zip -0 -q -r "$TMP/map.zip" manifest.json map.pmtiles style.json style-moto-day.json style-moto-night.json style-car-day.json style-car-night.json glyphs core )
+( cd "$TMP/paczka" && DODATKI=""
+  for f in poi.json ciekawe.json; do [ -s "$f" ] && DODATKI="$DODATKI $f"; done
+  zip -0 -q -r "$TMP/map.zip" manifest.json map.pmtiles style.json style-moto-day.json style-moto-night.json style-car-day.json style-car-night.json glyphs core $DODATKI )
 BYTES=$(stat -c %s "$TMP/map.zip")
 SHA=$(sha256sum "$TMP/map.zip" | cut -d' ' -f1)
 printf '{"bytes":%s,"sha256":"%s","built":"%s"}\n' "$BYTES" "$SHA" "$(date -u +%FT%TZ)" > "$TMP/manifest.json"

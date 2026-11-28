@@ -1443,6 +1443,34 @@ def poi_kind(tags):
     return None
 
 
+POI_SUBTYPES = ("restaurant", "fast_food", "cafe", "ice_cream", "bar", "pub")
+
+
+def poi_extra(tags):
+    """Adres i podtyp miejsca dla aplikacji Apex (poi.json): {"addr": "Ulica 5, Miasto", "sub": "fast_food"} albo None."""
+    street = (tags.get("addr:street") or tags.get("addr:place") or "").strip()
+    number = (tags.get("addr:housenumber") or "").strip()
+    city = (tags.get("addr:city") or "").strip()
+    first = " ".join(x for x in (street, number) if x) if street else ""
+    addr = ", ".join(x for x in (first, city if city != street else "") if x)
+    sub = tags.get("amenity") if tags.get("amenity") in POI_SUBTYPES else ""
+    out = {}
+    if addr:
+        out["addr"] = addr[:140]
+    if sub:
+        out["sub"] = sub
+    return out or None
+
+
+def write_poi_extras(extras, path):
+    """poi.json: tablica rekordów {latE6, lonE6, addr?, sub?}, klucz = współrzędne punktu jak w mapie (×1e6)."""
+    rows = [dict(latE6=k[0], lonE6=k[1], **v) for k, v in sorted(extras.items())]
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    return len(rows)
+
+
 def add_poi_index(src, work, out, towns):
     """Spis nazwanych miejsc (a_poi.nta) do szukania po nazwie offline; zwraca [nazwa, bajty, crc32]."""
     t0 = time.time()
@@ -1465,6 +1493,7 @@ def add_poi_index(src, work, out, towns):
 
     rows = []
     seen = set()
+    extras = {}
     with subprocess.Popen(["osmium", "export", ppbf, "-f", "geojsonseq"], stdout=subprocess.PIPE, text=True,
                           bufsize=1 << 20) as p:
         for line in p.stdout:
@@ -1475,10 +1504,15 @@ def add_poi_index(src, work, out, towns):
             tags = f.get("properties") or {}
             kind = poi_kind(tags)
             name = (tags.get("name") or tags.get("brand") or tags.get("operator") or "").strip()
-            if kind is None or not name:
+            if kind is None:
                 continue
             pt = feature_point(f.get("geometry") or {})
             if not pt:
+                continue
+            extra = poi_extra(tags)
+            if extra:
+                extras[(int(round(pt[0] * 1e6)), int(round(pt[1] * 1e6)))] = extra
+            if not name:
                 continue
             key = (name, kind, round(pt[0], 3), round(pt[1], 3))   # obszar i punkt tego samego miejsca
             if key in seen:
@@ -1494,6 +1528,8 @@ def add_poi_index(src, work, out, towns):
         data += bstr(words) + bstr(name) + bstr(city) + struct.pack("<Bii", kind, lat, lon)
     with open(os.path.join(out, "a_poi.nta"), "wb") as f:
         f.write(data)
+    if os.environ.get("MAPA_APEX_POI"):   # tylko dla paczki Apex; mapa na ekran zostaje bez zmian
+        write_poi_extras(extras, os.environ["MAPA_APEX_POI"])
     os.remove(ppbf)
     print("miejsca z nazwą: %d, %.1f MB (%.0f s)" % (len(rows), len(data) / 1e6, time.time() - t0), flush=True)
     return ["a_poi.nta", len(data), binascii.crc32(bytes(data))]
