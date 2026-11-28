@@ -73,6 +73,7 @@ class Publikacja(unittest.TestCase):
             out = os.path.join(d, "out")
             e = publikuj.przygotuj(src, out, "polska", "Polska", "https://example.org/w/", czesc=1000, data="2026-11-28")
             self.assertEqual([1000, 1000, 500], [c["bytes"] for c in e["czesci"]])
+            self.assertEqual("https://example.org/w/apex-polska-2026-11-28.zip", e["url"])
             joined = b"".join(Path(out, c["url"].rsplit("/", 1)[1]).read_bytes() for c in e["czesci"])
             self.assertEqual(body, joined)
             self.assertEqual(hashlib.sha256(body).hexdigest(), e["sha256"])

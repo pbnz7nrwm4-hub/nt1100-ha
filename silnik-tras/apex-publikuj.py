@@ -50,11 +50,10 @@ def przygotuj(src, out, ident, nazwa, baza, czesc=1900 << 20, data=None):
             parts.append({"url": baza + name, "bytes": n, "sha256": h.hexdigest()})
             if n < czesc:
                 break
-    entry = {"id": ident, "nazwa": nazwa, "data": data, "bytes": size, "sha256": whole.hexdigest()}
+    # "url" jest wymagany przez aplikację także przy podziale (wtedy pobiera części, a adres całości jest tylko nazwą)
+    entry = {"id": ident, "nazwa": nazwa, "data": data, "bytes": size, "sha256": whole.hexdigest(), "url": baza + stem}
     if split:
         entry["czesci"] = parts
-    else:
-        entry["url"] = parts[0]["url"]
     with open(os.path.join(out, "wpis-%s.json" % ident), "w", encoding="utf-8") as f:
         json.dump(entry, f, ensure_ascii=False, indent=2)
     return entry
