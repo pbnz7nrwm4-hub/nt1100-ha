@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import apex  # 1.2.0: serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu)
 
-WERSJA = "1.3.2"
+WERSJA = "1.4.3"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 BUDOWY = os.path.join(KAT, "budowy")
 DZIENNIKI = os.path.join(KAT, "dzienniki")
@@ -617,6 +617,9 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if apex.obsluz(self, "GET"):
             return
+        if path == "/qrcode.js":   # biblioteka kodów QR (MIT, qrcode-generator 1.4.4), bez zależności od internetu
+            with open(os.path.join(WWW, "qrcode.js"), "rb") as f:
+                return self.wyslij(200, f.read(), "application/javascript; charset=utf-8")
         if path == "/apex":
             with open(os.path.join(WWW, "apex.html"), "rb") as f:
                 return self.wyslij(200, f.read(), "text/html; charset=utf-8")

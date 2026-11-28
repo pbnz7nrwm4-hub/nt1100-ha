@@ -33,6 +33,10 @@ MAX_DZIENNIKOW = 200
 SESJA_S = 12 * 3600
 PODGLAD_B = 200 * 1024
 EKIPA_URL = os.environ.get("STACJA_EKIPA_URL", "http://127.0.0.1:8765")  # serwis Ekipy w tym samym kontenerze
+PLACES_URL = os.environ.get("STACJA_PLACES_URL", "https://places.googleapis.com/v1/places:searchNearby")
+MAX_KOPIA = 2 << 20
+KOPII = 10
+RE_KLUCZ_USTAWIEN = re.compile(r"[A-Za-z0-9_.\-]{1,60}")
 RE_UWAGA = re.compile(r"[0-9]{10}-[0-9a-f]{8}")
 
 A = None  # jedyna instancja (otwiera ją main Stacji albo test)
@@ -415,12 +419,155 @@ class Apex:
         except (urllib.error.URLError, OSError, ValueError):
             return {"ustawiona": True, "ok": False, "blad": "silnik map nie odpowiada"}
 
+    # ---- ustawienia aplikacji (trafiają do tabletu w /config)
+    def ustawienia_app(self):
+        return self.ust().get("ustawieniaApp") or {}
+
+    def zapisz_ustawienia_app(self, d):
+        if not isinstance(d, dict) or len(d) > 50:
+            raise BladApex("Ustawienia: obiekt, najwyżej 50 pól.")
+        czyste = {}
+        for k, v in d.items():
+            if not RE_KLUCZ_USTAWIEN.fullmatch(str(k)) or isinstance(v, (dict, list)) or len(str(v)) > 200:
+                raise BladApex("Złe pole ustawień: %s (nazwa A–Z, 0–9, _.-; wartość tekst do 200 znaków)." % str(k)[:30])
+            czyste[str(k)] = v if isinstance(v, (bool, int, float)) else str(v)
+        u = self.ust()
+        u["ustawieniaApp"] = czyste
+        self.zapisz_ust(u)
+
+    # ---- kopia tras i ulubionych z tabletu
+    def zapisz_kopie(self, h):
+        n = int(h.headers.get("Content-Length") or 0)
+        if n <= 0:
+            raise BladApex("Pusta kopia.")
+        if n > MAX_KOPIA:
+            h.close_connection = True
+            raise BladApex("Kopia za duża (limit 2 MB).", 413)
+        dane = h.rfile.read(n)
+        try:
+            json.loads(dane)
+        except ValueError:
+            raise BladApex("Kopia musi być poprawnym JSON-em.")
+        d = os.path.join(self.kat, "kopie")
+        os.makedirs(d, mode=0o750, exist_ok=True)
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        nast = max([_klucz_kopii(x)[1] for x in os.listdir(d) if _klucz_kopii(x)[0] == ts] or [0]) + 1  # nigdy nie używa starego numeru
+        nazwa = "kopia-%s.json" % ts if nast == 1 else "kopia-%s-%d.json" % (ts, nast)
+        with open(os.path.join(d, nazwa), "wb") as f:
+            f.write(dane)
+        for stara in sorted(os.listdir(d), key=_klucz_kopii)[:-KOPII]:
+            os.remove(os.path.join(d, stara))
+        return nazwa
+
+    def kopie(self):
+        d = os.path.join(self.kat, "kopie")
+        if not os.path.isdir(d):
+            return []
+        return [{"plik": x, "bajty": os.path.getsize(os.path.join(d, x))} for x in sorted(os.listdir(d), key=_klucz_kopii, reverse=True)]
+
+    def kopia_sciezka(self, nazwa=None):
+        l = self.kopie()
+        if nazwa is None:
+            nazwa = l[0]["plik"] if l else None
+        if not nazwa or not re.fullmatch(r"kopia-\d{8}-\d{6}(?:-\d+)?\.json", nazwa):
+            return None
+        p = os.path.join(self.kat, "kopie", nazwa)
+        return p if os.path.isfile(p) else None
+
+    # ---- ceny paliw (Google Places New: places.fuelOptions); bez cache (warunki Google), z dobowym limitem zapytań
+    def paliwo(self, lat, lon, promien):
+        u = self.ust()
+        klucz = u.get("googlePlacesKey") or ""
+        if not klucz:
+            raise BladApex("Brak klucza Google Places (wpisz w Stacji, sekcja Klucze).", 409)
+        limit = int(u.get("placesLimitDobowy") or 200)
+        with self.blokada:
+            p = os.path.join(self.kat, "places_licznik.json")
+            l = _wczytaj_json(p, {})
+            dzien = time.strftime("%Y-%m-%d")
+            if l.get("dzien") != dzien:
+                l = {"dzien": dzien, "n": 0}
+            if l["n"] >= limit:
+                raise BladApex("Dobowy limit zapytań Google Places (%d) wyczerpany." % limit, 429)
+            l["n"] += 1
+            _zapisz_json(p, l)
+        cialo = {"includedTypes": ["gas_station"], "maxResultCount": 20, "rankPreference": "DISTANCE",
+                 "locationRestriction": {"circle": {"center": {"latitude": lat, "longitude": lon},
+                                                    "radius": float(min(max(promien, 500), 50000))}}}
+        r = urllib.request.Request(PLACES_URL, data=json.dumps(cialo).encode(), method="POST", headers={
+            "Content-Type": "application/json", "X-Goog-Api-Key": klucz,
+            "X-Goog-FieldMask": "places.id,places.displayName,places.location,places.fuelOptions"})
+        try:
+            with urllib.request.urlopen(r, timeout=10) as f:
+                j = json.loads(f.read(2 << 20))
+        except urllib.error.HTTPError as e:
+            raise BladApex("Google Places odrzuciło zapytanie (HTTP %d) – sprawdź klucz, włączone Places API (New) i rozliczenia." % e.code, 502)
+        except (urllib.error.URLError, OSError, ValueError):
+            raise BladApex("Google Places nie odpowiada.", 502)
+        out = []
+        for x in j.get("places", []):
+            ceny = []
+            for c in (x.get("fuelOptions") or {}).get("fuelPrices", []):
+                m = c.get("price") or {}
+                try:
+                    cena = round(int(m.get("units") or 0) + (m.get("nanos") or 0) / 1e9, 3)
+                except (TypeError, ValueError):
+                    continue
+                ceny.append({"typ": c.get("type"), "cena": cena, "waluta": m.get("currencyCode"), "czas": c.get("updateTime")})
+            loc = x.get("location") or {}
+            out.append({"id": x.get("id"), "nazwa": (x.get("displayName") or {}).get("text"), "lat": loc.get("latitude"),
+                        "lon": loc.get("longitude"), "ceny": ceny})
+        return {"stacje": out, "zapytan_dzis": l["n"], "limit": limit}
+
+    def places_licznik(self):
+        l = _wczytaj_json(os.path.join(self.kat, "places_licznik.json"), {})
+        return l.get("n", 0) if l.get("dzien") == time.strftime("%Y-%m-%d") else 0
+
+    # ---- stan agenta map (status.json z Maca; wyświetlany ogólnie, bez zgadywania pól)
+    def agent_status(self):
+        adres = self.ust().get("agentStatusUrl") or ""
+        if not adres:
+            return {"ustawiony": False}
+        try:
+            with urllib.request.urlopen(adres, timeout=5) as f:
+                j = json.loads(f.read(128 << 10))
+        except urllib.error.HTTPError as e:
+            return {"ustawiony": True, "ok": False, "blad": "agent: HTTP %d" % e.code}
+        except (urllib.error.URLError, OSError, ValueError):
+            return {"ustawiony": True, "ok": False, "blad": "agent map nie odpowiada"}
+        pola = []
+        if isinstance(j, dict):
+            for k, v in list(j.items())[:30]:
+                if isinstance(v, (str, int, float, bool)) or v is None:
+                    pola.append([str(k)[:40], "" if v is None else str(v)[:200]])
+        return {"ustawiony": True, "ok": True, "pola": pola}
+
+    # ---- stan usług
+    def stan_uslug(self):
+        out = {}
+        try:
+            host = EKIPA_URL.split("//")[-1].split("/")[0]
+            import socket
+            with socket.create_connection((host.split(":")[0], int(host.split(":")[1]) if ":" in host else 80), timeout=3):
+                out["ekipa"] = True
+        except (OSError, ValueError):
+            out["ekipa"] = False
+        m = self.mapa()
+        out["mapa"] = m.get("ok") if m.get("ustawiona") else None
+        out["places_dzis"] = self.places_licznik()
+        return out
+
     # ---- kontakt tabletu
     def odnotuj_kontakt(self, h, ip):
         m = re.match(r"Apex/(\S+)", h.headers.get("User-Agent") or "")
         self.kontakt = {"ts": _teraz(), "ip": ip, "wersja": m.group(1)[:30] if m else None,
                         "sciezka": urlsplit(h.path).path[:60]}
         _zapisz_json(os.path.join(self.kat, "kontakt.json"), self.kontakt)
+
+
+def _klucz_kopii(nazwa):
+    m = re.fullmatch(r"kopia-(\d{8}-\d{6})(?:-(\d+))?\.json", nazwa)
+    return (m.group(1), int(m.group(2) or 1)) if m else ("", 0)
 
 
 def otworz(katalog):
@@ -532,6 +679,8 @@ def _app(h, metoda, path, q):
         return _json(h, 401, {"blad": "zły albo brak klucza"})
     A.odnotuj_kontakt(h, _ip(h))
     r = path[len("/api/nav/apex"):]
+    if r.startswith("/app/") and not A.ust().get("apkAktywne"):
+        return _json(h, 404, {"blad": "dystrybucja APK ze Stacji jest wyłączona (aktualizacje z apex-pobieranie)"})
     if metoda == "GET" and r == "/app/manifest.json":
         m = A.biezaca()
         if not m:
@@ -544,12 +693,33 @@ def _app(h, metoda, path, q):
         return _plik(h, os.path.join(A.wersje, str(m["versionCode"]), "apex.apk"),
                      "application/vnd.android.package-archive", m["bytes"])
     if metoda == "GET" and r == "/config":
-        return _json(h, 200, {"tomtomKey": A.ust().get("tomtomKey") or ""})
+        return _json(h, 200, {"tomtomKey": A.ust().get("tomtomKey") or "", "ustawienia": A.ustawienia_app(),
+                              "paliwo": bool(A.ust().get("googlePlacesKey"))})
+    if metoda == "POST" and r == "/kopia":
+        return _json(h, 200, {"ok": True, "plik": A.zapisz_kopie(h)})
+    if metoda == "GET" and r == "/kopia":
+        p = A.kopia_sciezka()
+        if not p:
+            return _json(h, 404, {"blad": "brak kopii"})
+        return _plik(h, p, "application/json", os.path.getsize(p))
+    if metoda == "GET" and r == "/paliwo":
+        return _json(h, 200, A.paliwo(*_wsp(q)))
     if metoda == "POST" and r == "/log":
         return _json(h, 200, {"ok": True, "plik": A.zapisz_dziennik(h, _ip(h))})
     if metoda == "POST" and r == "/route.ntr":
         return _json(h, 501, {"blad": "liczenie tras online jeszcze niedostępne"})
     return _json(h, 404, {"blad": "nie ma"})
+
+
+def _wsp(q):
+    try:
+        lat, lon = float(q.get("lat", [""])[0]), float(q.get("lon", [""])[0])
+        r = float(q.get("r", ["5000"])[0])
+    except ValueError:
+        raise BladApex("Podaj lat, lon (i r w metrach).")
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise BladApex("Złe współrzędne.")
+    return lat, lon, r
 
 
 def _cialo(h, limit=65536):
@@ -578,16 +748,38 @@ def _gui(h, metoda, path, q):
         u = A.ust()
         b = A.biezaca()
         return _json(h, 200, {"zalogowany": True, "pin_ustawiony": True, "wersje": A.lista(),
-                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "",
+                              "apk_aktywne": bool(u.get("apkAktywne")), "places_ustawiony": bool(u.get("googlePlacesKey")),
+                              "places_limit": int(u.get("placesLimitDobowy") or 200), "kopie": A.kopie(),
+                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "dodatek_url": u.get("dodatekUrl") or "",
+                              "dodatek_klucz_ustawiony": bool(u.get("dodatekKlucz")), "agent_status_url": u.get("agentStatusUrl") or "",
                               "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
                               "dzienniki": A.dzienniki()})
     if metoda == "GET" and r == "/sekrety":
         u = A.ust()
         return _json(h, 200, {"tomtomKey": u.get("tomtomKey") or "", "kluczApp": u.get("kluczApp") or "",
-                              "ekipaAdmin": u.get("ekipaAdmin") or ""})
+                              "ekipaAdmin": u.get("ekipaAdmin") or "",
+                              "googlePlacesKey": u.get("googlePlacesKey") or "",
+                              "dodatekKlucz": u.get("dodatekKlucz") or ""})
     if metoda == "GET" and r == "/uwagi":
         return _json(h, 200, {"uwagi": A.uwagi()})
+    if metoda == "GET" and r == "/uslugi":
+        return _json(h, 200, A.stan_uslug())
+    if metoda == "GET" and r == "/ustawienia-app":
+        return _json(h, 200, {"ustawienia": A.ustawienia_app()})
+    if metoda == "POST" and r == "/ustawienia-app":
+        A.zapisz_ustawienia_app(_cialo(h).get("ustawienia"))
+        return _json(h, 200, {"ok": True})
+    if metoda == "GET" and r == "/paliwo-test":
+        return _json(h, 200, A.paliwo(*_wsp(q)))
+    m = re.fullmatch(r"/kopia/(kopia-\d{8}-\d{6}(?:-\d+)?\.json)", r)
+    if metoda == "GET" and m:
+        p = A.kopia_sciezka(m.group(1))
+        if not p:
+            return _json(h, 404, {"blad": "nie ma"})
+        return _plik(h, p, "application/json", os.path.getsize(p), m.group(1))
+    if metoda == "GET" and r == "/agent-status":
+        return _json(h, 200, A.agent_status())
     if metoda == "GET" and r == "/mapa":
         return _json(h, 200, A.mapa())
     m = re.fullmatch(r"/uwaga-plik/([0-9]{10}-[0-9a-f]{8})/([0-3]\.(?:jpg|png))", r)
@@ -609,6 +801,8 @@ def _gui(h, metoda, path, q):
         A.ustaw_pin(str(d.get("pin") or ""))
         return _json(h, 200, {"ok": True})
     if metoda == "POST" and r == "/wgraj":
+        if not A.ust().get("apkAktywne"):
+            raise BladApex("Dystrybucja APK ze Stacji jest wyłączona (aktualizacje idą z apex-pobieranie). Włącz ją w sekcji Klucze.", 409)
         def liczba(k):
             try:
                 return int(q.get(k, [""])[0])
@@ -645,6 +839,41 @@ def _gui(h, metoda, path, q):
             if len(e) > 200 or re.search(r"\s", e):
                 raise BladApex("Klucz Ekipy wygląda źle (spacje albo za długi).")
             u["ekipaAdmin"] = e
+        if "googlePlacesKey" in d:
+            g = str(d["googlePlacesKey"]).strip()
+            if len(g) > 200 or re.search(r"\s", g):
+                raise BladApex("Klucz Google Places wygląda źle (spacje albo za długi).")
+            u["googlePlacesKey"] = g
+        if "placesLimitDobowy" in d:
+            try:
+                n = int(d["placesLimitDobowy"])
+            except (TypeError, ValueError):
+                raise BladApex("Limit dobowy: liczba.")
+            if not 1 <= n <= 5000:
+                raise BladApex("Limit dobowy: 1–5000.")
+            u["placesLimitDobowy"] = n
+        if "dodatekUrl" in d:
+            a = str(d["dodatekUrl"]).strip().rstrip("/")
+            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
+                raise BladApex("Adres dodatku HA: http://adres:port (bez ścieżki i hasła).")
+            u["dodatekUrl"] = a
+        if "dodatekKlucz" in d:
+            k = re.sub(r"\s+", "", str(d["dodatekKlucz"]))
+            if len(k) > 200:
+                raise BladApex("Klucz ekranu dodatku jest za długi (limit 200 znaków).")
+            u["dodatekKlucz"] = k
+        if "agentMapUrl" in d:
+            a = str(d["agentMapUrl"]).strip()
+            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):
+                raise BladApex("Adres agenta map: http://adres:port/ścieżka (bez hasła i parametrów).")
+            u["agentMapUrl"] = a
+        if "agentStatusUrl" in d:
+            a = str(d["agentStatusUrl"]).strip()
+            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):
+                raise BladApex("Adres statusu agenta: http://adres:port/status.json (bez hasła i parametrów).")
+            u["agentStatusUrl"] = a
+        if "apkAktywne" in d:
+            u["apkAktywne"] = d["apkAktywne"] is True
         if "mapaUrl" in d:
             a = str(d["mapaUrl"]).strip().rstrip("/")
             if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
@@ -657,6 +886,26 @@ def _gui(h, metoda, path, q):
         p = os.path.join(A.dz, m.group(1))
         if not os.path.isfile(p):
             return _json(h, 404, {"blad": "nie ma"})
+        if q.get("claude") and p.endswith(".txt"):
+            with open(p, "rb") as f:
+                lin = f.read().decode("utf-8", "replace").splitlines()
+            bledy = [x for x in lin if re.search(r"FATAL|Exception|\bERROR\b|\bE/|crash|ANR", x)]
+            t = "Dziennik Apex %s: %d linii, błędów/wyjątków: %d.\n\nBłędy (pierwsze 25):\n%s\n\nOstatnie linie:\n" % (
+                m.group(1), len(lin), len(bledy), "\n".join(bledy[:25]) or "(brak)")
+            ogon = []
+            zostalo = 9000 - len(t)
+            for x in reversed(lin):
+                zostalo -= len(x) + 1
+                if zostalo < 0:
+                    break
+                ogon.append(x)
+            b = (t + "\n".join(reversed(ogon))).encode()
+            h.send_response(200)
+            h.send_header("Content-Type", "text/plain; charset=utf-8")
+            h.send_header("Content-Length", str(len(b)))
+            h.end_headers()
+            h.wfile.write(b)
+            return
         if q.get("podglad") and p.endswith(".txt"):
             with open(p, "rb") as f:
                 dane = f.read()

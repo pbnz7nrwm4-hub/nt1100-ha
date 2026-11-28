@@ -115,3 +115,28 @@ więc przeglądarka nie zna klucza Ekipy. „Załatwione” i „Wróć do nowyc
 Klucz administratora Ekipy (`EKIPA_ADMIN` z pliku env serwisu) wpisujesz w „Klucze”; leży w pliku 0600 jak pozostałe.
 Sekcja „Mapa dla kolegów” pokazuje datę i rozmiar najnowszej paczki z silnika map (adres w „Klucze”); publikację w repozytorium pobierania
 robi Mac – Stacja niczego nie wysyła i nie ma kluczy GitHuba.
+
+## Dystrybucja APK ze Stacji wyłączona (od 1.3.1)
+
+Aplikacja aktualizuje się z publicznej strony apex-pobieranie, więc serwowanie APK ze Stacji jest domyślnie wyłączone: `…/app/manifest.json` i
+`…/app/apex.apk` odpowiadają 404, a wgrywanie jest zablokowane. Kod i wcześniej wgrane wersje zostają; w „Apex” przycisk
+„Włącz dystrybucję APK ze Stacji” przywraca zapas. `…/config` (klucz TomTom) i `…/log` działają jak dotąd.
+
+## Ustawienia aplikacji, kopia tras, ceny paliw, stan (od 1.4.0)
+
+- **Ustawienia aplikacji:** lista pól (nazwa → tekst/liczba) w „Apex”; tablet dostaje je w `GET …/config` w polu `ustawienia`
+  (razem z `tomtomKey` i `paliwo: true/false`). Nazwy pól ustala aplikacja.
+- **Kopia tras i ulubionych:** `POST …/kopia` (JSON do 2 MB) zapisuje kopię, `GET …/kopia` zwraca najnowszą (404 gdy brak); zostaje 10 ostatnich,
+  w GUI do pobrania.
+- **Ceny paliw (Google Places New):** `GET …/paliwo?lat=&lon=&r=` (promień w m, do 50 km) odpytuje `places:searchNearby` z maską
+  `places.fuelOptions` i zwraca stacje z cenami. Bez cache (warunki Google nie pozwalają przechowywać cen), z dobowym limitem zapytań
+  (domyślnie 200, ustawiany) i licznikiem; pole `fuelOptions` należy do płatnego poziomu Enterprise + Atmosphere. Klucz tylko na Stacji. Przycisk
+  „Test: ceny paliw w pobliżu” w „Klucze” pokazuje, czy Google daje ceny w Polsce – bez tego testu nie zakładaj, że działa.
+- **Dziennik:** przy pliku tekstowym „Pokaż Claude” (liczba błędów, pierwsze błędy, końcówka do ok. 9 tys. znaków).
+- **Stan usług:** Ekipa, silnik map, liczba zapytań Google dziś.
+
+## Agent map (od 1.4.2)
+
+W „Mapa dla kolegów” Stacja prowadzi do strony agenta map (adres w „Klucze”, nie w repozytorium) i pokazuje podgląd jego stanu z `status.json`
+(adres w „Klucze”; wyświetla pola proste bez zgadywania ich znaczenia). Sterowanie (zbuduj, wstrzymaj, opublikuj po potwierdzeniu) zostaje
+w aplikacji agenta; Stacja niczego nie duplikuje. Przyciski wołające API agenta z poziomu Stacji dojdą, gdy będzie opisane to API (klucz/PIN).

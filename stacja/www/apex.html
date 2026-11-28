@@ -71,13 +71,14 @@ input[type=text],input[type=password],input[type=file]{font:inherit;color:inheri
 <header><div><h1>Apex</h1><p class="sub">Serwer aplikacji nawigacji na tablet · Stacja</p></div><nav><a href="/">Ekran Tab5</a><a href="/apex" class="on">Apex</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener">Mapy Apex ↗</a></nav></header>
 <div id="app"><p class="note">Ładuję…</p></div>
 </div>
+<script src="/qrcode.js"></script>
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rozm=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.round(b/1024)+" KB";
 let SES=null;try{SES=sessionStorage.getItem("apexSesja")}catch(e){}
-let D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="apex",UW=null,UWB="",MAPA=null,WSZ=false;
+let D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="apex",REV=false,USL=null,UST=null,PAL=null,UW=null,UWB="",MAPA=null,WSZ=false;
 async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&&!raw)h["Content-Type"]="application/json";
  const r=await fetch(p,b===undefined?{headers:h}:{method:"POST",headers:h,body:raw?b:JSON.stringify(b)});
  const j=await r.json().catch(()=>({}));if(r.status===401&&SES){SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}}
@@ -104,7 +105,8 @@ function render(){const d=D;let h="";
  <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?"ustawiony":"<b style='color:var(--bad)'>NIE ustawiony – tablet dostaje 401</b>"}</span>
  <span>Klucz TomTom</span><span>${d.tomtom_ustawiony?"ustawiony":"brak (korki wyłączone)"}</span></div>
  <p class="note">Tablet pobiera: <span class="mono">/api/nav/apex/app/manifest.json</span>, <span class="mono">…/app/apex.apk</span>, <span class="mono">…/config</span>; wysyła <span class="mono">…/log</span>. Dostęp tylko z sieci domowej.</p></section>
- <section class="card"><h2>Wersje</h2>
+ <section class="card"><h2>Klucz do wpisania w Apex</h2>${kluczKarta()}</section>
+ ${d.apk_aktywne?` <section class="card"><h2>Wersje</h2>
  <div class="tbl"><table><thead><tr><th>Wersja</th><th>Kod</th><th>Dodano</th><th>Rozmiar</th><th>sha256</th><th></th></tr></thead><tbody>
  ${d.wersje.map(x=>`<tr><td style="font-weight:600">${esc(x.versionName)} ${x.versionCode===bz?'<span class="cur">bieżąca</span>':""}</td><td>${x.versionCode}</td><td>${esc(x.dodano)}</td><td>${rozm(x.bytes)}</td><td class="mono">${esc(x.sha256.slice(0,16))}…</td>
  <td style="white-space:nowrap">${x.versionCode===bz?"":`<button type="button" class="b-link" data-bz="${x.versionCode}">Ustaw jako bieżącą</button> · `}<button type="button" class="b-link" data-us="${x.versionCode}" style="color:var(--bad)">Usuń</button></td></tr>`).join("")||'<tr><td colspan="6" class="note">Brak wgranych wersji.</td></tr>'}
@@ -115,33 +117,76 @@ function render(){const d=D;let h="";
  <details><summary class="note">Ręcznie, gdy wersji nie da się odczytać</summary><div class="row2" style="margin-top:8px"><input type="text" id="vc" inputmode="numeric" placeholder="versionCode"><input type="text" id="vn" placeholder="versionName"></div></details>
  <label class="note"><input type="checkbox" id="wym"> wymuś świadomie (niższy/równy kod albo wersja z formularza)</label>
  <div class="bar" id="pasek" hidden><i></i></div>
- <button type="button" class="b-main" id="bwg">Wgraj APK</button></section>
+ <button type="button" class="b-main" id="bwg">Wgraj APK</button></section>`:`<section class="card"><h2>Wersje APK ze Stacji</h2><p class="note">Wyłączone: Apex aktualizuje się z publicznej strony apex-pobieranie. Kod i wgrane wersje zostają; można to włączyć jako zapas.</p><button type="button" class="b-out" id="apkon">Włącz dystrybucję APK ze Stacji</button></section>`}
+ <section class="card"><h2>Stan usług</h2>${uslugiKarta()}</section>
+ <section class="card"><h2>Ustawienia aplikacji</h2>${ustawieniaKarta()}</section>
+ <section class="card"><h2>Kopie tras i ulubionych</h2>${d.kopie.length?'<div class="list">'+d.kopie.map(x=>`<div class="row"><div class="mono">${esc(x.plik)} <span class="note">${rozm(x.bajty)}</span></div><button type="button" class="b-link" data-kop="${esc(x.plik)}" style="display:inline">Pobierz</button></div>`).join("")+"</div>":'<p class="note">Brak kopii – aplikacja wysyła ją na adres …/kopia (ostatnie 10 zostaje).</p>'}</section>
  <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}</section>
  <section class="card"><h2>Klucze</h2>
- <div><div class="note">Klucz TomTom (korki, zamknięcia; trzymany tylko tu, nie w repo ani w APK)</div><div class="row2"><input type="${SEK?'text':'password'}" id="ktt" autocomplete="off" placeholder="${d.tomtom_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.tomtomKey):""}"><button type="button" class="b-out" id="pokt">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zt">Zapisz</button></div></div>
- <div><div class="note">Klucz administratora Ekipy (EKIPA_ADMIN z pliku env serwisu Ekipy; do czytania uwag)</div><div class="row2"><input type="${SEK?'text':'password'}" id="kek" autocomplete="off" placeholder="${d.ekipa_ustawiona?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.ekipaAdmin):""}"><button type="button" class="b-main" id="zek">Zapisz</button></div></div>
+ <div><div class="note">Klucz TomTom (korki, zamknięcia; trzymany tylko tu, nie w repo ani w APK)</div><div class="row2"><input type="${SEK?"text":"password"}" id="ktt" autocomplete="off" placeholder="${d.tomtom_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.tomtomKey):""}"><button type="button" class="b-out" id="pokt">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zt">Zapisz</button></div></div>
+ <div><div class="note">Klucz administratora Ekipy (EKIPA_ADMIN z pliku env serwisu Ekipy; do czytania uwag)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kek" autocomplete="off" placeholder="${d.ekipa_ustawiona?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.ekipaAdmin):""}"><button type="button" class="b-main" id="zek">Zapisz</button></div></div>
+ <div><div class="note">Klucz Google Places (ceny paliw; trzymany tylko tu) i limit zapytań na dobę</div><div class="row2"><input type="${SEK?"text":"password"}" id="kgp" autocomplete="off" placeholder="${d.places_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.googlePlacesKey):""}"><input type="text" id="kgl" inputmode="numeric" value="${d.places_limit}" style="max-width:90px" title="limit na dobę"><button type="button" class="b-main" id="zgp">Zapisz</button></div>
+ ${d.places_ustawiony?`<div class="row2" style="margin-top:8px"><input type="text" id="pla" value="50.2649" style="max-width:110px"><input type="text" id="plo" value="19.0238" style="max-width:110px"><button type="button" class="b-out" id="ptest">Test: ceny paliw w pobliżu</button></div><div id="pwyn">${PAL?palWynik():""}</div>`:""}</div>
+ <div><div class="note">Dodatek HA „NT1100 Jazdy” (parowanie jednym kodem QR): adres i klucz ekranu; trafiają do kodu QR razem z kluczem Stacji</div><div class="row2"><input type="text" id="kdu" placeholder="http://adres:port" value="${esc(d.dodatek_url)}"><input type="${SEK?"text":"password"}" id="kdk" autocomplete="off" placeholder="${d.dodatek_klucz_ustawiony?"klucz ustawiony – wpisz nowy, by zmienić":"klucz ekranu"}" value="${SEK?esc(SEK.dodatekKlucz):""}"><button type="button" class="b-main" id="zdo">Zapisz</button></div></div>
+ <div><div class="note">Adres strony agenta map (np. http://adres:port/apex-mapy; przycisk w „Mapa dla kolegów”)</div><div class="row2"><input type="text" id="kam" placeholder="http://adres:port/ścieżka" value="${esc(d.agent_map_url)}"><button type="button" class="b-main" id="zam">Zapisz</button></div></div>
+ <div><div class="note">Adres statusu agenta map (status.json z Maca; podgląd stanu w „Mapa dla kolegów”)</div><div class="row2"><input type="text" id="kas" placeholder="http://adres:port/status.json" value="${esc(d.agent_status_url)}"><button type="button" class="b-main" id="zas">Zapisz</button></div></div>
  <div><div class="note">Adres silnika map (do stanu paczki mapy; np. http://adres:8988)</div><div class="row2"><input type="text" id="kmu" placeholder="http://adres:port" value="${esc(d.mapa_url)}"><button type="button" class="b-main" id="zmu">Zapisz</button></div></div>
- <div><div class="note">Klucz aplikacji (wpisujesz go raz w Apex: Ustawienia → Połączenia; zmiana wymaga wpisania go na tablecie od nowa)</div><div class="row2"><input type="${SEK?'text':'password'}" id="kap" autocomplete="off" placeholder="${d.klucz_app_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak – wygeneruj"}" value="${SEK?esc(SEK.kluczApp):""}"><button type="button" class="b-out" id="pokk">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zk">Zapisz</button><button type="button" class="b-out" id="gk">Generuj nowy</button></div></div></section>
+ <div><div class="note">Klucz aplikacji (wpisujesz go raz w Apex: Ustawienia → Połączenia; zmiana wymaga wpisania go na tablecie od nowa)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kap" autocomplete="off" placeholder="${d.klucz_app_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak – wygeneruj"}" value="${SEK?esc(SEK.kluczApp):""}"><button type="button" class="b-out" id="pokk">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zk">Zapisz</button><button type="button" class="b-out" id="gk">Generuj nowy</button></div></div></section>
  <section class="card"><h2>Dziennik z tabletu</h2>
- <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div style="white-space:nowrap">${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}" style="display:inline">Podgląd</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}" style="display:inline">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników – w Apex przycisk „Wyślij dziennik”.</p>'}</div></section>
+ <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div style="white-space:nowrap">${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}" style="display:inline">Podgląd</button> · `:""}${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pc="${esc(x.plik)}" style="display:inline">Pokaż Claude</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}" style="display:inline">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników – w Apex przycisk „Wyślij dziennik”.</p>'}</div></section>
  <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="npin" inputmode="numeric" placeholder="nowy PIN (4–12 cyfr)"><button type="button" class="b-out" id="zp">Zmień PIN</button><button type="button" class="b-link" id="wyl">Wyloguj</button></div></section>`;
  $("#app").innerHTML=h;wiaz();
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ on("#apkon",()=>akcja("/api/apex/ustawienia",{apkAktywne:true},"Dystrybucja APK ze Stacji włączona."));
+ on("#zgp",async()=>{try{await api("/api/apex/ustawienia",{googlePlacesKey:$("#kgp").value||undefined,placesLimitDobowy:+$("#kgl").value});msg("Ustawienia Google Places zapisane.",true)}catch(e){msg(e.message)}odswiez()});
+ on("#ptest",async()=>{PAL={tryb:"czekaj"};$("#pwyn").innerHTML=palWynik();try{PAL=await api("/api/apex/paliwo-test?lat="+encodeURIComponent($("#pla").value)+"&lon="+encodeURIComponent($("#plo").value)+"&r=10000")}catch(e){PAL={blad:e.message}}$("#pwyn").innerHTML=palWynik()});
+ on("#usz",()=>{UST.push(["",""]);render()});on("#usw",zapiszUst);
+ document.querySelectorAll("[data-udel]").forEach(b=>b.onclick=()=>{UST.splice(+b.dataset.udel,1);render()});
+ document.querySelectorAll("[data-uk],[data-uv]").forEach(i=>i.oninput=()=>{const n=+(i.dataset.uk??i.dataset.uv);UST[n][i.dataset.uk!==undefined?0:1]=i.value});
+ document.querySelectorAll("[data-kop]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/kopia/"+encodeURIComponent(b.dataset.kop),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.kop;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}});
+ if(USL===null)ladujUslugi();if(UST===null)ladujUst();
  on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
+ on("#zdo",async()=>{try{const b={dodatekUrl:$("#kdu").value};if($("#kdk").value)b.dodatekKlucz=$("#kdk").value;await api("/api/apex/ustawienia",b);msg("Dane dodatku zapisane – kod QR je zawiera.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
+ on("#zam",()=>akcja("/api/apex/ustawienia",{agentMapUrl:$("#kam").value},"Adres agenta map zapisany."));
+ on("#zas",async()=>{try{await api("/api/apex/ustawienia",{agentStatusUrl:$("#kas").value});AGS=null;msg("Adres statusu agenta zapisany.",true)}catch(e){msg(e.message)}odswiez()});
  on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany."));
  if(MAPA===null)ladujMape();
  on("#bwg",wgraj);on("#wyl",()=>{SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
  on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony."));
  on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany."));
  on("#zk",()=>akcja("/api/apex/ustawienia",{kluczApp:$("#kap").value},"Klucz aplikacji zapisany."));
- on("#gk",async()=>{if(!confirm("Wygenerować nowy klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz nowego w Apex."))return;await akcja("/api/apex/ustawienia",{kluczApp:"generuj"},"Nowy klucz aplikacji wygenerowany – pokaż go i wpisz na tablecie.");await pokaz(true)});
+ on("#gk",async()=>{if(!confirm("Wygenerować nowy klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz nowego w Apex."))return;await akcja("/api/apex/ustawienia",{kluczApp:"generuj"},"Nowy klucz aplikacji wygenerowany – pokaż go i wpisz na tablecie.");REV=true;await pokaz()});
+ on("#kpok",async()=>{try{SEK=await api("/api/apex/sekrety");REV=true;render()}catch(e){msg(e.message);render()}});
+ on("#kukr",()=>{REV=false;render()});
+ on("#kkop",async()=>{const k=SEK&&SEK.kluczApp;if(!k)return;let ok=false;try{await navigator.clipboard.writeText(k);ok=true}catch(e){const t=document.createElement("textarea");t.value=k;document.body.appendChild(t);t.select();try{ok=document.execCommand("copy")}catch(e2){}t.remove()}$("#kkop").textContent=ok?"Skopiowano":"Zaznacz i skopiuj ręcznie"});
+ rysujQR();
  const pok=async()=>{if(SEK)SEK=null;else SEK=await api("/api/apex/sekrety");render()};
  on("#pokt",()=>pok().catch(e=>{msg(e.message);render()}));on("#pokk",()=>pok().catch(e=>{msg(e.message);render()}));
  document.querySelectorAll("[data-bz]").forEach(b=>b.onclick=()=>akcja("/api/apex/biezaca",{versionCode:+b.dataset.bz},"Ustawiono bieżącą wersję."));
  document.querySelectorAll("[data-us]").forEach(b=>b.onclick=async()=>{const vc=+b.dataset.us;if(!confirm("Usunąć wersję "+vc+"? Tego nie da się cofnąć."))return;
   try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true});msg("Wersja usunięta.",true)}catch(e){if(/wymuś/.test(e.message)&&confirm(e.message+"\n\nUsunąć mimo to?")){try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true,wymus:true});msg("Wersja usunięta.",true)}catch(e2){msg(e2.message)}}else msg(e.message)}odswiez()});
+ document.querySelectorAll("[data-pc]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pc)+"?claude=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
  document.querySelectorAll("[data-pd]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pd)+"?podglad=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
  document.querySelectorAll("[data-pb]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pb),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.pb;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}})}
+async function ladujUslugi(){USL={};try{USL=await api("/api/apex/uslugi")}catch(e){USL={blad:e.message}}if(TAB==="apex")render()}
+async function ladujUst(){UST=[];try{UST=Object.entries((await api("/api/apex/ustawienia-app")).ustawienia)}catch(e){}if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
+async function zapiszUst(){const o={};for(const [k,v] of UST){if(k.trim())o[k.trim()]=v}try{await api("/api/apex/ustawienia-app",{ustawienia:o});msg("Ustawienia aplikacji zapisane – tablet pobierze je przy następnym połączeniu.",true)}catch(e){msg(e.message)}ladujUst();odswiez()}
+function uslugiKarta(){const u=USL;if(!u||u.ekipa===undefined)return '<p class="note">Sprawdzam…</p>';const z=(ok,t)=>`<span>${t}</span><span style="color:${ok===null?"var(--mut)":ok?"var(--ok)":"var(--bad)"}">${ok===null?"nie ustawiono":ok?"działa":"nie odpowiada"}</span>`;
+ return `<div class="kv">${z(u.ekipa,"Serwis Ekipy")}${z(u.mapa,"Silnik map")}<span>Google Places dziś</span><span>${u.places_dzis} zapytań</span></div><button type="button" class="b-link" id="uslodsw" onclick="USL=null;ladujUslugi()">Odśwież</button>`}
+function ustawieniaKarta(){if(UST===null)return '<p class="note">Ładuję…</p>';return `<p class="note">Pola trafiają do tabletu w odpowiedzi …/config (pole „ustawienia”). Nazwy ustala aplikacja.</p>${UST.map((p,i)=>`<div class="row2"><input type="text" data-uk="${i}" value="${esc(p[0])}" placeholder="nazwa" style="max-width:200px"><input type="text" data-uv="${i}" value="${esc(p[1])}" placeholder="wartość"><button type="button" class="b-link" data-udel="${i}" style="color:var(--bad)">Usuń</button></div>`).join("")}<div class="row2"><button type="button" class="b-out" id="usz">+ Dodaj pole</button><button type="button" class="b-main" id="usw">Zapisz ustawienia</button></div>`}
+function palWynik(){const p=PAL;if(!p)return"";if(p.tryb==="czekaj")return '<p class="note">Pytam Google…</p>';if(p.blad)return `<p class="msg">${esc(p.blad)}</p>`;
+ const z=p.stacje.filter(x=>x.ceny.length);return `<p class="msg ${z.length?"ok":""}">${p.stacje.length} stacji, z cenami: ${z.length}. Zapytań dziś: ${p.zapytan_dzis}/${p.limit}.${z.length?"":" Brak cen w tym rejonie – paliwo przez Google nie będzie działać w Polsce."}</p>${z.slice(0,5).map(x=>`<div class="note"><b>${esc(x.nazwa)}</b>: ${x.ceny.map(c=>esc(c.typ)+" "+c.cena+" "+esc(c.waluta||"")).join(", ")}</div>`).join("")}`}
+function kluczKarta(){const d=D;if(!d.klucz_app_ustawiony)return '<p class="note">Brak klucza aplikacji – w sekcji Klucze kliknij „Generuj nowy”.</p>';
+ if(!(REV&&SEK&&SEK.kluczApp))return '<p class="note">Klucz wpisujesz raz w Apex (Ustawienia → Połączenia) razem z adresem Stacji. Albo zeskanuj kod QR z ekranu tabletu.</p><button type="button" class="b-main" id="kpok">Pokaż klucz i kod QR</button>';
+ const k=SEK.kluczApp,u=location.origin;
+ return `<div class="kv"><span>Adres Stacji</span><span class="mono">${esc(u)}</span><span>Klucz</span><span class="mono" style="font-size:16px;letter-spacing:.04em">${esc(k)}</span></div>
+ <div class="row2"><button type="button" class="b-main" id="kkop">Kopiuj klucz</button><button type="button" class="b-out" id="kukr">Ukryj</button></div>
+ <div id="qr" style="background:#fff;padding:10px;border-radius:12px;align-self:flex-start"></div>
+ <p class="note">Kod QR zawiera adres i klucz Stacji${D.dodatek_url&&SEK.dodatekKlucz?" oraz adres i klucz ekranu dodatku HA":" (dodatek HA: wpisz jego adres i klucz w sekcji Klucze, a trafią do kodu)"}. Nie pokazuj go osobom spoza domu.</p>`}
+function trescQR(){let t="apex://stacja?u="+encodeURIComponent(location.origin)+"&k="+encodeURIComponent(SEK.kluczApp);
+ if(D.dodatek_url&&SEK.dodatekKlucz)t+="&a="+encodeURIComponent(D.dodatek_url)+"&ak="+encodeURIComponent(SEK.dodatekKlucz);return t}
+function rysujQR(){const e=$("#qr");if(!e)return;if(typeof qrcode==="undefined"){e.remove();return}
+ try{const q=qrcode(0,"M");q.addData(trescQR());q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="220px";sv.style.height="220px"}}catch(x){e.textContent="Nie udało się zrobić kodu QR – przepisz klucz."}}
 function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.tab;KOM="";if(TAB==="uwagi")ladujUwagi();else render()});
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#uwodsw",()=>ladujUwagi());on("#uwwsz",()=>{WSZ=!WSZ;render()});on("#mapaodsw",()=>{MAPA=null;ladujMape()});
@@ -149,10 +194,15 @@ function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>
  document.querySelectorAll("img[data-img]").forEach(async im=>{if(im.src)return;try{const r=await fetch("/api/apex/uwaga-plik/"+im.dataset.img,{headers:{"X-Sesja":SES}});if(!r.ok)throw 0;im.src=URL.createObjectURL(await r.blob());im.onclick=()=>window.open(im.src)}catch(e){im.alt="brak obrazu"}})}
 async function ladujUwagi(cicho){if(!cicho){UW=null;UWB="";TAB="uwagi";render()}try{UW=(await api("/api/apex/uwagi")).uwagi;UWB=""}catch(e){UW=[];UWB=e.message}render()}
 async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
+let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/agent-status")}catch(e){AGS={ustawiony:true,ok:false,blad:e.message}}if(TAB==="apex"&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches("input")))render()}
+function agentStan(){const g=AGS;if(!g||g.ustawiony===undefined)return '<p class="note">Sprawdzam agenta…</p>';if(!g.ustawiony)return "";
+ return g.ok?`<div class="kv">${g.pola.map(p=>`<span>${esc(p[0])}</span><span>${esc(p[1])}</span>`).join("")}</div>`:`<p class="msg">${esc(g.blad)}</p>`}
+function agentKarta(){const a=D&&D.agent_map_url;if(AGS===null&&D&&D.agent_status_url)ladujAgenta();
+ return agentStan()+(a?`<a href="${esc(a)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;text-decoration:none;margin-top:8px">Agent map: zbuduj, wstrzymaj, opublikuj</a><p class="note">Sterowanie mapami (Zbuduj teraz, Wstrzymaj, Opublikuj po potwierdzeniu) jest w osobnej aplikacji agenta; Stacja tylko do niej prowadzi i niczego tu nie duplikuje.</p>`:'<p class="note">Adres agenta map wpisz w sekcji Klucze, a pojawi się tu przycisk do jego strony.</p>')}
 function mapaKarta(){const m=MAPA;if(!m||m.ustawiona===undefined)return '<p class="note">Sprawdzam…</p>';
  if(!m.ustawiona)return '<p class="note">Wpisz adres silnika map w sekcji Klucze, żeby zobaczyć stan paczki.</p>';
  const st=m.ok?`<div class="kv"><span>Zbudowana</span><span>${esc(m.built||"?")}</span><span>Rozmiar</span><span>${m.bytes?rozm(m.bytes):"?"}</span><span>sha256</span><span class="mono">${esc((m.sha256||"").slice(0,16))}…</span></div>`:`<p class="msg">${esc(m.blad||"brak danych")}</p>`;
- return st+'<p class="note">Publikację dla kolegów (repozytorium pobierania) robi Mac: w wątku S6Vi napisz własnymi słowami, że chcesz opublikować najnowszą paczkę mapy. Stacja niczego nie wysyła i nie ma kluczy GitHuba.</p><button type="button" class="b-link" id="mapaodsw">Odśwież stan</button>'}
+ return st+'<p class="note">Publikację dla kolegów (repozytorium pobierania) robi Mac: w wątku S6Vi napisz własnymi słowami, że chcesz opublikować najnowszą paczkę mapy. Stacja niczego nie wysyła i nie ma kluczy GitHuba.</p><button type="button" class="b-link" id="mapaodsw">Odśwież stan</button>'+agentKarta()}
 function widokUwag(){let h=`${KOM?`<p class="msg">${esc(KOM)}</p>`:""}<section class="card"><div class="row2"><h2 style="flex:1">Uwagi z aplikacji</h2><label class="note"><input type="checkbox" id="uwwsz" ${WSZ?"checked":""}> pokaż załatwione</label><button type="button" class="b-out" id="uwodsw">Odśwież</button></div>`;
  if(UWB)h+=`<p class="msg">${esc(UWB)}</p>`;
  if(UW===null)h+='<p class="note">Ładuję…</p>';
