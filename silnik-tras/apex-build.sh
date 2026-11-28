@@ -12,7 +12,7 @@ test -s "$glyphs/Noto Sans Regular/256-511.pbf"
 test -s "$glyphs/Noto Sans Bold/0-255.pbf"
 test -s "$glyphs/Noto Sans Bold/256-511.pbf"
 test -f "$here/apex-style-moto-day.json"
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/apex-build.XXXXXX")  # macOS: mktemp -d bez szablonu ignoruje TMPDIR
 trap 'rm -rf "$tmp"' EXIT
 # jedna funkcja: filtr osmium -> eksport -> warstwa o schemacie z prep-vector.py
 layer() { # nazwa rodzaj typ-geometrii filtry...
@@ -29,7 +29,7 @@ layer waterway waterway linestring w/waterway=river,stream,canal
 layer rail rail linestring w/railway=rail
 layer place place point n/place=city,town,village,suburb
 layer poi poi point n/amenity=fuel
-tippecanoe -o "$tmp/map.pmtiles" -Z6 -z15 --drop-densest-as-needed --extend-zooms-if-still-dropping \
+tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z6 -z15 --drop-densest-as-needed --extend-zooms-if-still-dropping \
   -L "{\"file\":\"$tmp/water.jsonl\",\"layer\":\"water\",\"minzoom\":6}" \
   -L "{\"file\":\"$tmp/landcover.jsonl\",\"layer\":\"landcover\",\"minzoom\":8}" \
   -L "{\"file\":\"$tmp/waterway.jsonl\",\"layer\":\"waterway\",\"minzoom\":10}" \
