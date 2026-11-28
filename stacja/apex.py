@@ -4,6 +4,8 @@ z kluczem TomTom, odbiór dziennika z tabletu. Tylko biblioteka standardowa; wpi
 Kontrakt aplikacji (nagłówek X-Klucz = klucz aplikacji, brak/zły = 401):
   GET  /api/nav/apex/app/manifest.json  -> {"versionCode","versionName","bytes","sha256"} (404 gdy brak wersji)
   GET  /api/nav/apex/app/apex.apk       -> plik, Range (206/416), Content-Length, Accept-Ranges
+  GET  /api/nav/apex/manifest.json      -> oferta mapy z dysku Stacji: {"sha256","bytes","unpackedBytes","region","release","built","url"} (404 gdy brak)
+  GET  /api/nav/apex/map.zip            -> paczka mapy, Range (206/416), Content-Length, Accept-Ranges
   GET  /api/nav/apex/config             -> {"tomtomKey": str}
   POST /api/nav/apex/log                -> zapis dziennika (tekst lub zip, do 5 MB)
   POST /api/nav/apex/route.ntr          -> 501 (liczenie tras online – później)
@@ -163,7 +165,8 @@ class Apex:
         self.wersje = os.path.join(self.kat, "wersje")
         self.dz = os.path.join(self.kat, "dzienniki")
         self.tmp = os.path.join(self.kat, "tmp")
-        for d in (self.kat, self.wersje, self.dz, self.tmp):
+        self.mapa_kat = os.path.join(self.kat, "mapa")   # manifest.json + map.zip (paczka mapy podawana w sieci domowej)
+        for d in (self.kat, self.wersje, self.dz, self.tmp, self.mapa_kat):
             os.makedirs(d, mode=0o750, exist_ok=True)
         try:
             os.chmod(self.kat, 0o750)
@@ -180,6 +183,21 @@ class Apex:
 
     def zapisz_ust(self, u):
         _zapisz_json(os.path.join(self.kat, "ustawienia.json"), u, tajny=True)
+
+    def mapa_oferta(self):
+        """Oferta mapy z dysku (manifest.json obok map.zip); None, gdy brak albo plik nie zgadza się z opisem."""
+        m = _wczytaj_json(os.path.join(self.mapa_kat, "manifest.json"), None)
+        zip_ = os.path.join(self.mapa_kat, "map.zip")
+        try:
+            rozm = os.path.getsize(zip_)
+        except OSError:
+            return None
+        if (not isinstance(m, dict) or m.get("bytes") != rozm or not isinstance(m.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", m["sha256"])):
+            return None
+        o = {x: m[x] for x in ("sha256", "bytes", "unpackedBytes", "region", "release", "built") if x in m}
+        o["url"] = "/api/nav/apex/map.zip"
+        return o
 
     def klucz_app(self):
         return self.ust().get("kluczApp") or ""
@@ -692,6 +710,14 @@ def _app(h, metoda, path, q):
             return _json(h, 404, {"blad": "brak wgranej wersji"})
         return _plik(h, os.path.join(A.wersje, str(m["versionCode"]), "apex.apk"),
                      "application/vnd.android.package-archive", m["bytes"])
+    if metoda == "GET" and r == "/manifest.json":
+        o = A.mapa_oferta()
+        return _json(h, 200, o) if o else _json(h, 404, {"blad": "brak mapy na Stacji"})
+    if metoda == "GET" and r == "/map.zip":
+        o = A.mapa_oferta()
+        if not o:
+            return _json(h, 404, {"blad": "brak mapy na Stacji"})
+        return _plik(h, os.path.join(A.mapa_kat, "map.zip"), "application/zip", o["bytes"])
     if metoda == "GET" and r == "/config":
         return _json(h, 200, {"tomtomKey": A.ust().get("tomtomKey") or "", "ustawienia": A.ustawienia_app(),
                               "paliwo": bool(A.ust().get("googlePlacesKey"))})

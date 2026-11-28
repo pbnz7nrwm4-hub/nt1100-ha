@@ -406,6 +406,37 @@ class Apex(unittest.TestCase):
             srv.shutdown()
             obca.shutdown()
 
+    def test_mapa_na_stacji(self):
+        import hashlib
+        a = apex.A
+        j = self.js("POST", "/api/apex/pin", {"pin": "4821"})[1] if not a.pin_ustawiony() else None
+        if j is None:
+            j = self.js("POST", "/api/apex/login", {"pin": "4821"})[1]
+        G = {"X-Sesja": j["sesja"]}
+        self.js("POST", "/api/apex/ustawienia", {"kluczApp": "generuj"}, G)
+        K = {"X-Klucz": self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["kluczApp"]}
+        for sc in ("/api/nav/apex/manifest.json", "/api/nav/apex/map.zip"):
+            self.assertEqual(self.zadaj("GET", sc)[0], 401)            # bez klucza
+            self.assertEqual(self.zadaj("GET", sc, naglowki=K)[0], 404)  # klucz jest, mapy nie ma
+        dane = bytes(range(256)) * 40
+        open(os.path.join(a.mapa_kat, "map.zip"), "wb").write(dane)
+        ma = {"sha256": hashlib.sha256(dane).hexdigest(), "bytes": len(dane), "unpackedBytes": 99999, "region": "Polska",
+              "release": "mapa-polska-test", "built": "2026-11-28", "sekret": "nie ma wyjść"}
+        json.dump(ma, open(os.path.join(a.mapa_kat, "manifest.json"), "w"))
+        s, o = self.js("GET", "/api/nav/apex/manifest.json", naglowki=K)
+        self.assertEqual((s, o["sha256"], o["bytes"], o["unpackedBytes"], o["url"]),
+                         (200, ma["sha256"], len(dane), 99999, "/api/nav/apex/map.zip"))
+        self.assertNotIn("sekret", o)
+        s, h, t = self.zadaj("GET", "/api/nav/apex/map.zip", naglowki=K)
+        self.assertEqual((s, t, h["Accept-Ranges"]), (200, dane, "bytes"))
+        s, h, t = self.zadaj("GET", "/api/nav/apex/map.zip", naglowki=dict(K, Range="bytes=100-199"))
+        self.assertEqual((s, t), (206, dane[100:200]))
+        # tunel (nagłówek przekazania) = 403
+        self.assertEqual(self.zadaj("GET", "/api/nav/apex/map.zip", naglowki=dict(K, **{"X-Forwarded-For": "1.2.3.4"}))[0], 403)
+        # rozmiar pliku niezgodny z opisem = brak oferty (nie podajemy uciętej paczki)
+        open(os.path.join(a.mapa_kat, "map.zip"), "ab").write(b"x")
+        self.assertEqual(self.zadaj("GET", "/api/nav/apex/manifest.json", naglowki=K)[0], 404)
+
     def test_blokada_pinu(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-pin-"))
         a.ustaw_pin("1234")
