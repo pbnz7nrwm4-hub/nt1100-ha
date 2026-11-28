@@ -85,6 +85,16 @@ class Obca(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         d = json.loads(self.rfile.read(n) or b"{}")
+        if self.path == "/places":
+            if self.headers.get("X-Goog-Api-Key") != "gp-key":
+                return self.odp(403, b"{}")
+            assert "places.fuelOptions" in self.headers.get("X-Goog-FieldMask", "")
+            assert d["includedTypes"] == ["gas_station"] and d["locationRestriction"]["circle"]["radius"] == 10000.0
+            return self.odp(200, json.dumps({"places": [
+                {"id": "p1", "displayName": {"text": "Stacja A"}, "location": {"latitude": 50.1, "longitude": 19.0},
+                 "fuelOptions": {"fuelPrices": [{"type": "DIESEL", "price": {"currencyCode": "PLN", "units": "6", "nanos": 190000000},
+                                                 "updateTime": "2026-11-28T10:00:00Z"}]}},
+                {"id": "p2", "displayName": {"text": "Stacja B"}, "location": {"latitude": 50.2, "longitude": 19.1}}]}).encode())
         if self.headers.get("X-Admin") != "adm-ekipy":
             return self.odp(401, b"{}")
         if self.path == "/v1/uwagi":
@@ -170,7 +180,7 @@ class Apex(unittest.TestCase):
         st = self.js("GET", "/api/apex/stan", naglowki=G)[1]
         self.assertTrue(st["tomtom_ustawiony"] and st["klucz_app_ustawiony"])
         self.assertNotIn("TT-123", json.dumps(st))  # stan nie zdradza kluczy
-        self.assertEqual(self.js("GET", "/api/nav/apex/config", naglowki=K)[1], {"tomtomKey": "TT-123"})
+        self.assertEqual(self.js("GET", "/api/nav/apex/config", naglowki=K)[1]["tomtomKey"], "TT-123")
         # 1.3.1: dystrybucja APK ze Stacji domyślnie wyłączona (aktualizacje idą z apex-pobieranie); config i dziennik działają
         s, j = self.js("GET", "/api/nav/apex/app/manifest.json", naglowki=K)
         self.assertEqual(s, 404)
@@ -306,6 +316,69 @@ class Apex(unittest.TestCase):
             self.assertFalse(self.js("GET", "/api/apex/mapa", naglowki=G)[1]["ok"])
         finally:
             apex.EKIPA_URL = "http://127.0.0.1:8765"
+            apex.A = stara
+            srv.shutdown()
+            obca.shutdown()
+
+    def test_ustawienia_kopia_paliwo_dziennik(self):
+        obca = ThreadingHTTPServer(("127.0.0.1", 0), Obca)
+        threading.Thread(target=obca.serve_forever, daemon=True).start()
+        stara = apex.A
+        apex.otworz(tempfile.mkdtemp(prefix="apex-2-"))
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), S.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.port = srv.server_port
+        apex.PLACES_URL = "http://127.0.0.1:%d/places" % obca.server_port
+        try:
+            G = {"X-Sesja": self.js("POST", "/api/apex/pin", {"pin": "4821"})[1]["sesja"]}
+            self.js("POST", "/api/apex/ustawienia", {"kluczApp": "generuj"}, G)
+            K = {"X-Klucz": self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["kluczApp"]}
+            # ustawienia aplikacji trafiają do /config; złe pola odrzucone
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia-app", {"ustawienia": {"zla nazwa": "x"}}, G)[0], 400)
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia-app", {"ustawienia": {"zoom": 14, "tryb": "moto", "x": {"a": 1}}}, G)[0], 400)
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia-app", {"ustawienia": {"zoom": 14, "tryb": "moto"}}, G)[0], 200)
+            c = self.js("GET", "/api/nav/apex/config", naglowki=K)[1]
+            self.assertEqual((c["ustawienia"], c["paliwo"], c["tomtomKey"]), ({"zoom": 14, "tryb": "moto"}, False, ""))
+            # kopia tras: zapis (JSON), odczyt najnowszej, limit 10, zły JSON
+            self.assertEqual(self.zadaj("GET", "/api/nav/apex/kopia", naglowki=K)[0], 404)
+            self.assertEqual(self.zadaj("POST", "/api/nav/apex/kopia", b"nie json", K)[0], 400)
+            for i in range(12):
+                s, j = self.js("POST", "/api/nav/apex/kopia", json.dumps({"ulubione": [i]}).encode(), K)
+                self.assertEqual(s, 200)
+            s, h, t = self.zadaj("GET", "/api/nav/apex/kopia", naglowki=K)
+            self.assertEqual((s, json.loads(t)), (200, {"ulubione": [11]}))
+            self.assertLessEqual(len(self.js("GET", "/api/apex/stan", naglowki=G)[1]["kopie"]), 10)
+            nazwa = self.js("GET", "/api/apex/stan", naglowki=G)[1]["kopie"][0]["plik"]
+            self.assertEqual(self.zadaj("GET", "/api/apex/kopia/" + nazwa, naglowki=G)[0], 200)
+            self.assertEqual(self.zadaj("GET", "/api/apex/kopia/..%2fustawienia.json", naglowki=G)[0], 404)
+            # paliwo: bez klucza 409; z kluczem ceny z Google (bez cache), licznik i limit dobowy
+            self.assertEqual(self.zadaj("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=10000", naglowki=K)[0], 409)
+            self.js("POST", "/api/apex/ustawienia", {"googlePlacesKey": "gp-key", "placesLimitDobowy": 3}, G)
+            self.assertTrue(self.js("GET", "/api/nav/apex/config", naglowki=K)[1]["paliwo"])
+            self.assertEqual(self.zadaj("GET", "/api/nav/apex/paliwo?lat=x&lon=19", naglowki=K)[0], 400)
+            s, j = self.js("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=10000", naglowki=K)
+            self.assertEqual(s, 200)
+            self.assertEqual(j["stacje"][0]["ceny"], [{"typ": "DIESEL", "cena": 6.19, "waluta": "PLN", "czas": "2026-11-28T10:00:00Z"}])
+            self.assertEqual((j["stacje"][1]["ceny"], j["zapytan_dzis"]), ([], 1))
+            self.assertEqual(self.js("GET", "/api/apex/paliwo-test?lat=50.2&lon=19&r=10000", naglowki=G)[0], 200)
+            self.js("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=10000", naglowki=K)
+            self.assertEqual(self.zadaj("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=10000", naglowki=K)[0], 429)
+            self.assertNotIn("gp-key", json.dumps(self.js("GET", "/api/apex/stan", naglowki=G)[1]))
+            self.js("POST", "/api/apex/ustawienia", {"googlePlacesKey": "zly", "placesLimitDobowy": 50}, G)
+            self.assertEqual(self.zadaj("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=10000", naglowki=K)[0], 502)  # zły klucz u Google (limit podniesiony)
+            # podsumowanie dziennika dla Claude
+            tekst = "\n".join(["ok %d" % i for i in range(300)] + ["E/Apex: Exception w MapView", "dalej"]).encode()
+            plik = self.js("POST", "/api/nav/apex/log", tekst, dict(K, **{"User-Agent": "Apex/0.3.27"}))[1]["plik"]
+            s, h, t = self.zadaj("GET", "/api/apex/dziennik/%s?claude=1" % plik, naglowki=G)
+            self.assertEqual(s, 200)
+            self.assertIn("błędów/wyjątków: 1", t.decode())
+            self.assertIn("Exception w MapView", t.decode())
+            self.assertLessEqual(len(t.decode()), 9400)
+            # stan usług
+            u = self.js("GET", "/api/apex/uslugi", naglowki=G)[1]
+            self.assertEqual((u["ekipa"], u["mapa"]), (False, None))
+        finally:
+            apex.PLACES_URL = os.environ.get("STACJA_PLACES_URL", "https://places.googleapis.com/v1/places:searchNearby")
             apex.A = stara
             srv.shutdown()
             obca.shutdown()
