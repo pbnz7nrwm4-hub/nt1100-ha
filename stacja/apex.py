@@ -750,7 +750,8 @@ def _gui(h, metoda, path, q):
         return _json(h, 200, {"zalogowany": True, "pin_ustawiony": True, "wersje": A.lista(),
                               "apk_aktywne": bool(u.get("apkAktywne")), "places_ustawiony": bool(u.get("googlePlacesKey")),
                               "places_limit": int(u.get("placesLimitDobowy") or 200), "kopie": A.kopie(),
-                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "agent_status_url": u.get("agentStatusUrl") or "",
+                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "dodatek_url": u.get("dodatekUrl") or "",
+                              "dodatek_klucz_ustawiony": bool(u.get("dodatekKlucz")), "agent_status_url": u.get("agentStatusUrl") or "",
                               "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
                               "dzienniki": A.dzienniki()})
@@ -758,7 +759,8 @@ def _gui(h, metoda, path, q):
         u = A.ust()
         return _json(h, 200, {"tomtomKey": u.get("tomtomKey") or "", "kluczApp": u.get("kluczApp") or "",
                               "ekipaAdmin": u.get("ekipaAdmin") or "",
-                              "googlePlacesKey": u.get("googlePlacesKey") or ""})
+                              "googlePlacesKey": u.get("googlePlacesKey") or "",
+                              "dodatekKlucz": u.get("dodatekKlucz") or ""})
     if metoda == "GET" and r == "/uwagi":
         return _json(h, 200, {"uwagi": A.uwagi()})
     if metoda == "GET" and r == "/uslugi":
@@ -850,6 +852,16 @@ def _gui(h, metoda, path, q):
             if not 1 <= n <= 5000:
                 raise BladApex("Limit dobowy: 1–5000.")
             u["placesLimitDobowy"] = n
+        if "dodatekUrl" in d:
+            a = str(d["dodatekUrl"]).strip().rstrip("/")
+            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
+                raise BladApex("Adres dodatku HA: http://adres:port (bez ścieżki i hasła).")
+            u["dodatekUrl"] = a
+        if "dodatekKlucz" in d:
+            k = re.sub(r"\s+", "", str(d["dodatekKlucz"]))
+            if len(k) > 200:
+                raise BladApex("Klucz ekranu dodatku jest za długi (limit 200 znaków).")
+            u["dodatekKlucz"] = k
         if "agentMapUrl" in d:
             a = str(d["agentMapUrl"]).strip()
             if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):

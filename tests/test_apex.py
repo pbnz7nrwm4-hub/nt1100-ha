@@ -316,6 +316,13 @@ class Apex(unittest.TestCase):
             self.js("POST", "/api/apex/ustawienia", {"mapaUrl": adres + "/"}, G)
             m = self.js("GET", "/api/apex/mapa", naglowki=G)[1]
             self.assertEqual((m["ok"], m["bytes"], m["built"]), (True, 123456789, "2026-11-28T03:00:00Z"))
+            # dane dodatku HA do kodu QR (parowanie jednym kodem): walidacja, klucz tylko przez /sekrety
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"dodatekUrl": "http://x/sciezka"}, G)[0], 400)
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"dodatekUrl": "http://127.0.0.1:8098/", "dodatekKlucz": " kl ucz\n123 "}, G)[0], 200)
+            st = self.js("GET", "/api/apex/stan", naglowki=G)[1]
+            self.assertEqual((st["dodatek_url"], st["dodatek_klucz_ustawiony"]), ("http://127.0.0.1:8098", True))
+            self.assertNotIn("klucz123", json.dumps(st))
+            self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["dodatekKlucz"], "klucz123")
             # adres agenta map (przycisk w GUI): walidacja i zapis
             self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": "javascript:alert(1)"}, G)[0], 400)
             self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": "http://u:p@x/a"}, G)[0], 400)
