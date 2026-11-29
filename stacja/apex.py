@@ -179,6 +179,7 @@ class Apex:
         self.blokada_kolegow = threading.Lock()
         self.bledne_kody = []     # znaczniki czasu błędnych kodów zaproszeń (ochrona przed zgadywaniem)
         self.pobieranie = {}      # stan ostatniego pobierania mapy z katalogu (pamięć)
+        self.powiaty_blad = ""
         self.sesje = {}        # token -> wygasa
         self.proby = {}        # ip -> (liczba błędów, do kiedy zablokowane)
         self.kontakt = _wczytaj_json(os.path.join(self.kat, "kontakt.json"), None)
@@ -808,20 +809,75 @@ class Apex:
     def mapa_na_stacji(self):
         """Co leży na Stacji (manifest.json obok map.zip) i stan pobierania z katalogu."""
         o = self.mapa_oferta()
-        return {"mapa": o, "pobieranie": dict(self.pobieranie), "auto": self.ust().get("mapaAuto", True) is not False}
+        return {"mapa": o, "pobieranie": dict(self.pobieranie), "auto": self.ust().get("mapaAuto", True) is not False,
+                "powiaty": self.powiaty_oferta(), "powiaty_blad": self.powiaty_blad}
 
-    def _katalog_wpis(self, region):
+    def _katalog(self):
         try:
             with urllib.request.urlopen(KATALOG_URL, timeout=20) as f:
                 k = json.loads(f.read(1 << 20))
         except (urllib.error.URLError, OSError, ValueError):
             raise BladApex("Nie udało się odczytać katalogu pobierania.", 502)
+        return k if isinstance(k, dict) else {}
+
+    def _katalog_wpis(self, region):
+        k = self._katalog()
         for m in k.get("mapy") or []:
             if isinstance(m, dict) and m.get("id") == region:
                 if not (isinstance(m.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", m["sha256"]) and isinstance(m.get("bytes"), int) and m["bytes"] > 0):
                     raise BladApex("Wpis mapy w katalogu jest niepełny.", 502)
                 return m
         raise BladApex("W katalogu nie ma mapy „%s”." % region, 404)
+
+    # ---- powiaty.json (1.4.15): kopia z katalogu na Stacji, serwowana w sieci domowej (/api/nav/apex/powiaty.json)
+    def powiaty_oferta(self):
+        """Oferta powiatów z dysku (powiaty.manifest.json obok powiaty.json); None, gdy brak albo plik nie zgadza się z opisem."""
+        m = _wczytaj_json(os.path.join(self.mapa_kat, "powiaty.manifest.json"), None)
+        try:
+            rozm = os.path.getsize(os.path.join(self.mapa_kat, "powiaty.json"))
+        except OSError:
+            return None
+        if (not isinstance(m, dict) or m.get("bytes") != rozm or not isinstance(m.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", m["sha256"])):
+            return None
+        o = {x: m[x] for x in ("sha256", "bytes", "data", "liczba") if x in m}
+        o["url"] = "/api/nav/apex/powiaty.json"
+        return o
+
+    def powiaty_pobierz(self, wymus=False):
+        """Pobiera powiaty.json z katalogu (wpis „powiaty”: url https, bytes, sha256), sprawdza rozmiar, SHA-256 i kształt (FeatureCollection,
+        każdy powiat z teryt 4 cyfry i nazwą) i dopiero wtedy podmienia plik i manifest. Zwraca zdanie dla strony."""
+        w = self._katalog().get("powiaty")
+        if not isinstance(w, dict):
+            return "W katalogu nie ma wpisu „powiaty”."
+        url, n, sha = w.get("url"), w.get("bytes"), w.get("sha256")
+        if not (isinstance(url, str) and url.startswith("https://") and isinstance(n, int) and 1 <= n <= 5 << 20
+                and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)):
+            raise BladApex("Wpis „powiaty” w katalogu jest niepełny albo zły.", 502)
+        teraz = self.powiaty_oferta()
+        if teraz and teraz.get("sha256") == sha and not wymus:
+            return "Powiaty na Stacji są aktualne (%s)." % w.get("data", "")
+        try:
+            with urllib.request.urlopen(url, timeout=30) as f:
+                dane = f.read(n + 1)
+        except (urllib.error.URLError, OSError):
+            raise BladApex("Nie udało się pobrać powiatów z katalogu.", 502)
+        if len(dane) != n or hashlib.sha256(dane).hexdigest() != sha:
+            raise BladApex("Powiaty z katalogu nie przeszły sprawdzenia (rozmiar albo SHA-256).", 502)
+        try:
+            j = json.loads(dane.decode("utf-8"))
+            cechy = j["features"]
+            assert j["type"] == "FeatureCollection" and cechy
+            assert all(re.fullmatch(r"\d{4}", str(c["properties"]["teryt"])) and c["properties"].get("nazwa") for c in cechy)
+        except (ValueError, KeyError, TypeError, AssertionError):
+            raise BladApex("Powiaty z katalogu mają zły kształt (oczekiwano FeatureCollection z polami teryt i nazwa).", 502)
+        tmp = os.path.join(self.mapa_kat, "powiaty.json.pobieranie")
+        with open(tmp, "wb") as f:
+            f.write(dane)
+        os.replace(tmp, os.path.join(self.mapa_kat, "powiaty.json"))
+        _zapisz_json(os.path.join(self.mapa_kat, "powiaty.manifest.json"),
+                     {"sha256": sha, "bytes": n, "data": w.get("data") or "", "liczba": len(cechy), "pobrano": _teraz()})
+        return "Powiaty (%d, %s) są na Stacji." % (len(cechy), w.get("data", ""))
 
     def mapa_pobierz(self, region="polska", wymus=False):
         """Pobiera paczkę z katalogu (części z wydania na GitHubie), sprawdza SHA-256 każdej części i całości i dopiero wtedy
@@ -922,6 +978,11 @@ class Apex:
                     self.mapa_pobierz("polska")
             except Exception as e:       # noqa: BLE001 – pętla ma żyć; błąd zostaje w stanie pobierania
                 self.pobieranie = dict(self.pobieranie, stan="blad", blad=str(e)[:240], czas=_teraz())
+            try:
+                if self.ust().get("mapaAuto", True) is not False:
+                    self.powiaty_pobierz()
+            except Exception as e:       # noqa: BLE001
+                self.powiaty_blad = str(e)[:240]
             time.sleep(odstep)
 
     # ---- stan agenta map (status.json z Maca; wyświetlany ogólnie, bez zgadywania pól)
@@ -1381,6 +1442,14 @@ def _app(h, metoda, path, q):
     if metoda == "GET" and r == "/manifest.json":
         o = A.mapa_oferta()
         return _json(h, 200, o) if o else _json(h, 404, {"blad": "brak mapy na Stacji"})
+    if metoda == "GET" and r == "/powiaty-manifest.json":
+        o = A.powiaty_oferta()
+        return _json(h, 200, o) if o else _json(h, 404, {"blad": "brak powiatów na Stacji"})
+    if metoda == "GET" and r == "/powiaty.json":
+        o = A.powiaty_oferta()
+        if not o:
+            return _json(h, 404, {"blad": "brak powiatów na Stacji"})
+        return _plik(h, os.path.join(A.mapa_kat, "powiaty.json"), "application/json", o["bytes"])
     if metoda == "GET" and r == "/map.zip":
         o = A.mapa_oferta()
         if not o:
@@ -1577,6 +1646,11 @@ def _gui(h, metoda, path, q):
                 A.mapa_pobierz(region, d.get("wymus") is True)
             except BladApex as e:
                 A.pobieranie = dict(A.pobieranie, stan="blad", blad=str(e)[:240], czas=_teraz())
+            try:
+                A.powiaty_pobierz(d.get("wymus") is True)
+                A.powiaty_blad = ""
+            except BladApex as e:
+                A.powiaty_blad = str(e)[:240]
         threading.Thread(target=_t, daemon=True).start()
         return _json(h, 200, {"ok": True, "odp": "Zlecono pobranie mapy z katalogu na Stację (stan niżej)."})
     if metoda == "GET" and r == "/mapa":

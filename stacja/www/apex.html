@@ -235,7 +235,8 @@ function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="n
  <button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów":"Wstrzymaj"}</button><button type="button" class="b-link" id="bmods">Sprawdź wersje</button></div>
  ${pub?(BMP?`<p class="msg">Opublikować ${esc(pk.nazwa||BMR)} dla wszystkich (GitHub + katalog)? Tego nie cofa się jednym kliknięciem.</p><div class="row2"><button type="button" class="b-rec" id="bmpubtak">Tak, opublikuj</button><button type="button" class="b-out" id="bmpubnie">Anuluj</button></div>`:`<button type="button" class="b-main" id="bmpub">Opublikuj</button>`):'<p class="note">„Opublikuj” pojawi się, gdy paczka tego regionu będzie gotowa.</p>'}
  <div class="kv" style="margin-top:10px"><span>Mapa na Stacji</span><span>${mo?esc((mo.region||"")+" "+(mo.built||""))+" · "+rozm(mo.bytes):"brak"}</span>${pb.stan?`<span>Pobieranie</span><span>${esc(pb.stan)}${pb.stan==="pobieram"&&pb.bytes?" "+Math.round(100*(pb.pobrano||0)/pb.bytes)+"%":""}${pb.blad?" · "+esc(pb.blad):""}</span>`:""}</div>
- <div class="row2"><button type="button" class="b-out" id="bmmapa">Pobierz mapę z katalogu na Stację</button></div>
+ <div class="kv"><span>Powiaty na Stacji</span><span>${ms.powiaty?esc(ms.powiaty.liczba||"")+" · "+esc(ms.powiaty.data||"")+" · "+rozm(ms.powiaty.bytes):"brak"}${ms.powiaty_blad?" · "+esc(ms.powiaty_blad):""}</span></div>
+ <div class="row2"><button type="button" class="b-out" id="bmmapa">Pobierz mapę i powiaty z katalogu na Stację</button></div>
  <p class="note">Stacja co 30 min sprawdza katalog i po publikacji sama pobiera nowszą mapę Polski (sprawdza SHA-256, stara paczka służy do końca).</p>`}
 function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  document.querySelectorAll("[data-bmr]").forEach(x=>x.onclick=()=>{BMR=x.dataset.bmr;BMW=null;BMP=false;ladujBudowe()});

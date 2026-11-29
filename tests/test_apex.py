@@ -471,6 +471,21 @@ class Apex(unittest.TestCase):
         # rozmiar pliku niezgodny z opisem = brak oferty (nie podajemy uciętej paczki)
         open(os.path.join(a.mapa_kat, "map.zip"), "ab").write(b"x")
         self.assertEqual(self.zadaj("GET", "/api/nav/apex/manifest.json", naglowki=K)[0], 404)
+        # 1.4.15: powiaty.json (z katalogu) w sieci domowej: klucz, manifest z SHA, Range; rozmiar niezgodny = brak oferty
+        for sc in ("/api/nav/apex/powiaty-manifest.json", "/api/nav/apex/powiaty.json"):
+            self.assertEqual(self.zadaj("GET", sc)[0], 401)
+            self.assertEqual(self.zadaj("GET", sc, naglowki=K)[0], 404)
+        pw = b'{"type":"FeatureCollection","features":[]}' * 10
+        open(os.path.join(a.mapa_kat, "powiaty.json"), "wb").write(pw)
+        json.dump({"sha256": hashlib.sha256(pw).hexdigest(), "bytes": len(pw), "data": "2026-11-29", "liczba": 380}, open(os.path.join(a.mapa_kat, "powiaty.manifest.json"), "w"))
+        s, o = self.js("GET", "/api/nav/apex/powiaty-manifest.json", naglowki=K)
+        self.assertEqual((s, o["sha256"], o["liczba"], o["url"]), (200, hashlib.sha256(pw).hexdigest(), 380, "/api/nav/apex/powiaty.json"))
+        self.assertEqual(self.zadaj("GET", "/api/nav/apex/powiaty.json", naglowki=K)[2], pw)
+        self.assertEqual(self.zadaj("GET", "/api/nav/apex/powiaty.json", naglowki=dict(K, Range="bytes=2-5"))[:3:2], (206, pw[2:6]))
+        open(os.path.join(a.mapa_kat, "powiaty.json"), "ab").write(b"x")
+        self.assertEqual(self.zadaj("GET", "/api/nav/apex/powiaty.json", naglowki=K)[0], 404)
+        for n in ("powiaty.json", "powiaty.manifest.json"):
+            os.remove(os.path.join(a.mapa_kat, n))
 
     def test_koledzy_kod_zaproszenia_klucz_do_map_i_serwer_publiczny(self):
         import hashlib
@@ -798,6 +813,68 @@ class KluczeTrasKolegow(unittest.TestCase):
         o = a.kolega_wymien_kod(kod)
         self.assertNotIn("ak", o)
         self.assertNotIn("kl", json.dumps(o))
+
+class PowiatyNaStacji(unittest.TestCase):
+    """1.4.15: powiaty.json z katalogu (wpis „powiaty”) trafia na Stację i jest serwowany aplikacji w sieci domowej."""
+
+    DANE = json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"teryt": "2469", "nazwa": "Katowice"}, "geometry": {"type": "Polygon", "coordinates": [[[19, 50], [19.1, 50], [19.1, 50.1], [19, 50]]]}},
+        {"type": "Feature", "properties": {"teryt": "1465", "nazwa": "Warszawa"}, "geometry": {"type": "Polygon", "coordinates": [[[21, 52], [21.1, 52], [21.1, 52.1], [21, 52]]]}}]}).encode()
+
+    def _serwer(self, dane, wpis):
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(h):
+                if h.path == "/katalog.json":
+                    cialo = json.dumps({"mapy": [], "powiaty": wpis}).encode()
+                elif h.path == "/powiaty.json":
+                    cialo = dane
+                else:
+                    h.send_response(404); h.end_headers(); return
+                h.send_response(200); h.send_header("Content-Length", str(len(cialo))); h.end_headers(); h.wfile.write(cialo)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return srv
+
+    def setUp(self):
+        self._oryginalny_urlopen = urllib.request.urlopen
+        self.addCleanup(lambda: setattr(apex.urllib.request, "urlopen", self._oryginalny_urlopen))
+
+    def _podmien(self, srv):
+        otworz = self._oryginalny_urlopen            # zawsze od oryginału (kolejne podmiany nie zagnieżdżają się)
+        baza = "http://127.0.0.1:%d" % srv.server_port
+        def przez(r, timeout=None):
+            adres = r if isinstance(r, str) else r.full_url
+            adres = baza + "/katalog.json" if adres == apex.KATALOG_URL else baza + "/" + adres.rsplit("/", 1)[1]
+            return otworz(adres, timeout=timeout)
+        apex.urllib.request.urlopen = przez
+
+    def test_pobranie_z_sumami_i_oferta(self):
+        sha = __import__("hashlib").sha256(self.DANE).hexdigest()
+        wpis = {"url": "https://x/powiaty.json", "bytes": len(self.DANE), "sha256": sha, "data": "2026-11-29", "liczba": 2}
+        self._podmien(self._serwer(self.DANE, wpis))
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-pow-"))
+        self.assertIsNone(a.powiaty_oferta())
+        self.assertIn("są na Stacji", a.powiaty_pobierz())
+        o = a.powiaty_oferta()
+        self.assertEqual((o["sha256"], o["bytes"], o["liczba"], o["url"]), (sha, len(self.DANE), 2, "/api/nav/apex/powiaty.json"))
+        self.assertIn("aktualne", a.powiaty_pobierz())
+        self.assertEqual(self.DANE, open(os.path.join(a.mapa_kat, "powiaty.json"), "rb").read())
+        self.assertEqual(o["sha256"], a.mapa_na_stacji()["powiaty"]["sha256"])
+
+    def test_zla_suma_albo_ksztalt_nie_podmienia(self):
+        sha = __import__("hashlib").sha256(self.DANE).hexdigest()
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-pow2-"))
+        self._podmien(self._serwer(self.DANE, {"url": "https://x/powiaty.json", "bytes": len(self.DANE), "sha256": "0" * 64}))
+        with self.assertRaises(apex.BladApex):
+            a.powiaty_pobierz()                                                  # zła suma
+        zly = json.dumps({"type": "FeatureCollection", "features": [{"properties": {"teryt": "12"}}]}).encode()
+        self._podmien(self._serwer(zly, {"url": "https://x/powiaty.json", "bytes": len(zly), "sha256": __import__("hashlib").sha256(zly).hexdigest()}))
+        with self.assertRaises(apex.BladApex):
+            a.powiaty_pobierz()                                                  # zły kształt (teryt nie ma 4 cyfr, brak nazwy)
+        self.assertIsNone(a.powiaty_oferta())
+        self.assertEqual("W katalogu nie ma wpisu „powiaty”.", (self._podmien(self._serwer(b"", None)) or a.powiaty_pobierz()))
 
 
 if __name__ == "__main__":
