@@ -80,6 +80,10 @@ class Obca(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/status.json":
             return self.odp(200, json.dumps({"etap": "czeka", "ostatnia_budowa": "2026-11-20", "postep": 0.5, "zagniezdzone": {"a": 1}}).encode())
+        if self.path == "/api/nav/apex-para":
+            if self.headers.get("X-Klucz") != "klucz123":
+                return self.odp(401, b"{}")
+            return self.odp(200, b'{"ok":true,"adres_spoza_domu":"https://dodatek.example/","tomtom_key":"tt-z-dodatku"}')
         if self.path == "/apex/manifest.json":
             return self.odp(200, b'{"bytes":123456789,"sha256":"' + b"a" * 64 + b'","built":"2026-11-28T03:00:00Z"}')
         self.odp(404, b"{}")
@@ -323,6 +327,12 @@ class Apex(unittest.TestCase):
             self.assertEqual((st["dodatek_url"], st["dodatek_klucz_ustawiony"]), ("http://127.0.0.1:8098", True))
             self.assertNotIn("klucz123", json.dumps(st))
             self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["dodatekKlucz"], "klucz123")
+            # 1.4.4: Stacja pobiera z dodatku adres spoza domu i TomTom (bez przeklejania)
+            self.js("POST", "/api/apex/ustawienia", {"dodatekUrl": adres}, G)
+            s_, z = self.js("POST", "/api/apex/z-dodatku", {}, G)
+            self.assertEqual((s_, z.get("dodatek_url_zew"), z.get("tomtom")), (200, "https://dodatek.example", True))
+            self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["tomtomKey"], "tt-z-dodatku")
+            self.assertEqual(self.js("POST", "/api/apex/z-dodatku", {})[0] in (401, 403), True)
             # adresy poza domem do QR: tylko https bez ścieżki, widoczne w stanie
             self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"dodatekUrlZew": "http://x.example"}, G)[0], 400)
             self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"stacjaUrlZew": "https://x.example/a"}, G)[0], 400)

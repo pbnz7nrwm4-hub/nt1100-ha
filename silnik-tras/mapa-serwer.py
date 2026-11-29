@@ -178,13 +178,22 @@ def info_mapy(root):
     try:
         with open(os.path.join(root, "mapa", "manifest.json")) as f:
             m = json.load(f)
-        out["mapa"] = {k: m.get(k) for k in ("format", "wersja", "built", "bytes", "bbox", "source")}
+        out["mapa"] = {k: m.get(k) for k in ("format", "wersja", "built", "bytes", "bbox", "source", "osm")}
         out["mapa"]["czesci"] = [k for k in ("graph", "addr", "lod1", "lod2", "lod3", "lod4", "znaki", "wys", "siec") if k in m]
     except (OSError, ValueError):
         pass
     out["osm"] = _plik_info(os.path.join(os.path.dirname(root.rstrip("/")), "dane", "mapa.osm.pbf")) \
         or _plik_info(os.path.join(root, "..", "dane", "mapa.osm.pbf"))
     out["kafelki"] = _plik_info(os.path.join(root, "kafelki.pmtiles"))
+    # znacznik danych grafu silnika tras i zgodność z mapą (None = nie da się porównać, brak któregoś znacznika)
+    out["graf"] = None
+    try:
+        with open(os.path.join(root, "..", "dane", "graf-znacznik.json")) as f:
+            out["graf"] = json.load(f)
+    except (OSError, ValueError):
+        pass
+    a, b = (out["mapa"] or {}).get("osm"), out["graf"]
+    out["dane_zgodne"] = (a["odcisk"] == b["odcisk"]) if isinstance(a, dict) and isinstance(b, dict) and a.get("odcisk") and b.get("odcisk") else None
     try:
         with open(os.path.join(root, "stan.json")) as f:
             out["stan"] = json.load(f)

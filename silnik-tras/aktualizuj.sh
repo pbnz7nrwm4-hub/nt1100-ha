@@ -69,7 +69,7 @@ aktualizuj_skrypty() {
   fi
   # 1.5.48: config.yml i motocykl.json z repozytorium leżą w bin/ jako wzór; do użytku wchodzą dopiero przy budowie
   # grafu (krok 5), bo działający silnik musi pasować do swojego grafu (np. tryb LM z e3)
-  for plik in build_map.py siec.py mapa-serwer.py aktualizuj.sh kafelki.sh dem.py pusta_woda.py pomiar_mapy.py kontrola_zgodnosci.py pakiety.py miejsca.py config.yml motocykl.json apex-paczka.sh apex-build.sh apex-prep-vector.py apex-dodatki.py apex-publikuj.py apex-style-moto-day.json apex-style-moto-night.json apex-style-car-day.json apex-style-car-night.json; do
+  for plik in build_map.py siec.py mapa-serwer.py aktualizuj.sh kafelki.sh dem.py pusta_woda.py pomiar_mapy.py kontrola_zgodnosci.py pakiety.py miejsca.py znacznik.py par_tras.py config.yml motocykl.json apex-paczka.sh apex-build.sh apex-prep-vector.py apex-dodatki.py apex-publikuj.py apex-style-moto-day.json apex-style-moto-night.json apex-style-car-day.json apex-style-car-night.json; do
     [ -s "$tmp/$plik" ] || continue
     if ! cmp -s "$tmp/$plik" "$KAT/bin/$plik"; then
       cp "$tmp/$plik" "$KAT/bin/$plik.nowy" && mv "$KAT/bin/$plik.nowy" "$KAT/bin/$plik"
@@ -233,6 +233,9 @@ mkdir -p "$KAT/dane/srtm"
 cd "$KAT"
 if java -Xmx"${PAMIEC}" -Xms1g -jar "$KAT/graphhopper-web.jar" import "$KAT/config.yml"; then
   echo "$(date '+%F %T') graf tras: nowy z ustawieniami z repozytorium"
+  # znacznik danych grafu: do porównania z paczką mapy Apex (czy liczą na tych samych danych)
+  python3 "$KAT/bin/znacznik.py" "$PBF" > "$KAT/dane/graf-znacznik.json.tmp" 2>/dev/null \
+    && mv "$KAT/dane/graf-znacznik.json.tmp" "$KAT/dane/graf-znacznik.json" || rm -f "$KAT/dane/graf-znacznik.json.tmp"
   rm -rf "$KAT/dane/graf.stary" "$KAT/config.yml.stary" "$KAT/modele/motocykl.json.stary"
 else
   echo "$(date '+%F %T') graf tras: import NIEUDANY – wraca poprzedni graf i ustawienia"

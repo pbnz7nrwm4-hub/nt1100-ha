@@ -1911,6 +1911,12 @@ def build(pbf, out, bbox=None):
         "files": files, "graph": graph, "addr": addr,
     }
     manifest.update(extra)
+    try:  # znacznik danych OSM: ten sam zapisuje silnik tras po imporcie grafu (dane/graf-znacznik.json)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import znacznik
+        manifest["osm"] = znacznik.z_otoczenia(pbf)
+    except Exception as e:  # noqa: BLE001 - mapa bez znacznika działa jak dotąd
+        print("znacznik danych: BŁĄD %s" % e, flush=True)
     with open(os.path.join(out, "manifest.json"), "w") as f:
         json.dump(manifest, f)
     for name in os.listdir(work):

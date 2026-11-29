@@ -49,6 +49,8 @@ Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 ## Zmiany w 1.7.6
 - Brama i garaż z ekranu (Apex, ekran 5") wstrzymane: `/api/nav/dom` odpowiada 403. Klucz ekranu trafia też do kolegów
   przez kod QR, więc sterowanie domem wróci z osobną autoryzacją.
+- Stacja Apex sama pobiera z dodatku adres spoza domu (`adres_spoza_domu`) i klucz TomTom (`GET /api/nav/apex-para`,
+  klucz ekranu, tylko z sieci domowej – przez Cloudflare odpowiedź 403).
 
 ## Zmiany w 1.7.5
 

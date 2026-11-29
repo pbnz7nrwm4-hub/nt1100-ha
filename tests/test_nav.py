@@ -1445,6 +1445,16 @@ class NavServerTest(unittest.TestCase):
                 code, j = self.jpost(self.iu + "/api/nav/dom", {"which": which}, {"X-Klucz": KEY})
                 self.assertEqual(code, 403)
             self.assertFalse([c for c in calls if "/services/" in c[1]])
+            # 1.7.6: Stacja pobiera adres spoza domu i TomTom – tylko z LAN, nie przez tunel
+            code, body, _ = self.req(self.iu + "/api/nav/apex-para", headers={"X-Klucz": KEY})
+            j = json.loads(body)
+            self.assertEqual((code, j["ok"]), (200, True))
+            self.assertIn("adres_spoza_domu", j)
+            self.assertIn("tomtom_key", j)
+            code, _, _ = self.req(self.iu + "/api/nav/apex-para", headers={"X-Klucz": KEY, "CF-Connecting-IP": "1.2.3.4"})
+            self.assertEqual(code, 403)
+            code, _, _ = self.req(self.iu + "/api/nav/apex-para")
+            self.assertEqual(code, 401)
             code, _ = self.jpost(self.iu + "/api/nav/dom", {"which": "gate"})
             self.assertEqual(code, 401)
         finally:

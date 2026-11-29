@@ -142,4 +142,5 @@ W „Mapa dla kolegów” Stacja prowadzi do strony agenta map (adres w „Klucz
 w aplikacji agenta; Stacja niczego nie duplikuje. Przyciski wołające API agenta z poziomu Stacji dojdą, gdy będzie opisane to API (klucz/PIN).
 
 ## 1.4.4: adresy poza domem w kodzie QR
-Strona `/apex` → Klucze → „Poza domem”: adres dodatku z internetu (ten sam tunel Cloudflare, którym skrzynka wysyła jazdy z trasy) i opcjonalnie adres Stacji z internetu (tylko `https://`, bez ścieżki). Kod QR dostaje wtedy `aa=` i `ua=` (kontrakt Apex: `apex://stacja?u&k&ua&a&ak&aa`); Apex sam wybiera adres domowy albo zewnętrzny.
+Strona `/apex` → Klucze → „Poza domem”: adres dodatku z internetu (ten sam tunel Cloudflare, którym skrzynka wysyła jazdy z trasy) i opcjonalnie adres Stacji z internetu (tylko `https://`, bez ścieżki). Twój kod QR dostaje wtedy `aa=` i `ua=`; „Kod dla kolegi” to samo `apex://stacja?a=<dodatek z internetu>&ak=<klucz ekranu>` (bez klucza Stacji i TomToma) (kontrakt Apex: `apex://stacja?u&k&ua&a&ak&aa`); Apex sam wybiera adres domowy albo zewnętrzny.
+Stacja sama pobiera z dodatku (1.7.6+) adres spoza domu i klucz TomTom: po zapisaniu adresu i klucza ekranu dodatku albo przyciskiem „Pobierz z dodatku” (`POST /api/apex/z-dodatku`).

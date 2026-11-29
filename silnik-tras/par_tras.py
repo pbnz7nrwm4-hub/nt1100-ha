@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Test par: te same trasy A→B w silniku domowym (GraphHopper) i w rdzeniu Apex (graf z paczki mapy).
+
+Pokazuje, gdzie oba liczenia dają inną trasę (długość, czas, przebieg) i ile trwa liczenie w rdzeniu.
+Tylko czyta: niczego nie zmienia w silniku ani w paczce.
+
+Użycie:
+  par_tras.py --core KATALOG_core --narzedzie ŚCIEŻKA/nt-trasa-json [--silnik http://127.0.0.1:8988]
+              [--ile 50] [--ziarno 1] [--wynik KATALOG]
+
+nt-trasa-json buduje się z nt1100-firmware:
+  cd firmware/ekran && g++ -std=c++17 -O2 -Isrc/core ../android-natywny/rdzen/trasa_json.cpp src/core/*.cpp -o nt-trasa-json
+"""
+import argparse
+import json
+import math
+import os
+import random
+import subprocess
+import sys
+import time
+import urllib.request
+
+# Pary stałe: miejsca zgłoszone przez Adriana (zawsze w teście, jeśli leżą w obszarze paczki).
+STALE = [
+    ("Mikołów → Bieruń Stary (Tychy, DK44)", 50.1696, 18.9042, 50.0897, 19.0929),
+    ("Bieruń Stary → Mikołów (Tychy, DK44)", 50.0897, 19.0929, 50.1696, 18.9042),
+    ("Katowice → Bytom (Chorzów, estakada)", 50.2599, 19.0216, 50.3484, 18.9157),
+    ("Bytom → Katowice (Chorzów, estakada)", 50.3484, 18.9157, 50.2599, 19.0216),
+    ("Tychy → Katowice", 50.1218, 18.9864, 50.2599, 19.0216),
+    ("Gliwice → Kraków", 50.2945, 18.6714, 50.0614, 19.9366),
+]
+PRZEDZIALY_KM = ((5, 15), (15, 50), (50, 150))
+PROG = 0.10          # różnica długości albo czasu, od której para trafia na listę „do wyjaśnienia”
+BLISKO_M = 60        # punkt trasy rdzenia „na trasie silnika”, gdy bliżej niż tyle
+
+
+def dist_m(a, b):
+    k = math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.hypot((a[0] - b[0]) * 111320.0, (a[1] - b[1]) * 111320.0 * k)
+
+
+def pary(bbox, ile, ziarno):
+    """Stałe pary z obszaru + losowe (powtarzalne: to samo ziarno = te same pary), po równo w przedziałach długości."""
+    s, w, n, e = bbox
+    out = [p for p in STALE if all(s <= p[i] <= n and w <= p[i + 1] <= e for i in (1, 3))]
+    r = random.Random(ziarno)
+    k = 0
+    while len(out) < ile and k < ile * 200:
+        k += 1
+        lo, hi = PRZEDZIALY_KM[len(out) % len(PRZEDZIALY_KM)]
+        a = (r.uniform(s, n), r.uniform(w, e))
+        d, kier = r.uniform(lo, hi) * 1000.0, r.uniform(0, 2 * math.pi)
+        b = (a[0] + d * math.cos(kier) / 111320.0, a[1] + d * math.sin(kier) / (111320.0 * math.cos(math.radians(a[0]))))
+        if s <= b[0] <= n and w <= b[1] <= e:
+            out.append(("los %d (%d–%d km)" % (len(out) + 1, lo, hi), round(a[0], 5), round(a[1], 5), round(b[0], 5), round(b[1], 5)))
+    return out[:ile]
+
+
+def silnik(url, a, b, timeout=40):
+    """Trasa z GraphHoppera tak, jak pyta dodatek w wariancie „szybko” (nav.gh_route)."""
+    body = {"points": [[a[1], a[0]], [b[1], b[0]]], "profile": "motocykl", "locale": "pl", "instructions": True,
+            "points_encoded": False, "calc_points": True, "elevation": False, "ch.disable": True,
+            "custom_model": {"priority": [], "distance_influence": 70}}
+    t0 = time.time()
+    try:
+        rq = urllib.request.Request(url.rstrip("/") + "/route", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(rq, timeout=timeout) as f:
+            p = json.load(f)["paths"][0]
+    except Exception as ex:  # noqa: BLE001 - błąd jednej pary nie przerywa testu
+        return {"ok": False, "error": str(ex)[:120]}
+    return {"ok": True, "km": p["distance"] / 1000.0, "min": p["time"] / 60000.0, "ms": (time.time() - t0) * 1000.0,
+            "pts": [[c[1], c[0]] for c in p["points"]["coordinates"]],
+            "manewry": [{"opis": i.get("text", ""), "droga": i.get("street_name", ""), "znak": i.get("sign")}
+                        for i in p.get("instructions", []) if i.get("sign") not in (0, 4, 5)]}
+
+
+def rdzen(narzedzie, core, a, b, timeout=120):
+    try:
+        w = subprocess.run([narzedzie, core, str(a[0]), str(a[1]), str(b[0]), str(b[1]), "1"],
+                           capture_output=True, timeout=timeout, check=False)
+        return json.loads(w.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+    except Exception as ex:  # noqa: BLE001
+        return {"ok": False, "error": str(ex)[:120]}
+
+
+def wspolne(pts, wzor, blisko=BLISKO_M):
+    """Jaka część punktów `pts` leży blisko trasy `wzor` (0–1); siatka 0,001° zamiast porównania każdy z każdym."""
+    if not pts or not wzor:
+        return 0.0
+    siatka = set()
+    for i in range(len(wzor) - 1):
+        p, q = wzor[i], wzor[i + 1]
+        n = max(1, int(dist_m(p, q) / 30))
+        for j in range(n + 1):
+            siatka.add((int((p[0] + (q[0] - p[0]) * j / n) * 1000), int((p[1] + (q[1] - p[1]) * j / n) * 1000)))
+    zas = max(1, int(round(blisko / 70.0)))
+    ok = 0
+    for p in pts:
+        cy, cx = int(p[0] * 1000), int(p[1] * 1000)
+        if any((cy + dy, cx + dx) in siatka for dy in range(-zas, zas + 1) for dx in range(-zas, zas + 1)):
+            ok += 1
+    return ok / len(pts)
+
+
+def porownaj(nazwa, a, b, g, r):
+    w = {"nazwa": nazwa, "a": a, "b": b, "silnik": {k: v for k, v in g.items() if k != "pts"},
+         "rdzen": {k: v for k, v in r.items() if k != "pts"}}
+    if not g.get("ok") or not r.get("ok"):
+        w["stan"] = "tylko silnik" if g.get("ok") else ("tylko rdzeń" if r.get("ok") else "brak w obu")
+        return w
+    w["d_km"] = (r["km"] - g["km"]) / g["km"] if g["km"] else 0.0
+    w["d_min"] = (r["min"] - g["min"]) / g["min"] if g["min"] else 0.0
+    w["wspolne"] = wspolne(r["pts"], g["pts"])
+    w["stan"] = "różnica" if abs(w["d_km"]) > PROG or abs(w["d_min"]) > PROG else ("inny przebieg" if w["wspolne"] < 0.8 else "zgodne")
+    return w
+
+
+def raport(wyniki, znaczniki):
+    ok = [w for w in wyniki if "d_km" in w]
+    czasy = sorted(w["rdzen"].get("ms", 0) for w in ok)
+    L = ["# Test par: silnik domowy a rdzeń Apex", "",
+         "Dane silnika: %s" % json.dumps(znaczniki.get("silnik"), ensure_ascii=False),
+         "Dane paczki: %s" % json.dumps(znaczniki.get("paczka"), ensure_ascii=False), "",
+         "Par: %d, policzone w obu: %d, zgodne: %d, inny przebieg: %d, różnica ponad %d%%: %d, błąd: %d" % (
+             len(wyniki), len(ok), sum(w["stan"] == "zgodne" for w in ok), sum(w["stan"] == "inny przebieg" for w in ok),
+             PROG * 100, sum(w["stan"] == "różnica" for w in ok), len(wyniki) - len(ok))]
+    if czasy:
+        L.append("Czas liczenia w rdzeniu na tym komputerze: mediana %.0f ms, najdłużej %.0f ms" % (czasy[len(czasy) // 2], czasy[-1]))
+    L += ["", "| Para | Silnik km / min | Rdzeń km / min | Różnica km | Różnica czasu | Wspólny przebieg | Rdzeń ms | Stan |", "|---|---|---|---|---|---|---|---|"]
+    for w in sorted(wyniki, key=lambda x: -max(abs(x.get("d_km", 9)), abs(x.get("d_min", 9)))):
+        if "d_km" in w:
+            L.append("| %s | %.1f / %.0f | %.1f / %.0f | %+.0f%% | %+.0f%% | %.0f%% | %.0f | %s |" % (
+                w["nazwa"], w["silnik"]["km"], w["silnik"]["min"], w["rdzen"]["km"], w["rdzen"]["min"], w["d_km"] * 100,
+                w["d_min"] * 100, w["wspolne"] * 100, w["rdzen"].get("ms", 0), w["stan"]))
+        else:
+            L.append("| %s | – | – | – | – | – | – | %s: %s |" % (
+                w["nazwa"], w["stan"], w["silnik"].get("error") or w["rdzen"].get("error") or ""))
+    L += ["", "## Manewry w parach stałych", ""]
+    for w in wyniki:
+        if w["nazwa"].startswith("los ") or "d_km" not in w:
+            continue
+        L += ["### %s" % w["nazwa"], "Silnik: " + "; ".join(m["opis"] for m in w["silnik"].get("manewry", [])[:25]),
+              "", "Rdzeń: " + "; ".join(m.get("opis", "") for m in w["rdzen"].get("manewry", [])[:25]), ""]
+    return "\n".join(L) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--core", required=True)
+    ap.add_argument("--narzedzie", required=True)
+    ap.add_argument("--silnik", default="http://127.0.0.1:8988")
+    ap.add_argument("--ile", type=int, default=50)
+    ap.add_argument("--ziarno", type=int, default=1)
+    ap.add_argument("--wynik", default=".")
+    ap.add_argument("--znacznik-silnika", default="", help="plik dane/graf-znacznik.json silnika (jeśli jest)")
+    a = ap.parse_args()
+    with open(os.path.join(a.core, "manifest.json")) as f:
+        man = json.load(f)
+    zn = {"paczka": man.get("osm") or {"built": man.get("built"), "source": man.get("source")}, "silnik": None}
+    if a.znacznik_silnika:
+        try:
+            with open(a.znacznik_silnika) as f:
+                zn["silnik"] = json.load(f)
+        except (OSError, ValueError):
+            pass
+    wyniki = []
+    for nazwa, la, lo, lb, lob in pary(man["bbox"], a.ile, a.ziarno):
+        p, q = (la, lo), (lb, lob)
+        w = porownaj(nazwa, p, q, silnik(a.silnik, p, q), rdzen(a.narzedzie, a.core, p, q))
+        wyniki.append(w)
+        print("%-45s %s" % (nazwa, w["stan"]), flush=True)
+    os.makedirs(a.wynik, exist_ok=True)
+    with open(os.path.join(a.wynik, "test-par.json"), "w") as f:
+        json.dump({"znaczniki": zn, "wyniki": wyniki}, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(a.wynik, "test-par.md"), "w") as f:
+        f.write(raport(wyniki, zn))
+    print("wynik: %s" % os.path.join(a.wynik, "test-par.md"))
+
+
+if __name__ == "__main__":
+    main()

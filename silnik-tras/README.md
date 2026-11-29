@@ -89,3 +89,10 @@ Pokazuje wersję i wiek mapy, wolne miejsce i trwającą budowę. Zmiany wymagaj
   `MAPA_BUDYNKI=1` w `obszar.env` je dodaje).
 - `dem.py` – pobranie wysokości (AWS Terrain Tiles, zoom 5–12) do cieniowania gór.
 - `mapa-serwer.py` – serwer mapy.
+
+## Znacznik danych i test par (silnik domowy ↔ rdzeń Apex)
+
+- `znacznik.py PLIK.osm.pbf` – z jakiego pliku i dnia są dane. Trafia do `manifest.json` mapy (klucz `osm`) i po imporcie grafu
+  do `dane/graf-znacznik.json`; strona `/info.json` serwera mapy pokazuje oba i pole `dane_zgodne`.
+- `par_tras.py --core KATALOG_core --narzedzie nt-trasa-json` – te same trasy A→B w GraphHopperze i w rdzeniu Apex, wynik
+  `test-par.md` (różnice długości, czasu, przebiegu, czas liczenia). Tylko czyta. Budowa `nt-trasa-json`: opis na górze pliku.
