@@ -174,11 +174,10 @@ def main(kind, src, dst):
                 linie = [ring for poly in polys for ring in poly if len(ring) >= 2]
                 if linie:
                     out.write(json.dumps({"type": "Feature", "properties": {"lvl": lvl}, "geometry": {"type": "MultiLineString", "coordinates": linie},
-                                          "tippecanoe": {"minzoom": (9 if tlo else 0) if lvl == 2 else 4}})+"\n"); n += 1
+                                          "tippecanoe": {"minzoom": (9 if tlo else 0) if lvl == 2 else 4, "maxzoom": 10}})+"\n"); n += 1
         elif kind == "wybrzeze" and g.get("type") == "LineString" and p.get("natural") == "coastline":
             props = {}
-            if tlo:
-                out.write(json.dumps({"type": "Feature", "properties": props, "geometry": g, "tippecanoe": {"minzoom": 9}})+"\n"); n += 1; props = None
+            out.write(json.dumps({"type": "Feature", "properties": props, "geometry": g, "tippecanoe": {"minzoom": 9 if tlo else 0, "maxzoom": 10}})+"\n"); n += 1; props = None
         elif kind == "waterway" and g.get("type") == "LineString":
             props = {"class": p.get("waterway") or "stream"}
         elif kind == "rail" and g.get("type") == "LineString":
