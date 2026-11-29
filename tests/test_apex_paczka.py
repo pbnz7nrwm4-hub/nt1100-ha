@@ -272,6 +272,9 @@ class TloEuropy(unittest.TestCase):
         for fragment in ("MAPA_APEX_TLO_EUROPA:-0", "apex-ne-prep.py", "--clip-bounding-box=$TLO_BBOX", "natural-earth-vector/v5.1.2"):
             self.assertIn(fragment, sh)
         self.assertIn("apex-ne-prep.py", Path(SILNIK, "aktualizuj.sh").read_text(encoding="utf-8"))
+        for fragment in ("APEX_PARALEL", "wait_all", "bg layer roads", "bg layer poi"):      # równoległe przygotowanie warstw
+            self.assertIn(fragment, sh)
+        self.assertLess(sh.index("wait_all\n  ( APEX_DRZEWA_PAS_M") if "wait_all\n  ( APEX_DRZEWA_PAS_M" in sh else sh.index("wait_all     # pas od dróg"), sh.index("layer tree tree"))
         for n in ("moto-day", "moto-night", "car-day", "car-night"):
             st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
             ids = [l["id"] for l in st["layers"]]

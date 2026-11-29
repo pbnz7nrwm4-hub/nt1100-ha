@@ -1247,8 +1247,8 @@ class _MapyH(BaseHTTPRequestHandler):
 
 
 def uruchom_mapy(port=None, adres=None):
-    """Serwer map dla kolegów. Domyślnie tylko 127.0.0.1:8991 (Funnel łączy się lokalnie); STACJA_MAPY_PORT=0 wyłącza."""
-    port = int(os.environ.get("STACJA_MAPY_PORT", "8991")) if port is None else port
+    """Serwer map dla kolegów. Domyślnie tylko 127.0.0.1:8992 (Funnel łączy się lokalnie; 8991 zajmuje Caddy, HTTPS Stacji w sieci domowej); STACJA_MAPY_PORT=0 wyłącza."""
+    port = int(os.environ.get("STACJA_MAPY_PORT", "8992")) if port is None else port
     if not port:
         return None
     srv = ThreadingHTTPServer((adres or os.environ.get("STACJA_MAPY_ADRES", "127.0.0.1"), port), _MapyH)
