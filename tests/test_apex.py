@@ -533,6 +533,13 @@ class Apex(unittest.TestCase):
         self.assertEqual(pz("/m/map.zip", dict(K, Range="bytes=100-199")), (206, dane[100:200]))
         for obce in ("/api/nav/apex/map.zip", "/api/apex/stan", "/", "/m/../apex/ustawienia.json"):
             self.assertEqual(pz(obce, K)[0], 404)                      # nic poza mapą nie wychodzi
+        # 1.4.13: bez „Adresu map dla kolegów” mapy w ogóle nie wychodzą przez publiczny serwer (zostaje tylko /m/join)
+        self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"mapyUrlZew": ""}, G)[0], 200)
+        self.assertEqual(pz("/m/map.zip", K)[0], 404)
+        self.assertEqual(pz("/m/manifest.json", K)[0], 404)
+        self.assertEqual(pz("/m/join", cialo={"kod": "ZZZZ-ZZZZ"})[0], 403)                 # wymiana kodu dalej działa
+        self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"mapyUrlZew": "https://stacja.example.ts.net"}, G)[0], 200)
+        self.assertEqual(pz("/m/manifest.json", K)[0], 200)                                  # po przywróceniu adresu znów wystawia (manifest nie liczy się jako pobranie)
         pawel = [k for k in self.js("GET", "/api/apex/koledzy", naglowki=G)[1]["koledzy"] if k["id"] == kid][0]
         self.assertEqual(pawel["pobran"], 1)                           # drugi pobór był z Range od 100
         self.assertEqual(pawel["bajtow"], len(dane) + 100)
