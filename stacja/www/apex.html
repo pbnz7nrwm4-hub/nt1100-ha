@@ -219,11 +219,20 @@ let BM=null,BMR="slask",BMW=null,BMP=false;
 async function ladujBudowe(){BM={};try{BM=await api("/api/apex/mapy")}catch(e){BM={blad:e.message}}
  if(BMW===null&&BM.warstwy){const w=(BM.wybor||{})[BMR];BMW={budynki:w?w.budynki:"uproszczone",pola:new Set(w?w.pola:BM.warstwy.filter(x=>x[3]).map(x=>x[0]))}}
  if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
+function czasDl(sek){sek=Math.max(0,Math.round(sek));const h=Math.floor(sek/3600),m=Math.floor(sek%3600/60);return h?h+" h "+m+" min":m+" min"}
+function postepBudowy(g){if(g.status!=="buduje")return "";
+ clearTimeout(window.BMT);window.BMT=setTimeout(()=>{if(TAB==="apex")ladujBudowe()},15000);
+ const nr=+g.krok_nr||0,ile=+g.kroki_razem||0;let p=+g.postep_proc;if(!(p>=0))p=ile?Math.round(100*Math.max(0,nr-1)/ile):-1;
+ const el=g.uplynelo_s!=null?"Minęło "+czasDl(g.uplynelo_s):"";
+ const eta=g.eta_s!=null?" · zostało ≈ "+czasDl(g.eta_s)+" · koniec ok. "+new Date(Date.now()+g.eta_s*1000).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit"}):(el?" · czas końca nieznany":"");
+ const bar=p>=0?`<span style="display:block;height:10px;border-radius:5px;background:var(--line,#ddd);overflow:hidden"><span style="display:block;height:100%;width:${p}%;background:var(--acc,#2a6)"></span></span>`:"";
+ return `<span>Postęp</span><span>${ile?"krok "+nr+" z "+ile:""}${p>=0?" · "+p+"%":""}${bar}${esc(el+eta)}</span>`}
 const BMSTAN={bezczynny:"bezczynny",buduje:"buduje",gotowa_do_publikacji:"gotowa do publikacji",publikuje:"publikuje",wstrzymany:"wstrzymany",blad:"błąd"};
 function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="note">Sprawdzam agenta map…</p>'}if(!b.warstwy)return `<p class="msg">${esc(b.blad||"Brak danych")}</p>`;
  const g=b.agent||{},wyd=(b.opublikowane||[]).find(x=>x.id===BMR),pk=g.paczka||{};
  const st=b.agent_blad?`<p class="msg">${esc(b.agent_blad)}</p>`:`<div class="kv"><span>Agent</span><span>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region):""}${g.krok?" · krok: "+esc(g.krok):""}</span>
   ${g.blad?`<span>Błąd</span><span>${esc(g.blad)}</span>`:""}
+  ${postepBudowy(g)}
   <span>Zbudowana</span><span>${pk.id===BMR||pk.nazwa?esc((pk.nazwa||pk.id||"")+" "+(pk.data||""))+(pk.bytes?" · "+rozm(pk.bytes):""):"brak"}</span>
   <span>Opublikowana</span><span>${wyd?esc(wyd.data)+" · "+rozm(wyd.bytes):(b.katalog_blad?esc(b.katalog_blad):"brak")}</span></div>`;
  const reg=`<div class="row2">${b.regiony.map(r=>`<button type="button" class="${r===BMR?"b-main":"b-out"}" data-bmr="${r}">${r==="slask"?"Śląsk":"Polska"}</button>`).join("")}</div>`;
