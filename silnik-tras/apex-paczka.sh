@@ -53,7 +53,9 @@ if [ -n "$BBOX" ] || [ -n "${APEX_PBF:-}" ]; then
   # build_map.py szuka kafelków DEM w katalogu „dem” obok katalogu wyjściowego, a siec.py w bin/
   ln -s "$WWW/dem" "$TMP/paczka/dem"
   POI="$TMP/poi-region.json"   # adresy miejsc tylko z wycinka (nie z całej Polski)
-  MAPA_APEX_POI="$POI" python3 "$BIN/build_map.py" "$SRC" "$TMP/paczka/core"
+  # znacznik danych z pliku źródłowego (nie z wycinka), żeby dało się go porównać ze znacznikiem grafu silnika tras
+  ZNACZNIK=$(python3 "$BIN/znacznik.py" "$PBF" 2>/dev/null || true)
+  MAPA_OSM_ZNACZNIK="$ZNACZNIK" MAPA_APEX_POI="$POI" python3 "$BIN/build_map.py" "$SRC" "$TMP/paczka/core"
   rm -f "$TMP/paczka/dem"
   T3=$(date +%s)
 else
