@@ -21,6 +21,18 @@ layer() { # nazwa rodzaj typ-geometrii filtry...
   osmium export "$tmp/$name.osm.pbf" --geometry-types="$geom" -f geojsonseq -o "$tmp/$name.raw" --overwrite
   python3 "$prep" "$kind" "$tmp/$name.raw" "$tmp/$name.jsonl"
 }
+# Dodatki profilu (29.11; zmienne MAPA_APEX_* z agenta map, 1 = włączone, brak/0 = bez zmian w paczce):
+#   atrybuty dróg: TUNELE (tunnel), LIMITY (maxspeed), PASY (lanes, turn:lanes), GRUNTOWE (unpaved)
+#   warstwy: DRZEWA, SZPALERY (warstwa tree; DRZEWA_PAS_M>0 = tylko pas od dróg), ZNAKI_STOP, PRZEJAZDY_KOLEJOWE, BRODY (warstwa znaki), PROMY (ferry),
+#   w warstwie poi: SZCZYTY, ZRODLA
+fl() { [ "${1:-0}" = 1 ]; }
+ATR=()
+fl "${MAPA_APEX_TUNELE:-0}" && ATR+=(tunele)
+fl "${MAPA_APEX_LIMITY:-0}" && ATR+=(limity)
+fl "${MAPA_APEX_PASY:-0}" && ATR+=(pasy)
+fl "${MAPA_APEX_GRUNTOWE:-0}" && ATR+=(gruntowe)
+APEX_ROADS_ATTR=""; [ ${#ATR[@]} -gt 0 ] && APEX_ROADS_ATTR=$(IFS=,; echo "${ATR[*]}")
+export APEX_ROADS_ATTR
 layer roads roads linestring w/highway=motorway,trunk,primary,secondary,tertiary,residential,unclassified,living_street,motorway_link,trunk_link,primary_link,secondary_link,service
 # budynki wg profilu (MAPA_APEX_BUDYNKI): wyl = bez warstwy, uproszczone = od zoomu 15 bez małych (prep-vector.py), pelne = od zoomu 14
 BUDYNKI="${MAPA_APEX_BUDYNKI:-pelne}"
@@ -32,16 +44,38 @@ layer water water polygon a/natural=water a/landuse=reservoir
 layer waterway waterway linestring w/waterway=river,stream,canal
 layer rail rail linestring w/railway=rail
 layer place place point n/place=city,town,village,suburb
+XLAYERS=()
+if fl "${MAPA_APEX_DRZEWA:-0}" || fl "${MAPA_APEX_SZPALERY:-0}"; then
+  TF=(); fl "${MAPA_APEX_DRZEWA:-0}" && TF+=(n/natural=tree); fl "${MAPA_APEX_SZPALERY:-0}" && TF+=(w/natural=tree_row)
+  APEX_SZPALERY=0; fl "${MAPA_APEX_SZPALERY:-0}" && APEX_SZPALERY=1
+  APEX_DRZEWA_PAS_M="${MAPA_APEX_DRZEWA_PAS_M:-0}" APEX_ROADS_JSONL="$tmp/roads.jsonl" APEX_SZPALERY=$APEX_SZPALERY \
+    layer tree tree point,linestring "${TF[@]}"
+  XLAYERS+=(-L "{\"file\":\"$tmp/tree.jsonl\",\"layer\":\"tree\",\"minzoom\":15}")
+fi
+ZF=()
+fl "${MAPA_APEX_ZNAKI_STOP:-0}" && ZF+=(n/highway=stop,give_way)
+fl "${MAPA_APEX_PRZEJAZDY_KOLEJOWE:-0}" && ZF+=(n/railway=level_crossing)
+fl "${MAPA_APEX_BRODY:-0}" && ZF+=(nw/ford=yes)
+if [ ${#ZF[@]} -gt 0 ]; then
+  layer znaki znaki point,linestring "${ZF[@]}"
+  XLAYERS+=(-L "{\"file\":\"$tmp/znaki.jsonl\",\"layer\":\"znaki\",\"minzoom\":14}")
+fi
+if fl "${MAPA_APEX_PROMY:-0}"; then
+  layer ferry ferry linestring w/route=ferry
+  XLAYERS+=(-L "{\"file\":\"$tmp/ferry.jsonl\",\"layer\":\"ferry\",\"minzoom\":8}")
+fi
 # stacje paliw i parkingi (punkty i powierzchnie); parkingi pomijane, gdy profil wyłącza grupę „parkingi” (MAPA_POI_BEZ)
 POI_FILTRY=(nwr/amenity=fuel)
 case ",${MAPA_POI_BEZ:-}," in *,parkingi,*) ;; *) POI_FILTRY+=(nwr/amenity=parking);; esac
 # sygnalizacja świetlna (węzły highway=traffic_signals; grupa „swiatla” w profilu, wyłączana przez MAPA_POI_BEZ)
 case ",${MAPA_POI_BEZ:-}," in *,swiatla,*) ;; *) POI_FILTRY+=(n/highway=traffic_signals);; esac
+fl "${MAPA_APEX_SZCZYTY:-0}" && POI_FILTRY+=(n/natural=peak)
+fl "${MAPA_APEX_ZRODLA:-0}" && POI_FILTRY+=(n/natural=spring)
 layer poi poi point,polygon "${POI_FILTRY[@]}"
 # raport budowy: liczba obiektów w każdej warstwie (APEX_RAPORT_KAFLE = plik JSON; brak = bez raportu)
 if [ -n "${APEX_RAPORT_KAFLE:-}" ]; then
   { printf '{'; sep=""
-    for n in roads building landcover water waterway rail place poi; do
+    for n in roads building landcover water waterway rail place poi tree znaki ferry; do
       if [ -f "$tmp/$n.jsonl" ]; then c=$(wc -l < "$tmp/$n.jsonl" | tr -d ' '); else c=0; fi
       printf '%s"%s":%s' "$sep" "$n" "$c"; sep=","
     done; printf '}\n'; } > "$APEX_RAPORT_KAFLE"
@@ -58,6 +92,7 @@ tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z6 -z15 --drop-densest-as-needed --e
   -L "{\"file\":\"$tmp/rail.jsonl\",\"layer\":\"rail\",\"minzoom\":9}" \
   -L "{\"file\":\"$tmp/roads.jsonl\",\"layer\":\"roads\",\"minzoom\":6}" \
   ${BLAYER[@]+"${BLAYER[@]}"} \
+  ${XLAYERS[@]+"${XLAYERS[@]}"} \
   -L "{\"file\":\"$tmp/place.jsonl\",\"layer\":\"place\",\"minzoom\":6}" \
   -L "{\"file\":\"$tmp/poi.jsonl\",\"layer\":\"poi\",\"minzoom\":12}"
 mkdir "$out"

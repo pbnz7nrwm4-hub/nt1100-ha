@@ -46,6 +46,105 @@ class PoiExtra(unittest.TestCase):
         self.assertEqual({"latE6": 50123456, "lonE6": 19000001, "sub": "cafe"}, rows[1])
 
 
+class PolaProfilu(unittest.TestCase):
+    """29.11: nowe pola profilu (drzewa, szpalery, znaki, promy, szczyty, źródła, atrybuty dróg, barierki w grafie, poi dodatkowe, ciekawe z OSM)."""
+
+    def uruchom(self, rodzaj, cechy, **env):
+        with tempfile.TemporaryDirectory() as d:
+            we, wy = os.path.join(d, "we.jsonl"), os.path.join(d, "wy.jsonl")
+            Path(we).write_text("\n".join(json.dumps({"type": "Feature", "properties": p, "geometry": g}) for p, g in cechy) + "\n", encoding="utf-8")
+            zapas = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                prep.main(rodzaj, we, wy)
+            finally:
+                for k, v in zapas.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            return [json.loads(x) for x in Path(wy).read_text(encoding="utf-8").splitlines()]
+
+    LINIA_100M = {"type": "LineString", "coordinates": [[19.0, 50.0], [19.0 + 100 / (111320 * __import__("math").cos(__import__("math").radians(50.0))), 50.0]]}
+
+    def test_drzewa_punkty_bez_atrybutow(self):
+        r = self.uruchom("tree", [({"natural": "tree", "species": "Quercus"}, {"type": "Point", "coordinates": [19.0, 50.0]})])
+        self.assertEqual([{}], [f["properties"] for f in r])
+        self.assertEqual("Point", r[0]["geometry"]["type"])
+
+    def test_szpaler_punkty_co_12_m(self):
+        r = self.uruchom("tree", [({"natural": "tree_row"}, self.LINIA_100M)], APEX_SZPALERY="1")
+        self.assertTrue(8 <= len(r) <= 10, len(r))
+        self.assertEqual(0, len(self.uruchom("tree", [({"natural": "tree_row"}, self.LINIA_100M)], APEX_SZPALERY="0")))
+
+    def test_drzewa_tylko_w_pasie_od_drog(self):
+        with tempfile.TemporaryDirectory() as d:
+            drogi = os.path.join(d, "roads.jsonl")
+            Path(drogi).write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[19.0, 50.0], [19.01, 50.0]]}}) + "\n")
+            blisko, daleko = [19.005, 50.0005], [19.005, 50.01]      # ok. 55 m i ok. 1,1 km od drogi
+            cechy = [({"natural": "tree"}, {"type": "Point", "coordinates": blisko}), ({"natural": "tree"}, {"type": "Point", "coordinates": daleko})]
+            r = self.uruchom("tree", cechy, APEX_DRZEWA_PAS_M="150", APEX_ROADS_JSONL=drogi)
+            self.assertEqual([blisko], [f["geometry"]["coordinates"] for f in r])
+            self.assertEqual(2, len(self.uruchom("tree", cechy)))
+
+    def test_znaki_ford_i_srodek_linii(self):
+        cechy = [({"highway": "stop"}, {"type": "Point", "coordinates": [19, 50]}), ({"highway": "give_way"}, {"type": "Point", "coordinates": [19.1, 50]}),
+                 ({"railway": "level_crossing"}, {"type": "Point", "coordinates": [19.2, 50]}),
+                 ({"highway": "track", "ford": "yes"}, {"type": "LineString", "coordinates": [[19.3, 50], [19.3005, 50], [19.301, 50]]})]
+        r = self.uruchom("znaki", cechy)
+        self.assertEqual(["stop", "give_way", "level_crossing", "ford"], [f["properties"]["k"] for f in r])
+        self.assertEqual("Point", r[3]["geometry"]["type"])
+
+    def test_promy_szczyty_zrodla(self):
+        self.assertEqual([{"k": "ferry", "name": "Prom"}], [f["properties"] for f in self.uruchom("ferry", [({"route": "ferry", "name": "Prom"}, self.LINIA_100M)])])
+        r = self.uruchom("poi", [({"natural": "peak", "name": "Szczyt", "ele": "1234.5"}, {"type": "Point", "coordinates": [19, 50]}),
+                                 ({"natural": "spring"}, {"type": "Point", "coordinates": [19.1, 50]})])
+        self.assertEqual({"natural": "peak", "name": "Szczyt", "ele": 1234}, r[0]["properties"])
+        self.assertEqual({"natural": "spring", "name": ""}, r[1]["properties"])
+
+    def test_atrybuty_drog_tylko_gdy_wlaczone(self):
+        droga = ({"highway": "primary", "tunnel": "yes", "maxspeed": "70", "lanes": "3", "turn:lanes": "left|through|right", "surface": "gravel", "name": "X"}, self.LINIA_100M)
+        gol = self.uruchom("roads", [droga])[0]["properties"]
+        for k in ("tunnel", "maxspeed", "lanes", "turn:lanes", "unpaved"):
+            self.assertNotIn(k, gol)
+        pe = self.uruchom("roads", [droga], APEX_ROADS_ATTR="tunele,limity,pasy,gruntowe")[0]["properties"]
+        self.assertEqual((1, 70, 3, "left|through|right", 1), (pe["tunnel"], pe["maxspeed"], pe["lanes"], pe["turn:lanes"], pe["unpaved"]))
+        czesc = self.uruchom("roads", [droga], APEX_ROADS_ATTR="limity")[0]["properties"]
+        self.assertEqual((70, False), (czesc["maxspeed"], "lanes" in czesc))
+        nc = self.uruchom("roads", [({"highway": "primary", "maxspeed": "PL:urban"}, self.LINIA_100M)], APEX_ROADS_ATTR="limity")[0]["properties"]
+        self.assertNotIn("maxspeed", nc)
+
+    def test_poi_dodatkowe_i_bary_zalezne_od_profilu(self):
+        import subprocess
+        kod = ("import build_map as b; t = {kv[1] for kv, _ in b.POI_TAGS}; "
+               "print(','.join(sorted(t & {'bar','pub','ice_cream','toilets','drinking_water','pharmacy','hospital','atm','camp_site'})))")
+        def poi(**env):
+            e = {k: v for k, v in os.environ.items() if not k.startswith("MAPA_")}
+            e.update(env)
+            return subprocess.run([sys.executable, "-c", kod], cwd=SILNIK, capture_output=True, text=True, env=e).stdout.strip()
+        self.assertEqual("", poi())
+        self.assertEqual("bar,ice_cream,pub", poi(MAPA_APEX_POI="/tmp/x"))
+        self.assertEqual("", poi(MAPA_APEX_POI="/tmp/x", MAPA_APEX_BARY="0"))
+        self.assertEqual("atm,bar,camp_site,drinking_water,hospital,ice_cream,pharmacy,pub,toilets",
+                         poi(MAPA_APEX_POI="/tmp/x", MAPA_APEX_POI_DODATKOWE="postoj,uslugi,kemping"))
+
+    def test_szlaban_oznacza_krawedz_grafu(self):
+        self.assertEqual(128, build_map.G_BARRIER)
+
+    def test_ciekawe_z_osm(self):
+        with tempfile.TemporaryDirectory() as d:
+            pl = os.path.join(d, "c.jsonl")
+            Path(pl).write_text("\n".join(json.dumps(x) for x in [
+                {"type": "Feature", "properties": {"historic": "wayside_cross"}, "geometry": {"type": "Point", "coordinates": [19.0, 50.0]}},
+                {"type": "Feature", "properties": {"tourism": "attraction", "name": "Wieża"}, "geometry": {"type": "Polygon", "coordinates": [[[19, 50], [19.002, 50], [19.002, 50.002], [19, 50.002], [19, 50]]]}},
+                {"type": "Feature", "properties": {"historic": "ruins"}, "geometry": {"type": "Point", "coordinates": [19.5, 50.5]}},
+                {"type": "Feature", "properties": {"historic": "memorial"}, "geometry": {"type": "Point", "coordinates": [19.6, 50.6]}}]) + "\n")
+            wsz = dodatki.ciekawe_osm(pl, {"atrakcje", "krzyze"})
+            self.assertEqual(3, len(wsz))                                   # pomnik pominięty
+            self.assertEqual({"krzyze", "atrakcje"}, {r["k"] for r in wsz})
+            wiez = [r for r in wsz if r["n"] == "Wieża"][0]
+            self.assertEqual([50.001, 19.001], [round(wiez["lat"], 4), round(wiez["lon"], 4)])
+            self.assertEqual(["krzyze"], [r["k"] for r in dodatki.ciekawe_osm(pl, {"krzyze"})])
+            self.assertEqual([], dodatki.ciekawe_osm(pl, set()))
+
+
 class PoiRozszerzenia(unittest.TestCase):
     """29.11 (kroki 3–5 profilu): marka stacji, opłata za parking, rodzaj, podtypy lody/bary/puby, limit poi.json i raport."""
 

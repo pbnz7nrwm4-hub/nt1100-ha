@@ -9,6 +9,13 @@ Schemat (źródło warstw w stylach Apex):
                               APEX_BUDYNKI=wyl: bez budynków; pelne lub brak zmiennej: jak dotąd
   landcover(class)            wood grass farmland wetland residential industrial park
   water(class) waterway(class) rail() place(name,class) poi(name,amenity,fee | highway=traffic_signals)   poi: punkty i powierzchnie (środek), fee = yes/no tylko dla parkingów
+  Dodatki profilu (29.11, włączane zmiennymi środowiskowymi z agenta map):
+  tree()                      drzewa: punkty natural=tree i punkty co ~12 m wzdłuż szpalerów natural=tree_row (APEX_SZPALERY=1);
+                              APEX_DRZEWA_PAS_M=150 + APEX_ROADS_JSONL=plik: tylko punkty w pasie ok. 150 m od dróg
+  znaki(k)                    k = stop | give_way | level_crossing | ford (punkt, dla drogi z fordem: środek)
+  ferry(name)                 linie route=ferry
+  poi(natural=peak|spring, name, ele)   szczyty i źródła w warstwie poi
+  roads: APEX_ROADS_ATTR=lista z: tunele (tunnel=1), limity (maxspeed km/h), pasy (lanes, turn:lanes), gruntowe (unpaved=1)
 Tylko standardowa biblioteka."""
 import json, math, os, sys
 
@@ -55,6 +62,54 @@ def centroid(g):
     pts = ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring
     return {"type": "Point", "coordinates": [sum(c[0] for c in pts)/len(pts), sum(c[1] for c in pts)/len(pts)]}
 
+def dist_xy(a, b):
+    """Odległość (m) dwóch punktów (lon, lat) – rzut równoodległościowy."""
+    k = math.cos(math.radians((a[1] + b[1]) / 2))
+    return math.hypot((b[0] - a[0]) * 111320.0 * k, (b[1] - a[1]) * 110540.0)
+
+def co_n_metrow(coords, krok):
+    """Punkty (lon, lat) co `krok` m wzdłuż linii, z pierwszym punktem; ostatni wierzchołek tylko gdy dalej niż pół kroku."""
+    if not coords: return []
+    out = [coords[0]]; reszta = krok
+    for a, b in zip(coords, coords[1:]):
+        d = dist_xy(a, b)
+        if d <= 0: continue
+        poz = reszta
+        while poz <= d:
+            t = poz / d
+            out.append([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+            poz += krok
+        reszta = poz - d
+    return out
+
+CELA_M = 100.0
+def klucz_komorki(lon, lat):
+    """Komórka siatki 100 m (stałe przeliczenie dla szerokości ~52°, wystarczy dla Polski)."""
+    return (int(lon * 68500.0 // CELA_M) << 32) | (int(lat * 110540.0 // CELA_M) & 0xFFFFFFFF)
+
+def siatka_drog(sciezka):
+    """Zbiór komórek 100 m, przez które przechodzą drogi z pliku jsonl (próbki co ~50 m)."""
+    kom = set()
+    for f in lines(sciezka):
+        g = f.get("geometry") or {}
+        if g.get("type") != "LineString": continue
+        for pkt in co_n_metrow(g["coordinates"], 50.0) or []:
+            kom.add(klucz_komorki(pkt[0], pkt[1]))
+        kom.add(klucz_komorki(*g["coordinates"][-1][:2]))
+    return kom
+
+def blisko_drogi(kom, lon, lat, promien_m):
+    """Czy w odległości ok. `promien_m` (zaokrąglone do komórek 100 m: sąsiedzi 3×3 lub 5×5) jest droga."""
+    r = 1 if promien_m <= 150 else int(math.ceil(promien_m / CELA_M))
+    cx, cy = int(lon * 68500.0 // CELA_M), int(lat * 110540.0 // CELA_M)
+    for dx in range(-r, r + 1):
+        for dy in range(-r, r + 1):
+            if ((cx + dx) << 32 | ((cy + dy) & 0xFFFFFFFF)) in kom: return True
+    return False
+
+def srodek_linii(coords):
+    return coords[len(coords) // 2] if coords else None
+
 def num(v, default=None):
     try: return float(str(v).split()[0].replace(",", "."))
     except Exception: return default
@@ -73,6 +128,10 @@ def landclass(p):
 def main(kind, src, dst):
     out = open(dst, "w", encoding="utf-8"); n = 0
     tryb = os.environ.get("APEX_BUDYNKI", "pelne")
+    atr = set(x for x in os.environ.get("APEX_ROADS_ATTR", "").split(",") if x)     # tunele, limity, pasy, gruntowe
+    szpalery = os.environ.get("APEX_SZPALERY") == "1"
+    pas_m = num(os.environ.get("APEX_DRZEWA_PAS_M"), 0.0) or 0.0
+    siatka = siatka_drog(os.environ["APEX_ROADS_JSONL"]) if (kind == "tree" and pas_m > 0 and os.environ.get("APEX_ROADS_JSONL")) else None
     min_m2 = num(os.environ.get("APEX_BUDYNKI_MIN_M2"), 40.0)
     for f in lines(src):
         p = f.get("properties") or {}; g = f.get("geometry") or {}
@@ -81,6 +140,15 @@ def main(kind, src, dst):
             props = {"highway": p.get("highway"), "kr": kr(g["coordinates"])}
             if p.get("name"): props["name"] = p["name"]
             if p.get("ref"): props["ref"] = p["ref"]
+            if "tunele" in atr and p.get("tunnel") == "yes": props["tunnel"] = 1
+            if "limity" in atr:
+                v = num(p.get("maxspeed"))
+                if v is not None and 5 <= v <= 200: props["maxspeed"] = int(v)
+            if "pasy" in atr:
+                v = num(p.get("lanes"))
+                if v is not None and 1 <= v <= 16: props["lanes"] = int(v)
+                if p.get("turn:lanes"): props["turn:lanes"] = str(p["turn:lanes"])[:60]
+            if "gruntowe" in atr and p.get("surface") in ("unpaved", "gravel"): props["unpaved"] = 1
         elif kind == "building" and g.get("type") in ("Polygon", "MultiPolygon"):
             if tryb == "wyl" or (tryb == "uproszczone" and area_m2(g) < min_m2):
                 continue
@@ -100,6 +168,30 @@ def main(kind, src, dst):
             # --drop-densest-as-needed wycina w gęstych okolicach (Śląsk) także miasta przy oddaleniu.
             mz = {"city": 6, "town": 8, "village": 11, "suburb": 13}.get(p.get("place"))
             if mz: out.write(json.dumps({"type": "Feature", "properties": props, "geometry": g, "tippecanoe": {"minzoom": mz}}, ensure_ascii=False)+"\n"); n += 1; props = None
+        elif kind == "tree" and g.get("type") in ("Point", "LineString"):
+            if g["type"] == "Point":
+                pts = [g["coordinates"]]
+            elif szpalery and p.get("natural") == "tree_row":
+                pts = co_n_metrow(g["coordinates"], 12.0)
+            else:
+                pts = []
+            for q in pts:
+                if siatka is not None and not blisko_drogi(siatka, q[0], q[1], pas_m): continue
+                out.write(json.dumps({"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [round(q[0], 6), round(q[1], 6)]}})+"\n"); n += 1
+            continue
+        elif kind == "znaki" and g.get("type") in ("Point", "LineString"):
+            k = "stop" if p.get("highway") == "stop" else "give_way" if p.get("highway") == "give_way" else \
+                "level_crossing" if p.get("railway") == "level_crossing" else "ford" if p.get("ford") == "yes" else None
+            q = g["coordinates"] if g["type"] == "Point" else srodek_linii(g["coordinates"])
+            if k and q:
+                g = {"type": "Point", "coordinates": q}; props = {"k": k}
+        elif kind == "ferry" and g.get("type") == "LineString":
+            props = {"k": "ferry"}
+            if p.get("name"): props["name"] = p["name"]
+        elif kind == "poi" and p.get("natural") in ("peak", "spring") and g.get("type") == "Point":
+            props = {"natural": p["natural"], "name": p.get("name", "")}
+            ele = num(p.get("ele")) if p["natural"] == "peak" else None
+            if ele is not None and -500 <= ele <= 9000: props["ele"] = int(round(ele))
         elif kind == "poi" and p.get("highway") == "traffic_signals" and g.get("type") == "Point":
             props = {"highway": "traffic_signals"}     # sygnalizacja świetlna (warstwa poi, od z14)
         elif kind == "poi" and g.get("type") in ("Point", "Polygon", "MultiPolygon"):
