@@ -145,6 +145,50 @@ class PolaProfilu(unittest.TestCase):
             self.assertEqual([], dodatki.ciekawe_osm(pl, set()))
 
 
+class Przeglad(unittest.TestCase):
+    """29.11: kafle przeglądowe z0–z5 (granice kraju i województw, linia brzegowa, duże jeziora, główne miasta)."""
+
+    uruchom = PolaProfilu.uruchom
+    PRZ = {"APEX_PRZEGLAD": "1"}
+    KWADRAT = {"type": "Polygon", "coordinates": [[[14, 50], [15, 50], [15, 51], [14, 51], [14, 50]]]}
+
+    def test_granice_jako_linie_z_poziomem(self):
+        adm = lambda lvl, b="administrative": {"boundary": b, "admin_level": str(lvl)}
+        r = self.uruchom("granica", [(adm(2), self.KWADRAT), (adm(4), self.KWADRAT), (adm(6), self.KWADRAT), (adm(4, "protected_area"), self.KWADRAT)])
+        self.assertEqual([2, 4], [f["properties"]["lvl"] for f in r])
+        self.assertEqual("MultiLineString", r[0]["geometry"]["type"])
+        self.assertEqual([0, 4], [f["tippecanoe"]["minzoom"] for f in r])
+
+    def test_wybrzeze_tylko_coastline(self):
+        lin = {"type": "LineString", "coordinates": [[17, 54.5], [18, 54.6]]}
+        r = self.uruchom("wybrzeze", [({"natural": "coastline"}, lin), ({"natural": "water"}, lin)])
+        self.assertEqual(1, len(r))
+
+    def test_miasta_i_jeziora_maja_jawny_minzoom_tylko_z_przegladem(self):
+        m = lambda n, **t: (dict({"place": "city", "name": n}, **t), {"type": "Point", "coordinates": [19.0, 50.0]})
+        cechy = [m("Warszawa", capital="yes"), m("Krakow", population="800000"), m("Opole", population="120000"), m("Wies", place="village")]
+        r = self.uruchom("place", cechy, **self.PRZ)
+        self.assertEqual({"Warszawa": 3, "Krakow": 3, "Opole": 5, "Wies": 11}, {f["properties"]["name"]: f["tippecanoe"]["minzoom"] for f in r})
+        r = self.uruchom("place", cechy)    # bez przeglądu jak dotąd: miasta od z6
+        self.assertEqual({6, 11}, {f["tippecanoe"]["minzoom"] for f in r})
+        duze = {"type": "Polygon", "coordinates": [[[19, 53], [19.5, 53], [19.5, 53.5], [19, 53.5], [19, 53]]]}      # ok. 1900 km2
+        male = {"type": "Polygon", "coordinates": [[[19, 53], [19.01, 53], [19.01, 53.01], [19, 53.01], [19, 53]]]}
+        r = self.uruchom("water", [({"natural": "water"}, duze), ({"natural": "water"}, male)], **self.PRZ)
+        self.assertEqual([4, 6], [f["tippecanoe"]["minzoom"] for f in r])
+        self.assertTrue(all("tippecanoe" not in f for f in self.uruchom("water", [({"natural": "water"}, duze)])))
+
+    def test_builder_i_style(self):
+        sh = Path(SILNIK, "apex-build.sh").read_text(encoding="utf-8")
+        self.assertIn('MAPA_APEX_PRZEGLAD:-1', sh)
+        self.assertIn("ZMIN=0", sh)
+        self.assertIn("-Z$ZMIN -z15", sh)
+        for n in ("moto-day", "moto-night", "car-day", "car-night"):
+            st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
+            ids = [l["id"] for l in st["layers"]]
+            for i in ("dod-brzeg", "dod-granica-woj", "dod-granica-kraj"):
+                self.assertEqual(1, ids.count(i), n)
+
+
 class PoiRozszerzenia(unittest.TestCase):
     """29.11 (kroki 3–5 profilu): marka stacji, opłata za parking, rodzaj, podtypy lody/bary/puby, limit poi.json i raport."""
 

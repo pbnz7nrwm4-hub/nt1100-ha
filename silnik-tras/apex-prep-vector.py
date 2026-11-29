@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Etap budowy kafli Apex: z eksportu osmium (GeoJSON Seq) robi warstwy o ustalonym schemacie.
 Użycie: prep-vector.py <rodzaj> wejscie.jsonl wyjscie.jsonl
-rodzaj: roads | building | landcover | water | waterway | rail | place | poi
+rodzaj: roads | building | landcover | water | waterway | rail | place | poi | granica | wybrzeze
 Schemat (źródło warstw w stylach Apex):
   roads(highway,name,ref,kr)  kr = krętość 0..1 (jak w grafie: zakręty/km), 0 dla odcinków < 120 m
   building(h)                 wysokość w metrach (height, building:levels*3, domyślnie 6)
@@ -16,6 +16,10 @@ Schemat (źródło warstw w stylach Apex):
   ferry(name)                 linie route=ferry
   poi(natural=peak|spring, name, ele)   szczyty i źródła w warstwie poi
   roads: APEX_ROADS_ATTR=lista z: tunele (tunnel=1), limity (maxspeed km/h), pasy (lanes, turn:lanes), gruntowe (unpaved=1)
+  Kafle przeglądowe do z5 (APEX_PRZEGLAD=1, 29.11; wyłączane MAPA_APEX_PRZEGLAD=0):
+  granica(lvl)                linie granicy państwa (lvl 2, od z0) i województw (lvl 4, od z4); pierścienie obszarów boundary=administrative
+  wybrzeze()                  linia brzegowa (natural=coastline), od z0
+  water, place                z jawnym minzoom: duże jeziora (>= 20 km²) od z4, stolica i miasta >= 500 tys. od z3, pozostałe miasta od z5
 Tylko standardowa biblioteka."""
 import json, math, os, sys
 
@@ -133,6 +137,7 @@ def main(kind, src, dst):
     pas_m = num(os.environ.get("APEX_DRZEWA_PAS_M"), 0.0) or 0.0
     siatka = siatka_drog(os.environ["APEX_ROADS_JSONL"]) if (kind == "tree" and pas_m > 0 and os.environ.get("APEX_ROADS_JSONL")) else None
     min_m2 = num(os.environ.get("APEX_BUDYNKI_MIN_M2"), 40.0)
+    przeglad = os.environ.get("APEX_PRZEGLAD") == "1"
     for f in lines(src):
         p = f.get("properties") or {}; g = f.get("geometry") or {}
         props = None
@@ -158,6 +163,18 @@ def main(kind, src, dst):
             c = landclass(p); props = {"class": c} if c else None
         elif kind == "water" and g.get("type") in ("Polygon", "MultiPolygon"):
             props = {"class": "lake"}
+            if przeglad:    # jawny minzoom każdego obiektu (warstwa idzie od z0): duże jeziora od z4, reszta jak dotąd od z6
+                out.write(json.dumps({"type": "Feature", "properties": props, "geometry": g, "tippecanoe": {"minzoom": 4 if area_m2(g) >= 20e6 else 6}})+"\n"); n += 1; props = None
+        elif kind == "granica" and g.get("type") in ("Polygon", "MultiPolygon"):
+            lvl = int(num(p.get("admin_level"), 0) or 0)
+            if p.get("boundary") == "administrative" and lvl in (2, 4):
+                polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
+                linie = [ring for poly in polys for ring in poly if len(ring) >= 2]
+                if linie:
+                    out.write(json.dumps({"type": "Feature", "properties": {"lvl": lvl}, "geometry": {"type": "MultiLineString", "coordinates": linie},
+                                          "tippecanoe": {"minzoom": 0 if lvl == 2 else 4}})+"\n"); n += 1
+        elif kind == "wybrzeze" and g.get("type") == "LineString" and p.get("natural") == "coastline":
+            props = {}
         elif kind == "waterway" and g.get("type") == "LineString":
             props = {"class": p.get("waterway") or "stream"}
         elif kind == "rail" and g.get("type") == "LineString":
@@ -167,6 +184,8 @@ def main(kind, src, dst):
             # Ważność nazw: miasta od z6, miasteczka od z8, wsie od z11, dzielnice od z13. Bez tego
             # --drop-densest-as-needed wycina w gęstych okolicach (Śląsk) także miasta przy oddaleniu.
             mz = {"city": 6, "town": 8, "village": 11, "suburb": 13}.get(p.get("place"))
+            if przeglad and p.get("place") == "city":     # przegląd do z5: stolica i miasta >= 500 tys. od z3, pozostałe miasta od z5
+                mz = 3 if (p.get("capital") == "yes" or (num(p.get("population"), 0) or 0) >= 500000) else 5
             if mz: out.write(json.dumps({"type": "Feature", "properties": props, "geometry": g, "tippecanoe": {"minzoom": mz}}, ensure_ascii=False)+"\n"); n += 1; props = None
         elif kind == "tree" and g.get("type") in ("Point", "LineString"):
             if g["type"] == "Point":

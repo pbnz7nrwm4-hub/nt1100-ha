@@ -26,6 +26,11 @@ layer() { # nazwa rodzaj typ-geometrii filtry...
 #   warstwy: DRZEWA, SZPALERY (warstwa tree; DRZEWA_PAS_M>0 = tylko pas od dróg), ZNAKI_STOP, PRZEJAZDY_KOLEJOWE, BRODY (warstwa znaki), PROMY (ferry),
 #   w warstwie poi: SZCZYTY, ZRODLA
 fl() { [ "${1:-0}" = 1 ]; }
+# Kafle przeglądowe z0–z5 (29.11, domyślnie włączone, MAPA_APEX_PRZEGLAD=0 = jak dotąd od z6): granica państwa i województw, linia brzegowa,
+# duże jeziora, główne miasta. Dane z tego samego pbf co reszta (bez dodatkowych pobrań). Linie tylko do z10 (dalej nie są potrzebne).
+PRZ=0; fl "${MAPA_APEX_PRZEGLAD:-1}" && PRZ=1
+export APEX_PRZEGLAD=$PRZ
+ZMIN=6; WLMIN=6; [ "$PRZ" = 1 ] && { ZMIN=0; WLMIN=0; }
 ATR=()
 fl "${MAPA_APEX_TUNELE:-0}" && ATR+=(tunele)
 fl "${MAPA_APEX_LIMITY:-0}" && ATR+=(limity)
@@ -45,6 +50,12 @@ layer waterway waterway linestring w/waterway=river,stream,canal
 layer rail rail linestring w/railway=rail
 layer place place point n/place=city,town,village,suburb
 XLAYERS=()
+if [ "$PRZ" = 1 ]; then
+  layer granica granica polygon r/admin_level=2,4
+  layer wybrzeze wybrzeze linestring w/natural=coastline
+  XLAYERS+=(-L "{\"file\":\"$tmp/granica.jsonl\",\"layer\":\"granica\",\"minzoom\":0,\"maxzoom\":10}"
+            -L "{\"file\":\"$tmp/wybrzeze.jsonl\",\"layer\":\"wybrzeze\",\"minzoom\":0,\"maxzoom\":10}")
+fi
 if fl "${MAPA_APEX_DRZEWA:-0}" || fl "${MAPA_APEX_SZPALERY:-0}"; then
   TF=(); fl "${MAPA_APEX_DRZEWA:-0}" && TF+=(n/natural=tree); fl "${MAPA_APEX_SZPALERY:-0}" && TF+=(w/natural=tree_row)
   APEX_SZPALERY=0; fl "${MAPA_APEX_SZPALERY:-0}" && APEX_SZPALERY=1
@@ -75,7 +86,7 @@ layer poi poi point,polygon "${POI_FILTRY[@]}"
 # raport budowy: liczba obiektów w każdej warstwie (APEX_RAPORT_KAFLE = plik JSON; brak = bez raportu)
 if [ -n "${APEX_RAPORT_KAFLE:-}" ]; then
   { printf '{'; sep=""
-    for n in roads building landcover water waterway rail place poi tree znaki ferry; do
+    for n in roads building landcover water waterway rail place poi tree znaki ferry granica wybrzeze; do
       if [ -f "$tmp/$n.jsonl" ]; then c=$(wc -l < "$tmp/$n.jsonl" | tr -d ' '); else c=0; fi
       printf '%s"%s":%s' "$sep" "$n" "$c"; sep=","
     done; printf '}\n'; } > "$APEX_RAPORT_KAFLE"
@@ -85,15 +96,15 @@ if [ "$BUDYNKI" != wyl ]; then
   bmz=14; [ "$BUDYNKI" = uproszczone ] && bmz=15
   BLAYER=(-L "{\"file\":\"$tmp/building.jsonl\",\"layer\":\"building\",\"minzoom\":$bmz}")
 fi
-tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z6 -z15 --drop-densest-as-needed --extend-zooms-if-still-dropping \
-  -L "{\"file\":\"$tmp/water.jsonl\",\"layer\":\"water\",\"minzoom\":6}" \
+tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z$ZMIN -z15 --drop-densest-as-needed --extend-zooms-if-still-dropping \
+  -L "{\"file\":\"$tmp/water.jsonl\",\"layer\":\"water\",\"minzoom\":$WLMIN}" \
   -L "{\"file\":\"$tmp/landcover.jsonl\",\"layer\":\"landcover\",\"minzoom\":8}" \
   -L "{\"file\":\"$tmp/waterway.jsonl\",\"layer\":\"waterway\",\"minzoom\":10}" \
   -L "{\"file\":\"$tmp/rail.jsonl\",\"layer\":\"rail\",\"minzoom\":9}" \
   -L "{\"file\":\"$tmp/roads.jsonl\",\"layer\":\"roads\",\"minzoom\":6}" \
   ${BLAYER[@]+"${BLAYER[@]}"} \
   ${XLAYERS[@]+"${XLAYERS[@]}"} \
-  -L "{\"file\":\"$tmp/place.jsonl\",\"layer\":\"place\",\"minzoom\":6}" \
+  -L "{\"file\":\"$tmp/place.jsonl\",\"layer\":\"place\",\"minzoom\":$WLMIN}" \
   -L "{\"file\":\"$tmp/poi.jsonl\",\"layer\":\"poi\",\"minzoom\":12}"
 mkdir "$out"
 cp "$tmp/map.pmtiles" "$out/"
