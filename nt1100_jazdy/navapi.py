@@ -479,7 +479,8 @@ def route_summary(r, with_pts=True, full=False):
     return out
 
 
-def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=None, levels=None, preview=False):
+def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=None, levels=None, preview=False, legs=None,
+         blocks=None):
     """Cel z tekstu/linku (albo gotowy punkt dest = {lat, lon, name}, np. adres wybrany na ekranie
     z karty): trasa z pozycji motocykla (albo domu) i oznaczenie jako bieżąca dla ekranu.
     avoid = lista omijania z ekranu (domyślnie z ustawień).
@@ -487,7 +488,9 @@ def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=N
     ekranie początek (zamiast pozycji motocykla), levels = siły unikania {nazwa: 1..5} – dodatek liczy tę samą
     trasę co ekran, więc ekran nie musi już liczyć sam, gdy jeździec doda punkt albo zmieni siłę.
     1.7.11: preview=True – tylko podgląd wariantu (Apex, „Zmień trasę”): trasa zapisana, ale nie jest bieżąca,
-    bez pogody i bez wpisu do ostatnich miejsc."""
+    bez pogody i bez wpisu do ostatnich miejsc.
+    1.7.11: legs = wariant każdego odcinka (start→via1→…→cel), trasa „Mój plan” (np. szybko, potem kręto);
+    blocks = [[lat, lon]…] miejsca do ominięcia (objazd zdarzeń na drodze)."""
     place = dest if dest else (fav_place(text) or NAV.resolve_place(text))
     if not place:
         raise ValueError("nie rozpoznałem miejsca w: %s" % (text or "")[:60])
@@ -498,9 +501,15 @@ def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=N
     mid = [{"lat": p["lat"], "lon": p["lon"], "name": str(p.get("name") or "")[:40]} for p in (via or [])][:8]
     v = variant or s["go_variant"]
     av = [a for a in avoid if a in graf.AVOID] if isinstance(avoid, list) else s["avoid"]
-    routes, errors = NAV.plan([start] + mid + [{"lat": place["lat"], "lon": place["lon"], "name": place["name"]}], [v],
-                              av, name or ("→ " + (place["name"] or "cel"))[:40], with_weather=not preview,
-                              levels=nav.Nav.avoid_levels(levels))
+    stops = [start] + mid + [{"lat": place["lat"], "lon": place["lon"], "name": place["name"]}]
+    leg_names = [x for x in (legs or []) if x in [k for k, _ in nav.VARIANTS]]
+    if leg_names and len(leg_names) == len(stops) - 1:
+        v = nav.MIX[0]
+    else:
+        leg_names = None
+    routes, errors = NAV.plan(stops, [v], av, name or ("→ " + (place["name"] or "cel"))[:40],
+                              with_weather=not preview, levels=nav.Nav.avoid_levels(levels), legs=leg_names,
+                              blocks=blocks)
     if not routes:
         raise ValueError(errors.get(v) or "silnik tras nie odpowiedział")
     rid = NAV.store_route(routes[0], not preview)
@@ -1599,7 +1608,10 @@ def screen_post(h, path, q, body):
             if slat is not None and slon is not None and (slat or slon):
                 st = {"lat": slat, "lon": slon, "name": str(j.get("start_name") or "start")[:40]}
             r, place = goto(str(j.get("text") or ""), j.get("variant"), j.get("name"), dest, j.get("avoid"), via, st,
-                            j.get("avoid_lvl"), bool(j.get("preview")))
+                            j.get("avoid_lvl"), bool(j.get("preview")),
+                            j.get("legs") if isinstance(j.get("legs"), list) else None,
+                            [(SRV.num(b[0]), SRV.num(b[1])) for b in (j.get("blocks") or [])[:32]
+                             if isinstance(b, list) and len(b) >= 2 and SRV.num(b[0]) is not None and SRV.num(b[1]) is not None])
             return h.send(200, {"ok": True, "route": r, "place": place}) or True
         if path == "/api/nav/use":
             # ekran 5": jeździec wybrał na postoju inną trasę z listy

@@ -1164,7 +1164,7 @@ class Nav:
         return {"priority": pr, "distance_influence": di}
 
     def gh_route(self, points, variant, avoid, round_trip_km=None, heading=None, skip=None, seed=None,
-                 avoid_segment=None, alternatives=0, levels=None):
+                 avoid_segment=None, alternatives=0, levels=None, blocks=None):
         """alternatives > 0 (1.5.46, „Inna trasa” z ekranu): algorytm alternative_route silnika, zwraca listę
         tras (pierwsza = najlepsza), inaczej jedną trasę."""
         s = self.settings()
@@ -1195,6 +1195,12 @@ class Nav:
             body["custom_model"].setdefault("areas", {"type": "FeatureCollection", "features": []})["features"].append(
                 {"type": "Feature", "id": "objazd", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}})
             body["custom_model"]["priority"].insert(0, {"if": "in_objazd", "multiply_by": "0"})
+        for k, bp in enumerate((blocks or [])[:32]):
+            # 1.7.11 (Apex): miejsca do ominięcia (zdarzenia na drodze) – koło 60 m jako obszar zakazany
+            body["custom_model"].setdefault("areas", {"type": "FeatureCollection", "features": []})["features"].append(
+                {"type": "Feature", "id": "blok%d" % k, "properties": {},
+                 "geometry": {"type": "Polygon", "coordinates": [circle(bp[0], bp[1], 60)]}})
+            body["custom_model"]["priority"].insert(0, {"if": "in_blok%d" % k, "multiply_by": "0"})
         for k, sp in enumerate(skip or []):
             # pomiń miejscowość: koło wokół niej prawie zakazane (start w środku nadal da się wyjechać)
             body["custom_model"].setdefault("areas", {"type": "FeatureCollection", "features": []})["features"].append(
@@ -1249,7 +1255,7 @@ class Nav:
         return {"pts": pts, "times": [int(t) for t in times], "instr": instr, "dist_m": path.get("distance", 0),
                 "time_s": path.get("time", 0) / 1000.0, "snapped": path.get("snapped_waypoints"), "limits": limits}
 
-    def gh_mix(self, points, legs, avoid, heading=None, skip=None, avoid_segment=None, levels=None):
+    def gh_mix(self, points, legs, avoid, heading=None, skip=None, avoid_segment=None, levels=None, blocks=None):
         """Trasa z odcinków liczonych osobno, każdy swoim wariantem
         (legs[i] = wariant odcinka points[i] → points[i+1]), sklejona w jedną."""
         if len(legs) != len(points) - 1:
@@ -1257,7 +1263,7 @@ class Nav:
         pairs = [((points[i]["lat"], points[i]["lon"]), (points[i + 1]["lat"], points[i + 1]["lon"])) for i in range(len(legs))]
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(4, len(legs)))) as ex:
             futs = [ex.submit(self.gh_route, list(pr), lv, avoid, None, heading if i == 0 else None, skip, None,
-                              avoid_segment, 0, levels)
+                              avoid_segment, 0, levels, blocks)
                     for i, (pr, lv) in enumerate(zip(pairs, legs))]
             parts = [f.result() for f in futs]
         pts, times, instr, limits = [], [], [], []
@@ -1280,7 +1286,7 @@ class Nav:
                 "limits": limits, "leg_m": [int(p["dist_m"]) for p in parts]}
 
     def plan(self, points, variants=None, avoid=None, name="", round_trip_km=None, heading=None, with_weather=False,
-             legs=None, skip=None, round_trip_min=None, avoid_segment=None, alt_index=0, levels=None):
+             legs=None, skip=None, round_trip_min=None, avoid_segment=None, alt_index=0, levels=None, blocks=None):
         """Warianty tras przez punkty [{lat, lon, name}]; zwraca listę tras
         (bez zapisu). Pierwszy punkt = start. legs = wariant każdego odcinka
         (dodaje wariant „mix”, czyli „Mój plan”). skip = [{lat, lon, r, name}]
@@ -1303,14 +1309,14 @@ class Nav:
         def one(v):
             rt_km = round_trip_km
             if v == MIX[0]:
-                r = self.gh_mix(points, legs, avoid, heading, skip, avoid_segment, levels)
+                r = self.gh_mix(points, legs, avoid, heading, skip, avoid_segment, levels, blocks)
             elif round_trip_min:
                 # na czas: długość z typowej średniej wariantu, potem poprawka o różnicę czasu
                 rt_km = max(10.0, round_trip_min / 60.0 * RT_KMH.get(v, 50))
                 r = None
                 for _ in range(3):
                     r = self.gh_route([(p["lat"], p["lon"]) for p in points], v, avoid, rt_km, heading, skip, seed,
-                                      avoid_segment, levels=levels)
+                                      avoid_segment, levels=levels, blocks=blocks)
                     got = r["time_s"] / 60.0 if r["time_s"] else None
                     if not got or abs(got - round_trip_min) <= max(5, 0.12 * round_trip_min):
                         break
@@ -1318,13 +1324,13 @@ class Nav:
             elif alt_index:
                 # 1.5.46: inna droga tym samym wariantem (alternatywa silnika)
                 rs = self.gh_route([(p["lat"], p["lon"]) for p in points], v, avoid, None, heading, skip, seed,
-                                   avoid_segment, alternatives=alt_index + 1, levels=levels)
+                                   avoid_segment, alternatives=alt_index + 1, levels=levels, blocks=blocks)
                 if len(rs) <= alt_index:
                     raise RuntimeError("silnik nie znalazł innej drogi")
                 r = rs[alt_index]
             else:
                 r = self.gh_route([(p["lat"], p["lon"]) for p in points], v, avoid, round_trip_km, heading, skip, seed,
-                                  avoid_segment, levels=levels)
+                                  avoid_segment, levels=levels, blocks=blocks)
             wps = []
             for k, p in enumerate(points[1:] if not (round_trip_km or round_trip_min) else []):
                 wps.append({"lat": p["lat"], "lon": p["lon"], "name": p.get("name") or "", "kind": 2 if k == len(points) - 2 else 1})

@@ -50,6 +50,7 @@ Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
 - Apex liczy **pętlę** najpierw w dodatku (czas albo dystans, kierunek, kilka charakterów naraz: lekko, kręto, bardzo kręto, z ustawieniami unikania dróg); telefon liczy sam dopiero, gdy dodatku nie ma. Nowy adres `POST /api/nav/loop` (klucz ekranu).
 - Podglądy wariantów w „Zmień trasę” (Apex) też liczy najpierw dodatek: `POST /api/nav/goto` z `"preview":true` zapisuje trasę, ale nie robi z niej bieżącej, bez pogody i bez wpisu do ostatnich miejsc.
+- `POST /api/nav/goto` przyjmuje też `legs` (wariant każdego odcinka, np. szybko, potem kręto: trasa „Mój plan”) i `blocks` (miejsca do ominięcia, np. zdarzenia na drodze; koło 60 m zakazane).
 
 ## Zmiany w 1.7.9
 
