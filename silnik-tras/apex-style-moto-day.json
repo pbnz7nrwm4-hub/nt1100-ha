@@ -672,6 +672,39 @@
    }
   },
   {
+   "id": "signals",
+   "type": "circle",
+   "source": "apex",
+   "source-layer": "poi",
+   "minzoom": 14,
+   "filter": [
+    "==",
+    [
+     "get",
+     "highway"
+    ],
+    "traffic_signals"
+   ],
+   "paint": {
+    "circle-radius": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     14,
+     3,
+     17,
+     6
+    ],
+    "circle-color": "#e5383b",
+    "circle-stroke-color": "#ffffff",
+    "circle-stroke-width": 1.5
+   }
+  },
+  {
    "id": "places",
    "type": "symbol",
    "source": "apex",

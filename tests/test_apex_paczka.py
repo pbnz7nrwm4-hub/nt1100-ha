@@ -150,6 +150,22 @@ class PrepVectorKrok2(unittest.TestCase):
         self.assertEqual({"minzoom": 14}, r[0].get("tippecanoe"))               # parkingi od z14
         self.assertNotIn("tippecanoe", r[2])                                     # stacje bez ograniczenia
 
+    def test_swiatla_w_warstwie_poi_od_z14(self):
+        cechy = [({"highway": "traffic_signals", "traffic_signals": "traffic_lights"}, {"type": "Point", "coordinates": [18.99125, 50.13192]}),
+                 ({"highway": "traffic_signals"}, kwadrat(19, 50, 10))]    # powierzchnia nie jest sygnalizacją (węzły tylko)
+        r = self.uruchom("poi", cechy)
+        sw = [f for f in r if f["properties"].get("highway") == "traffic_signals"]
+        self.assertEqual(1, len(sw))
+        self.assertEqual({"minzoom": 14}, sw[0].get("tippecanoe"))
+        self.assertNotIn("amenity", sw[0]["properties"])
+
+    def test_style_maja_swiatla(self):
+        for n in ("moto-day", "moto-night", "car-day", "car-night"):
+            st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
+            sig = [l for l in st["layers"] if l["id"] == "signals"]
+            self.assertEqual(1, len(sig), n)
+            self.assertEqual(["==", ["get", "highway"], "traffic_signals"], sig[0]["filter"])
+
     def test_style_maja_parking_i_filtr_stacji(self):
         for n in ("moto-day", "moto-night", "car-day", "car-night"):
             st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
@@ -160,6 +176,81 @@ class PrepVectorKrok2(unittest.TestCase):
             self.assertEqual("P", st["layers"][ids.index("parking-p")]["layout"]["text-field"])
             self.assertEqual("Noto Sans Bold", st["layers"][ids.index("parking-p")]["layout"]["text-font"][0])
             self.assertEqual(1, ids.count("parking") )
+
+
+def czytaj_ntn(sciezka):
+    """Mały parser n_*.ntn (NTN1 i NTN2) jak w firmware/ekran/src/core/signs.cpp: [(way, dir, lanes, dest, dest_ref, lane_count, dest_lanes, road_ref)]."""
+    import struct
+    d = Path(sciezka).read_bytes()
+    assert d[:4] == b"NTN1"
+    ver = d[4]
+    ns, sb = struct.unpack_from("<II", d, 10)
+    p = 18
+    offs = struct.unpack_from("<%dI" % ns, d, p)
+    p += 4 * ns
+    blob = d[p:p + sb]
+    p += sb
+
+    def st(i):
+        if i == 0xFFFF:
+            return ""
+        return blob[offs[i]:blob.index(b"\0", offs[i])].decode("utf-8")
+    (nsign,) = struct.unpack_from("<I", d, p)
+    p += 4
+    rec = build_map.SIGN_REC2 if ver == 2 else build_map.SIGN_REC
+    out = []
+    for _ in range(nsign):
+        v = rec.unpack_from(d, p)
+        p += rec.size
+        out.append((v[0], v[1], st(v[2]), st(v[3]), st(v[4])) + ((v[5], st(v[6]), st(v[7])) if ver == 2 else ()))
+    return ver, out
+
+
+class ZnakiPasy(unittest.TestCase):
+    """Krok 2 (29.11): n_*.ntn z liczbą pasów, destination:lanes i ref drogi (format NTN2, MAPA_ZNAKI_V2=1); NTN1 bez zmian."""
+
+    def test_liczba_pasow(self):
+        lc = build_map.lane_count
+        self.assertEqual(3, lc({"lanes": "3"}, True, True))                       # jednokierunkowa, jedziemy zgodnie z tagami
+        self.assertEqual(0, lc({"lanes": "3"}, False, True))                      # drugi kierunek jednokierunkowej: nie jedziemy
+        self.assertEqual(2, lc({"lanes": "4"}, True, None))                       # dwukierunkowa: połowa parzystego lanes
+        self.assertEqual(0, lc({"lanes": "3"}, True, None))                       # nieparzysta: nie zgadujemy
+        self.assertEqual(3, lc({"lanes": "5", "lanes:forward": "3"}, True, None))  # lanes:forward wygrywa
+        self.assertEqual(2, lc({"lanes": "5", "lanes:backward": "2"}, False, None))
+        self.assertEqual(2, lc({"lanes": "2"}, False, False))                      # oneway=-1: jedziemy „backward”
+        self.assertEqual(0, lc({"lanes": "x"}, True, True))
+
+    def zapisz(self, v2):
+        with tempfile.TemporaryDirectory() as d:
+            zapas = build_map.ZNAKI_V2
+            build_map.ZNAKI_V2 = v2
+            try:
+                sg = build_map.Signs()
+                sg.sign(50.13192, 18.99125, 342107973, 0, "left|through|through", "Bieruń", "S1", 3, "Bieruń|Katowice|Katowice", "44")
+                sg.sign(50.13192, 18.99125, 111, 1, "", "", "", 2, "", "")           # tylko liczba pasów
+                sg.sign(50.13192, 18.99125, 222, 0, "", "", "", 0, "", "44")          # tylko ref drogi
+                sg.sign(50.13192, 18.99125, 333, 0, "", "", "", 1, "", "")            # jeden pas bez nic = bez znaku
+                meta = sg.write(d)
+            finally:
+                build_map.ZNAKI_V2 = zapas
+            pliki = [f for f in os.listdir(d) if f.endswith(".ntn")]
+            self.assertEqual(1, len(pliki))
+            return meta, czytaj_ntn(os.path.join(d, pliki[0]))
+
+    def test_ntn2_niesie_nowe_pola(self):
+        meta, (ver, rec) = self.zapisz(True)
+        self.assertEqual((2, 2), (ver, meta["format"]))
+        self.assertEqual(3, len(rec))
+        r = {x[0]: x for x in rec}
+        self.assertEqual((342107973, 0, "left|through|through", "Bieruń", "S1", 3, "Bieruń|Katowice|Katowice", "44"), r[342107973])
+        self.assertEqual((2, "", ""), r[111][5:])
+        self.assertEqual((0, "", "44"), r[222][5:])
+        self.assertNotIn(333, r)
+
+    def test_ntn1_bez_zmian(self):
+        meta, (ver, rec) = self.zapisz(False)
+        self.assertEqual((1, 1), (ver, meta["format"]))
+        self.assertEqual([(342107973, 0, "left|through|through", "Bieruń", "S1")], rec)   # tylko stare pola i tylko znaki ze starymi danymi
 
 
 class CiekaweGrupyILimit(unittest.TestCase):

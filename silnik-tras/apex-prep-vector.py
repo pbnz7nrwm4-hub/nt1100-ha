@@ -8,7 +8,7 @@ Schemat (źródło warstw w stylach Apex):
                               APEX_BUDYNKI=uproszczone: odrzuca budynki poniżej APEX_BUDYNKI_MIN_M2 (domyślnie 40) i nie niesie wysokości (h=6);
                               APEX_BUDYNKI=wyl: bez budynków; pelne lub brak zmiennej: jak dotąd
   landcover(class)            wood grass farmland wetland residential industrial park
-  water(class) waterway(class) rail() place(name,class) poi(name,amenity,fee)   poi: punkty i powierzchnie (środek), fee = yes/no tylko dla parkingów
+  water(class) waterway(class) rail() place(name,class) poi(name,amenity,fee | highway=traffic_signals)   poi: punkty i powierzchnie (środek), fee = yes/no tylko dla parkingów
 Tylko standardowa biblioteka."""
 import json, math, os, sys
 
@@ -100,6 +100,8 @@ def main(kind, src, dst):
             # --drop-densest-as-needed wycina w gęstych okolicach (Śląsk) także miasta przy oddaleniu.
             mz = {"city": 6, "town": 8, "village": 11, "suburb": 13}.get(p.get("place"))
             if mz: out.write(json.dumps({"type": "Feature", "properties": props, "geometry": g, "tippecanoe": {"minzoom": mz}}, ensure_ascii=False)+"\n"); n += 1; props = None
+        elif kind == "poi" and p.get("highway") == "traffic_signals" and g.get("type") == "Point":
+            props = {"highway": "traffic_signals"}     # sygnalizacja świetlna (warstwa poi, od z14)
         elif kind == "poi" and g.get("type") in ("Point", "Polygon", "MultiPolygon"):
             if g["type"] != "Point":
                 g = centroid(g)
@@ -108,7 +110,7 @@ def main(kind, src, dst):
             if p.get("amenity") == "parking" and p.get("fee") in ("yes", "no"): props["fee"] = p["fee"]
         if props is not None:
             feat = {"type": "Feature", "properties": props, "geometry": g}
-            if kind == "poi" and props.get("amenity") == "parking": feat["tippecanoe"] = {"minzoom": 14}   # parkingi od z14 (stacje od z12 nie giną w gęstych kaflach)
+            if kind == "poi" and (props.get("amenity") == "parking" or props.get("highway") == "traffic_signals"): feat["tippecanoe"] = {"minzoom": 14}   # parkingi i światła od z14 (stacje od z12 nie giną w gęstych kaflach)
             out.write(json.dumps(feat, ensure_ascii=False)+"\n"); n += 1
     out.close(); print(kind, n, file=sys.stderr)
 

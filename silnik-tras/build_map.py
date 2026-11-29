@@ -252,6 +252,9 @@ LOD_MAX_PTS = 60000       # dłuższe połączone linie dzielone (u16 n_pkt w fo
 HEIGHT_N = 100            # próbek na bok kwadratu 0,1° (ok. 110 × 70 m)
 HEIGHT_ZOOM = 10          # kafelki DEM: piksel ok. 100 m na szerokości Polski
 SIGN_REC = struct.Struct("<IBHHH")
+# NTN2 (MAPA_ZNAKI_V2=1, 29.11): rekord 16 B = rekord NTN1 + u8 liczba pasów (lanes) + u16 destination:lanes + u16 ref drogi (own ref, np. "44")
+SIGN_REC2 = struct.Struct("<IBHHHBHH")
+ZNAKI_V2 = os.environ.get("MAPA_ZNAKI_V2") == "1"
 EXIT_REC = struct.Struct("<iiHHH")
 
 
@@ -728,7 +731,17 @@ class Signs:
             c["bytes"] += s.encode("utf-8") + b"\0"
         return i
 
-    def sign(self, lat, lon, wid, direction, lanes, dest, dest_ref):
+    def sign(self, lat, lon, wid, direction, lanes, dest, dest_ref, lane_count=0, dest_lanes="", road_ref=""):
+        """NTN1: tylko turn:lanes, destination, destination:ref. NTN2 (MAPA_ZNAKI_V2=1): dodatkowo liczba pasów, destination:lanes i ref drogi."""
+        if ZNAKI_V2:
+            if not (lanes or dest or dest_ref or lane_count > 1 or dest_lanes or road_ref):
+                return
+            c = self._cell(cell_of(lat, lon))
+            c["signs"] += SIGN_REC2.pack(wid & 0xFFFFFFFF, direction, self._string(c, lanes), self._string(c, dest),
+                                         self._string(c, dest_ref), min(max(lane_count, 0), 255), self._string(c, dest_lanes),
+                                         self._string(c, road_ref))
+            c["nsigns"] += 1
+            return
         if not (lanes or dest or dest_ref):
             return
         c = self._cell(cell_of(lat, lon))
@@ -749,7 +762,7 @@ class Signs:
         total = 0
         for key in sorted(self.cells):
             c = self.cells[key]
-            data = struct.pack("<4sBBhhII", b"NTN1", 1, 0, key[0], key[1], len(c["offsets"]), len(c["bytes"])) + \
+            data = struct.pack("<4sBBhhII", b"NTN1", 2 if ZNAKI_V2 else 1, 0, key[0], key[1], len(c["offsets"]), len(c["bytes"])) + \
                 struct.pack("<%dI" % len(c["offsets"]), *c["offsets"]) + bytes(c["bytes"]) + \
                 struct.pack("<I", c["nsigns"]) + bytes(c["signs"]) + struct.pack("<I", c["nexits"]) + bytes(c["exits"])
             name = "n_%d_%d.ntn" % key
@@ -759,7 +772,25 @@ class Signs:
             total += len(data)
         self.cells.clear()
         print("znaki: %d kwadratów, %.1f MB" % (len(files), total / 1e6), flush=True)
-        return {"format": 1, "bytes": total, "cells": files}
+        return {"format": 2 if ZNAKI_V2 else 1, "bytes": total, "cells": files}
+
+
+def lane_count(tags, forward, oneway_dir):
+    """Liczba pasów w danym kierunku jazdy po drodze (0 = nieznana): lanes:forward/backward, dla jednokierunkowej tag lanes, dla dwukierunkowej połowa parzystego lanes."""
+    side = "forward" if forward else "backward"
+    v = tags.get("lanes:" + side)
+    if v is None and oneway_dir is not None:
+        if oneway_dir == forward:
+            v = tags.get("lanes")
+        else:
+            return 0   # przeciwny kierunek jednokierunkowej: nie jedziemy
+    elif v is None:
+        total = tags.get("lanes", "")
+        v = str(int(total) // 2) if total.isdigit() and int(total) % 2 == 0 else None
+    try:
+        return int(v) if v is not None and 0 < int(v) <= 255 else 0
+    except ValueError:
+        return 0
 
 
 def png_rgb(path):
@@ -1811,6 +1842,10 @@ def build(pbf, out, bbox=None):
                tags.get("destination:ref:forward") or tags.get("destination:ref") or "")
         bwd = (tags.get("turn:lanes:backward") or "", tags.get("destination:backward") or "",
                tags.get("destination:ref:backward") or "")
+        # kierunek jazdy po jednokierunkowej (True = zgodnie z tagami „forward”, False = oneway=-1), None = dwukierunkowa
+        one = False if oneway == "-1" else (True if (oneway in ("yes", "1", "true") or hw in ("motorway", "motorway_link") and oneway != "no") else None)
+        fwd += (lane_count(tags, True, one), tags.get("destination:lanes:forward") or tags.get("destination:lanes") or "", (ref or "")[:60])
+        bwd += (lane_count(tags, False, one), tags.get("destination:lanes:backward") or "", (ref or "")[:60])
         if oneway == "-1":
             fwd, bwd = bwd, fwd   # punkty drogi są już odwrócone
         signs.sign(pts[-1][0], pts[-1][1], wid, 0, *fwd)

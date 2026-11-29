@@ -33,9 +33,11 @@ layer waterway waterway linestring w/waterway=river,stream,canal
 layer rail rail linestring w/railway=rail
 layer place place point n/place=city,town,village,suburb
 # stacje paliw i parkingi (punkty i powierzchnie); parkingi pomijane, gdy profil wyłącza grupę „parkingi” (MAPA_POI_BEZ)
-POI_FILTR="nwr/amenity=fuel,parking"
-case ",${MAPA_POI_BEZ:-}," in *,parkingi,*) POI_FILTR="nwr/amenity=fuel";; esac
-layer poi poi point,polygon "$POI_FILTR"
+POI_FILTRY=(nwr/amenity=fuel)
+case ",${MAPA_POI_BEZ:-}," in *,parkingi,*) ;; *) POI_FILTRY+=(nwr/amenity=parking);; esac
+# sygnalizacja świetlna (węzły highway=traffic_signals; grupa „swiatla” w profilu, wyłączana przez MAPA_POI_BEZ)
+case ",${MAPA_POI_BEZ:-}," in *,swiatla,*) ;; *) POI_FILTRY+=(n/highway=traffic_signals);; esac
+layer poi poi point,polygon "${POI_FILTRY[@]}"
 # raport budowy: liczba obiektów w każdej warstwie (APEX_RAPORT_KAFLE = plik JSON; brak = bez raportu)
 if [ -n "${APEX_RAPORT_KAFLE:-}" ]; then
   { printf '{'; sep=""
