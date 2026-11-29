@@ -23,6 +23,7 @@ def modul(nazwa, plik):
 
 dodatki = modul("apex_dodatki", "apex-dodatki.py")
 publikuj = modul("apex_publikuj", "apex-publikuj.py")
+prep = modul("apex_prep_vector", "apex-prep-vector.py")
 
 
 class PoiExtra(unittest.TestCase):
@@ -43,6 +44,230 @@ class PoiExtra(unittest.TestCase):
         self.assertEqual(2, n)
         self.assertEqual({"latE6": 49000000, "lonE6": 18000000, "addr": "A 1"}, rows[0])
         self.assertEqual({"latE6": 50123456, "lonE6": 19000001, "sub": "cafe"}, rows[1])
+
+
+class PoiRozszerzenia(unittest.TestCase):
+    """29.11 (kroki 3–5 profilu): marka stacji, opłata za parking, rodzaj, podtypy lody/bary/puby, limit poi.json i raport."""
+
+    def test_marka_stacji_i_rodzaj(self):
+        e = build_map.poi_extra({"amenity": "fuel", "brand": "Orlen", "addr:city": "Tychy"}, build_map.P_FUEL)
+        self.assertEqual({"addr": "Tychy", "brand": "Orlen", "k": 10}, e)
+        self.assertEqual({"brand": "BP", "k": 10}, build_map.poi_extra({"amenity": "fuel", "operator": "BP"}, build_map.P_FUEL))
+        self.assertIsNone(build_map.poi_extra({"amenity": "fuel"}, build_map.P_FUEL))   # bez danych nic nie trafia do poi.json
+
+    def test_parking_tylko_z_informacja_o_oplacie(self):
+        self.assertEqual({"fee": "yes", "k": 19}, build_map.poi_extra({"amenity": "parking", "fee": "yes"}, build_map.P_PARKING))
+        self.assertEqual({"fee": "no", "k": 19}, build_map.poi_extra({"amenity": "parking", "fee": "no"}, build_map.P_PARKING))
+        self.assertIsNone(build_map.poi_extra({"amenity": "parking"}, build_map.P_PARKING))
+        self.assertIsNone(build_map.poi_extra({"amenity": "parking", "fee": "donation"}, build_map.P_PARKING))
+
+    def test_podtypy_lody_bar_pub(self):
+        for a in ("ice_cream", "bar", "pub"):
+            self.assertEqual({"sub": a, "k": 11}, build_map.poi_extra({"amenity": a}, build_map.P_RESTAURANT))
+
+    def test_dodatkowe_tagi_tylko_dla_paczki_apex(self):
+        import subprocess
+        kod = "import build_map as b; print(('amenity','pub') in [kv for kv, _ in b.POI_TAGS])"
+        bez = subprocess.run([sys.executable, "-c", kod], cwd=SILNIK, capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "MAPA_APEX_POI"})
+        z = subprocess.run([sys.executable, "-c", kod], cwd=SILNIK, capture_output=True, text=True, env=dict(os.environ, MAPA_APEX_POI="/tmp/x.json"))
+        self.assertEqual(("False", "True"), (bez.stdout.strip(), z.stdout.strip()), bez.stderr + z.stderr)
+
+    def test_limit_zostawia_najwazniejsze_i_raportuje(self):
+        zapas = (build_map.os.environ.get("MAPA_APEX_POI_MAKS"), build_map.os.environ.get("MAPA_APEX_POI_MAKS_MB"))
+        os.environ["MAPA_APEX_POI_MAKS"] = "3"
+        try:
+            ex = {(1, 1): {"k": 19, "fee": "yes"}, (2, 2): {"k": 11, "sub": "cafe"}, (3, 3): {"k": 10, "brand": "Orlen"},
+                  (4, 4): {"k": 17, "addr": "A"}, (5, 5): {"k": 11, "addr": "B 1"}}
+            with tempfile.TemporaryDirectory() as d:
+                p = os.path.join(d, "poi.json")
+                n = build_map.write_poi_extras(ex, p)
+                rows = json.loads(Path(p).read_text(encoding="utf-8"))
+                rap = json.loads(Path(p + ".raport.json").read_text(encoding="utf-8"))
+        finally:
+            for k, v in zip(("MAPA_APEX_POI_MAKS", "MAPA_APEX_POI_MAKS_MB"), zapas):
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.assertEqual(3, n)
+        self.assertEqual({(10, 11, 11)}, {tuple(sorted(r["k"] for r in rows))})   # stacja i dwa „jedzenia”; parking i moto odpadły
+        self.assertEqual((5, 2, 3), (rap["znalezionych"], rap["ucietych"], rap["wpisow"]))
+        self.assertIn("ucięto 2 z 5", rap["ostrzezenie"])
+        self.assertEqual(2, rap["wedlug_rodzaju"]["11"])
+
+    def test_bez_przekroczenia_brak_ostrzezenia(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "poi.json")
+            build_map.write_poi_extras({(1, 1): {"k": 10}}, p)
+            rap = json.loads(Path(p + ".raport.json").read_text(encoding="utf-8"))
+        self.assertEqual(("", 0), (rap["ostrzezenie"], rap["ucietych"]))
+
+
+def kwadrat(lon, lat, bok_m):
+    dl, db = bok_m / (111320 * __import__("math").cos(__import__("math").radians(lat))), bok_m / 110540
+    return {"type": "Polygon", "coordinates": [[[lon, lat], [lon + dl, lat], [lon + dl, lat + db], [lon, lat + db], [lon, lat]]]}
+
+
+class PrepVectorKrok2(unittest.TestCase):
+    """Krok 2 profilu: budynki wył/uproszczone/pełne, parkingi i stacje jako powierzchnie w warstwie poi."""
+
+    def uruchom(self, rodzaj, cechy, **env):
+        with tempfile.TemporaryDirectory() as d:
+            we, wy = os.path.join(d, "we.jsonl"), os.path.join(d, "wy.jsonl")
+            Path(we).write_text("\n".join(json.dumps({"type": "Feature", "properties": p, "geometry": g}) for p, g in cechy) + "\n", encoding="utf-8")
+            zapas = {k: os.environ.get(k) for k in ("APEX_BUDYNKI", "APEX_BUDYNKI_MIN_M2")}
+            os.environ.update(env)
+            try:
+                prep.main(rodzaj, we, wy)
+            finally:
+                for k, v in zapas.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            return [json.loads(x) for x in Path(wy).read_text(encoding="utf-8").splitlines()]
+
+    BUDYNKI = [({"building": "yes", "height": "20"}, kwadrat(19, 50, 10)),     # 100 m²
+               ({"building": "yes", "height": "9"}, kwadrat(19.1, 50, 5)),      # 25 m²
+               ({"building": "yes", "building:levels": "3"}, kwadrat(19.2, 50, 8))]   # 64 m²
+
+    def test_budynki_pelne(self):
+        r = self.uruchom("building", self.BUDYNKI, APEX_BUDYNKI="pelne")
+        self.assertEqual([20.0, 9.0, 9.0], [f["properties"]["h"] for f in r])
+
+    def test_budynki_uproszczone_odrzucaja_male_i_nie_niosa_wysokosci(self):
+        r = self.uruchom("building", self.BUDYNKI, APEX_BUDYNKI="uproszczone", APEX_BUDYNKI_MIN_M2="40")
+        self.assertEqual([6.0, 6.0], [f["properties"]["h"] for f in r])   # zostały 100 m² i 64 m², 25 m² odpadło
+
+    def test_budynki_wylaczone(self):
+        self.assertEqual([], self.uruchom("building", self.BUDYNKI, APEX_BUDYNKI="wyl"))
+
+    def test_poi_parking_z_powierzchni_z_oplata(self):
+        cechy = [({"amenity": "parking", "fee": "yes"}, kwadrat(19, 50, 40)), ({"amenity": "parking", "fee": "donation"}, kwadrat(19, 51, 40)),
+                 ({"amenity": "fuel", "name": "Stacja"}, {"type": "Point", "coordinates": [19.5, 50.5]}),
+                 ({"amenity": "fuel", "brand": "BP"}, kwadrat(20, 50, 30))]
+        r = self.uruchom("poi", cechy)
+        self.assertEqual(["Point"] * 4, [f["geometry"]["type"] for f in r])    # powierzchnie zamienione na środek
+        self.assertEqual("yes", r[0]["properties"]["fee"])
+        self.assertNotIn("fee", r[1]["properties"])                              # tylko yes/no
+        self.assertEqual({"minzoom": 14}, r[0].get("tippecanoe"))               # parkingi od z14
+        self.assertNotIn("tippecanoe", r[2])                                     # stacje bez ograniczenia
+
+    def test_swiatla_w_warstwie_poi_od_z14(self):
+        cechy = [({"highway": "traffic_signals", "traffic_signals": "traffic_lights"}, {"type": "Point", "coordinates": [18.99125, 50.13192]}),
+                 ({"highway": "traffic_signals"}, kwadrat(19, 50, 10))]    # powierzchnia nie jest sygnalizacją (węzły tylko)
+        r = self.uruchom("poi", cechy)
+        sw = [f for f in r if f["properties"].get("highway") == "traffic_signals"]
+        self.assertEqual(1, len(sw))
+        self.assertEqual({"minzoom": 14}, sw[0].get("tippecanoe"))
+        self.assertNotIn("amenity", sw[0]["properties"])
+
+    def test_style_maja_swiatla(self):
+        for n in ("moto-day", "moto-night", "car-day", "car-night"):
+            st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
+            sig = [l for l in st["layers"] if l["id"] == "signals"]
+            self.assertEqual(1, len(sig), n)
+            self.assertEqual(["==", ["get", "highway"], "traffic_signals"], sig[0]["filter"])
+
+    def test_style_maja_parking_i_filtr_stacji(self):
+        for n in ("moto-day", "moto-night", "car-day", "car-night"):
+            st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
+            ids = [l["id"] for l in st["layers"]]
+            self.assertEqual(["fuel", "parking", "parking-p"], ids[ids.index("fuel"):ids.index("fuel") + 3], n)
+            fuel = st["layers"][ids.index("fuel")]
+            self.assertEqual(["==", ["get", "amenity"], "fuel"], fuel["filter"])
+            self.assertEqual("P", st["layers"][ids.index("parking-p")]["layout"]["text-field"])
+            self.assertEqual("Noto Sans Bold", st["layers"][ids.index("parking-p")]["layout"]["text-font"][0])
+            self.assertEqual(1, ids.count("parking") )
+
+
+def czytaj_ntn(sciezka):
+    """Mały parser n_*.ntn (NTN1 i NTN2) jak w firmware/ekran/src/core/signs.cpp: [(way, dir, lanes, dest, dest_ref, lane_count, dest_lanes, road_ref)]."""
+    import struct
+    d = Path(sciezka).read_bytes()
+    assert d[:4] == b"NTN1"
+    ver = d[4]
+    ns, sb = struct.unpack_from("<II", d, 10)
+    p = 18
+    offs = struct.unpack_from("<%dI" % ns, d, p)
+    p += 4 * ns
+    blob = d[p:p + sb]
+    p += sb
+
+    def st(i):
+        if i == 0xFFFF:
+            return ""
+        return blob[offs[i]:blob.index(b"\0", offs[i])].decode("utf-8")
+    (nsign,) = struct.unpack_from("<I", d, p)
+    p += 4
+    rec = build_map.SIGN_REC2 if ver == 2 else build_map.SIGN_REC
+    out = []
+    for _ in range(nsign):
+        v = rec.unpack_from(d, p)
+        p += rec.size
+        out.append((v[0], v[1], st(v[2]), st(v[3]), st(v[4])) + ((v[5], st(v[6]), st(v[7])) if ver == 2 else ()))
+    return ver, out
+
+
+class ZnakiPasy(unittest.TestCase):
+    """Krok 2 (29.11): n_*.ntn z liczbą pasów, destination:lanes i ref drogi (format NTN2, MAPA_ZNAKI_V2=1); NTN1 bez zmian."""
+
+    def test_liczba_pasow(self):
+        lc = build_map.lane_count
+        self.assertEqual(3, lc({"lanes": "3"}, True, True))                       # jednokierunkowa, jedziemy zgodnie z tagami
+        self.assertEqual(0, lc({"lanes": "3"}, False, True))                      # drugi kierunek jednokierunkowej: nie jedziemy
+        self.assertEqual(2, lc({"lanes": "4"}, True, None))                       # dwukierunkowa: połowa parzystego lanes
+        self.assertEqual(0, lc({"lanes": "3"}, True, None))                       # nieparzysta: nie zgadujemy
+        self.assertEqual(3, lc({"lanes": "5", "lanes:forward": "3"}, True, None))  # lanes:forward wygrywa
+        self.assertEqual(2, lc({"lanes": "5", "lanes:backward": "2"}, False, None))
+        self.assertEqual(2, lc({"lanes": "2"}, False, False))                      # oneway=-1: jedziemy „backward”
+        self.assertEqual(0, lc({"lanes": "x"}, True, True))
+
+    def zapisz(self, v2):
+        with tempfile.TemporaryDirectory() as d:
+            zapas = build_map.ZNAKI_V2
+            build_map.ZNAKI_V2 = v2
+            try:
+                sg = build_map.Signs()
+                sg.sign(50.13192, 18.99125, 342107973, 0, "left|through|through", "Bieruń", "S1", 3, "Bieruń|Katowice|Katowice", "44")
+                sg.sign(50.13192, 18.99125, 111, 1, "", "", "", 2, "", "")           # tylko liczba pasów
+                sg.sign(50.13192, 18.99125, 222, 0, "", "", "", 0, "", "44")          # tylko ref drogi
+                sg.sign(50.13192, 18.99125, 333, 0, "", "", "", 1, "", "")            # jeden pas bez nic = bez znaku
+                meta = sg.write(d)
+            finally:
+                build_map.ZNAKI_V2 = zapas
+            pliki = [f for f in os.listdir(d) if f.endswith(".ntn")]
+            self.assertEqual(1, len(pliki))
+            return meta, czytaj_ntn(os.path.join(d, pliki[0]))
+
+    def test_ntn2_niesie_nowe_pola(self):
+        meta, (ver, rec) = self.zapisz(True)
+        self.assertEqual((2, 2), (ver, meta["format"]))
+        self.assertEqual(3, len(rec))
+        r = {x[0]: x for x in rec}
+        self.assertEqual((342107973, 0, "left|through|through", "Bieruń", "S1", 3, "Bieruń|Katowice|Katowice", "44"), r[342107973])
+        self.assertEqual((2, "", ""), r[111][5:])
+        self.assertEqual((0, "", "44"), r[222][5:])
+        self.assertNotIn(333, r)
+
+    def test_ntn1_bez_zmian(self):
+        meta, (ver, rec) = self.zapisz(False)
+        self.assertEqual((1, 1), (ver, meta["format"]))
+        self.assertEqual([(342107973, 0, "left|through|through", "Bieruń", "S1")], rec)   # tylko stare pola i tylko znaki ze starymi danymi
+
+
+class CiekaweGrupyILimit(unittest.TestCase):
+    M = [{"n": "Zamek", "g": "zamki", "lat": 50, "lon": 19, "o": "x" * 50}, {"n": "Muzeum", "g": "muzea", "lat": 50, "lon": 19, "o": "x" * 10},
+         {"n": "Skała", "g": "przyroda", "lat": 50, "lon": 19, "o": "x" * 30}]
+
+    def test_filtr_grup(self):
+        self.assertEqual(["Zamek", "Skała"], [r["n"] for r in dodatki.ciekawe(self.M, None, {"zamki", "przyroda"})])
+        self.assertEqual([], dodatki.ciekawe(self.M, None, set()))        # „-” w profilu = bez ciekawych
+        self.assertEqual(3, len(dodatki.ciekawe(self.M, None, None)))     # bez --grupy wszystkie
+
+    def test_limit_zostawia_najdluzsze_opisy_i_liczy_ucietych(self):
+        rows = dodatki.ciekawe(self.M)
+        zostaje, ucieto = dodatki.ogranicz(rows, 2)
+        self.assertEqual(1, ucieto)
+        self.assertEqual({"Zamek", "Skała"}, {r["n"] for r in zostaje})
+        self.assertEqual((rows, 0), dodatki.ogranicz(rows, 10))
 
 
 class Ciekawe(unittest.TestCase):
