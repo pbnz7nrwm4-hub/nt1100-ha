@@ -1228,6 +1228,216 @@ def lan_only(h):
         return False
 
 
+# ---------------------------------------------------------------- klucze kolegów (1.7.11)
+# Każdy kolega Apex ma OSOBNY klucz do tras online (wydawany ze Stacji razem z kodem, odwoływany ze Stacji), a nie wspólny klucz ekranu.
+# Taki klucz tylko LICZY trasy: nic nie zapisuje we wspólnym stanie (lista tras, trasa bieżąca, ostatnie miejsca, pozycja ekranu, ustawienia,
+# ulubione, dziennik), nie widzi tras ani pozycji Adriana i nie używa jego ulubionych ani domu jako startu. Dozwolone: ping, szukanie miejsc
+# (bez ulubionych), goto i loop (trasa w odpowiedzi, bez zapisu) i pogoda dla podanych punktów. Zarządza nimi tylko klucz ekranu z sieci domowej.
+KOLEGA_NA_MINUTE = 40            # limit zapytań na klucz kolegi (chroni klucze TomTom/HERE Adriana i silnik tras)
+_kolegi_lock = threading.Lock()
+_kolegi_okno = {}                # id -> [czasy zapytań z ostatniej minuty]
+_kolegi_stat = {}                # id -> {"zapytan": n, "ostatnio": t} (w pamięci; plik zapisuje się tylko przy dodaniu i odwołaniu)
+
+
+def _kolegi_plik():
+    return os.path.join(NAV.dir, "klucze-kolegow.json")
+
+
+def kolegi_czytaj():
+    try:
+        with open(_kolegi_plik(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def kolegi_zapisz(lista):
+    tmp = _kolegi_plik() + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(lista, f, ensure_ascii=False)
+    os.replace(tmp, _kolegi_plik())
+
+
+def kolega_z_klucza(h, q):
+    """Rekord kolegi (nieodwołany) dla klucza z nagłówka X-Klucz albo ?klucz=, inaczej None. W pliku są tylko skróty SHA-256."""
+    import hashlib
+    import hmac
+    got = [x for x in ((h.headers.get("X-Klucz") or "").strip(), (q.get("klucz") or "").strip()) if x]
+    if not got:
+        return None
+    sk = [hashlib.sha256(g.encode()).hexdigest() for g in got]
+    for k in kolegi_czytaj():
+        if k.get("odwolany") or not isinstance(k.get("hash"), str):
+            continue
+        if any(hmac.compare_digest(x, k["hash"]) for x in sk):
+            return k
+    return None
+
+
+def screen_rola(h, q):
+    """„admin” (klucz ekranu), rekord kolegi albo None."""
+    if screen_authorized(h, q):
+        return "admin"
+    return kolega_z_klucza(h, q)
+
+
+def kolega_limit(rec):
+    teraz = time.time()
+    with _kolegi_lock:
+        okno = [t for t in _kolegi_okno.get(rec["id"], []) if teraz - t < 60]
+        if len(okno) >= KOLEGA_NA_MINUTE:
+            _kolegi_okno[rec["id"]] = okno
+            return False
+        okno.append(teraz)
+        _kolegi_okno[rec["id"]] = okno
+        st = _kolegi_stat.setdefault(rec["id"], {"zapytan": 0, "ostatnio": 0})
+        st["zapytan"] += 1
+        st["ostatnio"] = int(teraz)
+    return True
+
+
+def kolegi_zarzadzanie(h, path, j=None):
+    """Zarządzanie kluczami kolegów (tylko klucz ekranu z sieci domowej, czyli Stacja): True, gdy obsłużono."""
+    if path not in ("/api/nav/kolegi", "/api/nav/kolega-dodaj", "/api/nav/kolega-odwolaj"):
+        return False
+    if not lan_only(h):
+        return h.send(403, {"ok": False, "error": "tylko z sieci domowej"}) or True
+    with _kolegi_lock:
+        lista = kolegi_czytaj()
+        if path == "/api/nav/kolegi":
+            out = []
+            for k in lista:
+                st = _kolegi_stat.get(k["id"], {})
+                out.append({"id": k["id"], "imie": k.get("imie", ""), "utworzony": k.get("utworzony"), "odwolany": bool(k.get("odwolany")),
+                            "zapytan": st.get("zapytan", 0), "ostatnio": st.get("ostatnio", 0)})
+            return h.send(200, {"ok": True, "kolegi": out}) or True
+        j = j if isinstance(j, dict) else {}
+        kid = str(j.get("id") or "")
+        if not re.fullmatch(r"[0-9a-f]{8,32}", kid):
+            return h.send(400, {"ok": False, "error": "zle id"}) or True
+        if path == "/api/nav/kolega-dodaj":
+            hs = str(j.get("hash") or "")
+            if not re.fullmatch(r"[0-9a-f]{64}", hs):
+                return h.send(400, {"ok": False, "error": "zly skrot"}) or True
+            if any(k["id"] == kid for k in lista):
+                return h.send(409, {"ok": False, "error": "id już jest"}) or True
+            if sum(1 for k in lista if not k.get("odwolany")) >= 50:
+                return h.send(409, {"ok": False, "error": "za dużo aktywnych kolegów (50)"}) or True
+            lista.append({"id": kid, "hash": hs, "imie": str(j.get("imie") or "")[:40], "utworzony": time.strftime("%Y-%m-%d %H:%M:%S"), "odwolany": False})
+            kolegi_zapisz(lista)
+            SRV.log("klucz kolegi dodany:", kid, str(j.get("imie") or "")[:40])
+            return h.send(200, {"ok": True}) or True
+        for k in lista:                                   # kolega-odwolaj (idempotentne)
+            if k["id"] == kid:
+                k["odwolany"] = True
+                kolegi_zapisz(lista)
+                SRV.log("klucz kolegi odwołany:", kid, k.get("imie", ""))
+                return h.send(200, {"ok": True, "imie": k.get("imie", "")}) or True
+        return h.send(404, {"ok": False, "error": "nie ma takiego klucza"}) or True
+
+
+def goto_kolega(j):
+    """goto dla klucza kolegi: tylko liczy. Start TYLKO z żądania (lat/lon albo start_lat/start_lon), nigdy z pozycji ani domu Adriana;
+    cel z tekstu/linku albo dest_lat/dest_lon (bez ulubionych Adriana); nic nie trafia do listy tras, bieżącej, ostatnich ani pozycji ekranu."""
+    dest = None
+    dlat, dlon = SRV.num(j.get("dest_lat")), SRV.num(j.get("dest_lon"))
+    if dlat is not None and dlon is not None:
+        dest = {"lat": dlat, "lon": dlon, "name": str(j.get("dest_name") or "")[:40]}
+    place = dest or NAV.resolve_place(str(j.get("text") or ""))
+    if not place:
+        raise ValueError("nie rozpoznałem miejsca w: %s" % str(j.get("text") or "")[:60])
+    slat, slon = SRV.num(j.get("start_lat")), SRV.num(j.get("start_lon"))
+    if slat is None or slon is None:
+        slat, slon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
+    if slat is None or slon is None or not (slat or slon):
+        raise ValueError("podaj start (lat, lon)")
+    start = {"lat": slat, "lon": slon, "name": str(j.get("start_name") or "start")[:40]}
+    s = NAV.settings()
+    mid = []
+    for p in (j.get("via") if isinstance(j.get("via"), list) else [])[:8]:
+        if isinstance(p, list) and len(p) >= 2 and SRV.num(p[0]) is not None and SRV.num(p[1]) is not None:
+            mid.append({"lat": SRV.num(p[0]), "lon": SRV.num(p[1]), "name": str(p[2])[:40] if len(p) > 2 else ""})
+    names = [k for k, _ in nav.VARIANTS]
+    v = j.get("variant") if j.get("variant") in names else s["go_variant"]
+    av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else s["avoid"]
+    stops = [start] + mid + [{"lat": place["lat"], "lon": place["lon"], "name": place["name"]}]
+    leg_names = [x for x in (j.get("legs") or []) if x in names] if isinstance(j.get("legs"), list) else []
+    if leg_names and len(leg_names) == len(stops) - 1:
+        v = nav.MIX[0]
+    else:
+        leg_names = None
+    blocks = [(SRV.num(b[0]), SRV.num(b[1])) for b in (j.get("blocks") or [])[:32]
+              if isinstance(b, list) and len(b) >= 2 and SRV.num(b[0]) is not None and SRV.num(b[1]) is not None]
+    routes, errors = NAV.plan(stops, [v], av, str(j.get("name") or ("→ " + (place["name"] or "cel")))[:40], with_weather=False,
+                              levels=nav.Nav.avoid_levels(j.get("avoid_lvl")), legs=leg_names, blocks=blocks)
+    if not routes:
+        raise ValueError(errors.get(v) or "silnik tras nie odpowiedział")
+    return route_summary(routes[0], True, True), place
+
+
+def loop_kolega(j):
+    lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
+    if lat is None or lon is None:
+        raise ValueError("brak pozycji")
+    km, mins = SRV.num(j.get("km")), SRV.num(j.get("min"))
+    if bool(km) == bool(mins):
+        raise ValueError("podaj dystans albo czas")
+    if km is not None and not 10 <= km <= 600:
+        raise ValueError("dystans pętli 10–600 km")
+    if mins is not None and not 30 <= mins <= 480:
+        raise ValueError("czas pętli 30 min – 8 h")
+    names = [x for x, _ in nav.VARIANTS]
+    variants = [x for x in (j.get("variants") or []) if x in names][:3] or ["lekko", "kreto", "bardzo"]
+    av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.settings()["avoid"]
+    routes, errors = NAV.plan([{"lat": lat, "lon": lon, "name": "Pętla"}], variants, av, "Pętla", km, SRV.num(j.get("heading")),
+                              with_weather=False, round_trip_min=mins, levels=nav.Nav.avoid_levels(j.get("avoid_lvl")))
+    return [dict(route_summary(r, True, True), variant=r.get("variant")) for r in routes], errors
+
+
+def kolega_obsluz(h, metoda, path, q, body, rec):
+    """Wszystko, co wolno kluczowi kolegi (patrz wyżej); reszta 403."""
+    if not kolega_limit(rec):
+        return h.send(429, {"ok": False, "error": "za dużo zapytań, poczekaj minutę"}) or True
+    SRV.log("kolega %s: %s" % ((rec.get("imie") or rec["id"])[:20], path))
+    try:
+        if metoda == "GET" and path == "/api/nav/ping":
+            return h.send(200, {"ok": True, "kolega": True, "limit_na_minute": KOLEGA_NA_MINUTE}) or True
+        if metoda == "GET" and path == "/api/nav/search":
+            qq = (q.get("q") or "").strip()
+            if len(qq) < 2:
+                return h.send(200, {"results": []}) or True
+            res = NAV.search(qq, SRV.num(q.get("lat")), SRV.num(q.get("lon")), 6)
+            return h.send(200, {"results": [{"name": r["name"][:40], "label": r["label"][:80], "lat": r["lat"], "lon": r["lon"]}
+                                            for r in res if r.get("lat") is not None]}) or True
+        if metoda == "GET" and path == "/api/nav/goto":
+            r, place = goto_kolega({"text": q.get("text") or q.get("q") or "", "variant": q.get("variant"),
+                                    "lat": q.get("lat"), "lon": q.get("lon")})
+            return h.send(200, {"ok": True, "route": r, "place": place, "zapisano": False}) or True
+        if metoda == "POST" and path in ("/api/nav/goto", "/api/nav/loop", "/api/nav/wx"):
+            try:
+                j = json.loads(body or b"{}")
+            except ValueError:
+                return h.send(400, {"ok": False, "error": "zle dane"}) or True
+            if not isinstance(j, dict):
+                return h.send(400, {"ok": False, "error": "zle dane"}) or True
+            if path == "/api/nav/goto":
+                r, place = goto_kolega(j)
+                return h.send(200, {"ok": True, "route": r, "place": place, "zapisano": False}) or True
+            if path == "/api/nav/loop":
+                out, errors = loop_kolega(j)
+                return h.send(200, {"ok": bool(out), "routes": out, "zapisano": False,
+                                    "error": "" if out else "silnik tras nie policzył pętli"}) or True
+            return wx_odpowiedz(h, j)
+    except ValueError as e:
+        return h.send(400, {"ok": False, "error": str(e)}) or True
+    except Exception as e:  # noqa: BLE001
+        SRV.log("nawigacja (kolega):", path, e)
+        return h.send(502, {"ok": False, "error": str(e)}) or True
+    return h.send(403, {"ok": False, "error": "klucz kolegi: tylko liczenie tras (goto, loop, szukanie, pogoda)"}) or True
+
+
 def screen_authorized(h, q):
     """Ekran: własny klucz ekranu zawsze; klucz skrzynki tylko, dopóki nie włączono „tylko klucz ekranu”
     (ekrany sprzed 1.5.35 mają wpisany klucz skrzynki). Klucz w nagłówku X-Klucz albo ?klucz=."""
@@ -1279,9 +1489,14 @@ def screen_get(h, path, q):
             return h.send(404, "trasa nieaktualna albo zły link", "text/plain") or True
         return h.send(200, nav.to_gpx(r, osmand=True).encode(), "application/gpx+xml",
                       {"Content-Disposition": gpx_disposition(r.get("name"))}) or True
-    if not screen_authorized(h, q):
+    rola = screen_rola(h, q)
+    if rola is None:
         SRV.log("Odrzucono ekran: zly klucz (", h.client_address[0], ")")
         return h.send(401, {"ok": False, "error": "zly klucz"}) or True
+    if rola != "admin":                       # klucz kolegi: tylko liczenie (1.7.11)
+        return kolega_obsluz(h, "GET", path, q, b"", rola)
+    if kolegi_zarzadzanie(h, path):
+        return True
     if path == "/api/nav/apex-para":
         # 1.7.6: Stacja Apex pobiera sama adres spoza domu i klucz TomTom (Adrian nie przekleja ich ręcznie).
         # Tylko z sieci domowej: przez Cloudflare (nagłówki CF/X-Forwarded) nie – klucz ekranu mają też koledzy.
@@ -1452,11 +1667,50 @@ def map_diff_reply(h, body):
     return h.send(200, map_diff_text(d).encode(), "text/plain; charset=utf-8")
 
 
+def wx_odpowiedz(h, j):
+    """Pogoda wzdłuż punktów trasy (wspólne dla ekranu i klucza kolegi; nic nie zapisuje)."""
+    # 1.5.50 (decyzja Adriana 10.11: pogoda dla KAŻDEJ trasy ekranu): trasa policzona na ekranie nie ma
+    # prognozy – ekran wysyła jej punkty z czasem przejazdu („lat,lon,sekundy;…”), dodatek odsyła prognozę
+    # co ok. 30 min jazdy na godzinę przejazdu (ta sama weather_along co dla tras z dodatku)
+    if not SRV.weather_on():
+        return h.send(200, {"ok": False, "error": "pogoda wyłączona w dodatku"}) or True
+    pts, times = [], []
+    for q in str(j.get("pts") or "").split(";")[:200]:
+        f = q.split(",")
+        try:
+            pts.append((float(f[0]), float(f[1])))
+            times.append(float(f[2]))
+        except (ValueError, IndexError):
+            continue
+    if len(pts) < 2:
+        return h.send(400, {"ok": False, "error": "brak punktów trasy"}) or True
+    try:
+        wx = NAV.weather_along(pts, None, times, SRV.num(j.get("start")) or None)
+    except Exception as e:  # noqa: BLE001 – Open-Meteo bywa niedostępne
+        SRV.log("pogoda trasy ekranu:", e)
+        return h.send(200, {"ok": False, "error": "brak prognozy: %s" % str(e)[:50]}) or True
+    out = {"ok": True, "n": len(wx)}
+    for n, w in enumerate(wx):
+        for k in ("idx", "t", "temp", "rain_prob", "code", "wind"):
+            out["w%d_%s" % (n, k)] = w.get(k) if w.get(k) is not None else -128
+    SRV.log("pogoda trasy ekranu: %d punktów trasy, prognoza w %d miejscach" % (len(pts), len(wx)))
+    return h.send(200, out) or True
+
+
 def screen_post(h, path, q, body):
     if not path.startswith("/api/nav/"):
         return False
-    if not screen_authorized(h, q):
+    rola = screen_rola(h, q)
+    if rola is None:
         return h.send(401, {"ok": False, "error": "zly klucz"}) or True
+    if rola != "admin":                       # klucz kolegi: tylko liczenie (1.7.11)
+        return kolega_obsluz(h, "POST", path, q, body, rola)
+    if path in ("/api/nav/kolega-dodaj", "/api/nav/kolega-odwolaj"):
+        try:
+            jk = json.loads(body or b"{}")
+        except ValueError:
+            return h.send(400, {"ok": False, "error": "zle dane"}) or True
+        return kolegi_zarzadzanie(h, path, jk)
     if path == "/api/nav/mapa/roznice":
         return map_diff_reply(h, body) or True
     if path == "/api/nav/dziennik":
@@ -1525,32 +1779,7 @@ def screen_post(h, path, q, body):
             SRV.log("pętla z ekranu: %s, %d tras, błędy: %s" % (("%d km" % km) if km else ("%d min" % mins), len(out), errors or "brak"))
             return h.send(200, {"ok": bool(out), "routes": out, "error": "" if out else "silnik tras nie policzył pętli"}) or True
         if path == "/api/nav/wx":
-            # 1.5.50 (decyzja Adriana 10.11: pogoda dla KAŻDEJ trasy ekranu): trasa policzona na ekranie nie ma
-            # prognozy – ekran wysyła jej punkty z czasem przejazdu („lat,lon,sekundy;…”), dodatek odsyła prognozę
-            # co ok. 30 min jazdy na godzinę przejazdu (ta sama weather_along co dla tras z dodatku)
-            if not SRV.weather_on():
-                return h.send(200, {"ok": False, "error": "pogoda wyłączona w dodatku"}) or True
-            pts, times = [], []
-            for q in str(j.get("pts") or "").split(";")[:200]:
-                f = q.split(",")
-                try:
-                    pts.append((float(f[0]), float(f[1])))
-                    times.append(float(f[2]))
-                except (ValueError, IndexError):
-                    continue
-            if len(pts) < 2:
-                return h.send(400, {"ok": False, "error": "brak punktów trasy"}) or True
-            try:
-                wx = NAV.weather_along(pts, None, times, SRV.num(j.get("start")) or None)
-            except Exception as e:  # noqa: BLE001 – Open-Meteo bywa niedostępne
-                SRV.log("pogoda trasy ekranu:", e)
-                return h.send(200, {"ok": False, "error": "brak prognozy: %s" % str(e)[:50]}) or True
-            out = {"ok": True, "n": len(wx)}
-            for n, w in enumerate(wx):
-                for k in ("idx", "t", "temp", "rain_prob", "code", "wind"):
-                    out["w%d_%s" % (n, k)] = w.get(k) if w.get(k) is not None else -128
-            SRV.log("pogoda trasy ekranu: %d punktów trasy, prognoza w %d miejscach" % (len(pts), len(wx)))
-            return h.send(200, out) or True
+            return wx_odpowiedz(h, j)
         if path == "/api/nav/alts":
             # 1.5.50 (e2): „Inna trasa” – wszystkie inne drogi naraz, z kształtami do narysowania na ekranie
             lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))

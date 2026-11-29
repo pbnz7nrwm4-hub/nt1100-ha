@@ -660,3 +660,13 @@ każdej trasie odtwarza przejazd na mapie i obok pokazuje uproszczony podgląd e
 - **klucz**: zostaw puste; dodatek wygeneruje klucz sam.
 - **mqtt_host / mqtt_port / mqtt_user / mqtt_password**: zostaw puste, by użyć brokera z Home Assistant.
   Własny użytkownik: wpisz tylko `mqtt_user` i `mqtt_password`.
+
+## Klucze kolegów (1.7.11)
+
+Koledzy Apex dostają **osobny klucz do tras online** (wydawany ze Stacji razem z kodem zaproszenia, odwoływany ze Stacji), a nie wspólny klucz ekranu. Klucz kolegi **tylko liczy trasy**:
+- dozwolone: `GET /api/nav/ping`, `GET /api/nav/search` (bez ulubionych Adriana), `goto` i `loop` (trasa w odpowiedzi z `pts`, `cum`, `times`, `zapisano: false`; start wyłącznie z żądania, nigdy z pozycji ani domu Adriana), `POST /api/nav/wx` (pogoda dla podanych punktów);
+- nic nie trafia do wspólnego stanu (lista tras, trasa bieżąca, ostatnie miejsca, pozycja ekranu, ustawienia, ulubione, dziennik); wszystko inne daje 403;
+- limit 40 zapytań na minutę na klucz (chroni klucze TomTom/HERE i silnik tras), przekroczenie daje 429;
+- w pliku `klucze-kolegow.json` leżą tylko skróty SHA-256 kluczy.
+
+Zarządzanie (tylko klucz ekranu z sieci domowej, czyli Stacja): `POST /api/nav/kolega-dodaj {id, hash, imie}`, `POST /api/nav/kolega-odwolaj {id}` (działa od razu), `GET /api/nav/kolegi` (lista bez skrótów, ze statystyką).

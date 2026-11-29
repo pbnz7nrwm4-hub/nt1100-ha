@@ -36,7 +36,7 @@ import navapi  # noqa: E402
 
 # 1.5.44: the number comes from the add-on build (BUILD_VERSION from config.yaml), so the page footer
 # never shows a stale version again; the literal is only a fallback for tests and local runs.
-VERSION = os.environ.get("NT1100_VERSION") or "1.7.10"
+VERSION = os.environ.get("NT1100_VERSION") or "1.7.11"
 SHARE = os.environ.get("NT_SHARE", "/share/nt1100")
 DATA = os.environ.get("NT_DATA", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1696,7 +1696,7 @@ class Ingest(Base):
         path, q = self.query()
         if path.startswith("/api/nav/"):
             # klucz najpierw: bez niego treści nie czytamy (port jest widoczny z internetu)
-            if not navapi.screen_authorized(self, q):
+            if navapi.screen_rola(self, q) is None:      # klucz ekranu albo klucz kolegi (1.7.11); co wolno kolegi, rozstrzyga navapi
                 self.close_connection = True
                 return self.send(401, {"ok": False, "error": "zly klucz"})
             try:
