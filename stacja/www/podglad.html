@@ -12,8 +12,10 @@
 @media(prefers-color-scheme:dark){:root{--bg:#111418;--card:#1B1F25;--line:#2C323B;--ink:#EEF1F5;--mut:#9AA3B0;--acc:#7EA8F5;--bad:#F2B8B5}}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex}
-#map{flex:1;min-width:0}
-aside{width:320px;max-width:85vw;background:var(--card);border-left:1px solid var(--line);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+#mapa{flex:1;min-width:0;position:relative}#map{position:absolute;inset:0}
+#stan{position:absolute;left:10px;top:10px;z-index:2;max-width:calc(100% - 70px);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.35;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+#stan .msg{font-size:13px}
+aside{flex:0 0 min(320px,42vw);min-width:0;background:var(--card);border-left:1px solid var(--line);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
 h1{font-size:18px;margin:0}.note{font-size:13px;color:var(--mut);margin:0}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 button{font:600 14px inherit;min-height:44px;border-radius:10px;padding:0 14px;border:2px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
@@ -21,11 +23,11 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 label{display:flex;gap:8px;align-items:center;min-height:36px;font-size:14px}
 .msg{color:var(--bad);font-size:14px}
 a{color:var(--acc)}
-@media(max-width:700px){body{flex-direction:column}aside{width:auto;max-width:none;max-height:42vh;border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:700px){body{flex-direction:column}#mapa{flex:1 1 58vh}aside{flex:0 0 auto;width:auto;max-height:42vh;border-left:0;border-top:1px solid var(--line)}}
 </style>
 </head>
 <body>
-<div id="map"></div>
+<div id="mapa"><div id="map"></div><div id="stan">Sprawdzam kafle…</div></div>
 <aside>
  <h1>Podgląd mapy Apex</h1>
  <p class="note" id="info">Wczytuję paczkę ze Stacji…</p>
@@ -64,8 +66,32 @@ function dodajDrzewa(){const src=Object.keys(map.getStyle().sources).find(s=>(ma
  map.addLayer({id:"apex-trees",type:"symbol",source:src,"source-layer":"tree",minzoom:15.5,
   layout:{"icon-image":"apex-tree","icon-allow-overlap":true,"icon-ignore-placement":true,"icon-pitch-alignment":"viewport","icon-rotation-alignment":"viewport","icon-anchor":"bottom",
   "icon-size":["interpolate",["linear"],["zoom"],15.5,0.25,17,0.4,19,0.65]}})}
+// Sprawdzenie kafli wprost: nagłówek PMTiles z map.zip (zakres bajtów), zakres zoomu i obszar paczki; błędy mapy na stronie.
+// Licznik kafli wczytanych przez mapę: od razu widać, czy kafle dochodzą (stan nad mapą, nie w ucinanym panelu).
+let KAFLE=0,BLEDY=0,OSTATNI="";
+function pokazStan(){const d=$("#stan");d.innerHTML=esc(OSTATNI)+'<br>Wczytane kafle: '+KAFLE+(BLEDY?' · <span class="msg">błędy: '+BLEDY+'</span>':'')+(map?' · zoom '+map.getZoom().toFixed(1):'')}
+async function diagnoza(){const d={set textContent(t){OSTATNI=t;pokazStan()},set innerHTML(t){OSTATNI=t.replace(/<[^>]+>/g,"");BLEDY++;pokazStan()}};try{
+ const r=await fetch("/api/apex/podglad/map.pmtiles",{headers:{Range:"bytes=0-126"},cache:"no-store"});
+ const b=new Uint8Array(await r.arrayBuffer());const magia=String.fromCharCode(...b.slice(0,7));
+ if(r.status!==206)throw new Error("Stacja nie obsłużyła zakresu bajtów (HTTP "+r.status+", "+b.length+" B) – serwer pośredni może psuć Range");
+ if(magia!=="PMTiles")throw new Error("Początek pliku kafli to nie PMTiles (zły offset w map.zip?)");
+ const h=await new pmtiles.PMTiles(location.origin+"/api/apex/podglad/map.pmtiles").getHeader();
+ d.textContent="Kafle OK: PMTiles v"+h.specVersion+", zoom "+h.minZoom+"–"+h.maxZoom+", typ "+h.tileType+", kompresja "+h.tileCompression+".";
+ // Próbny kafel nad Katowicami (z10) wprost z paczki: rozróżnia „kafli nie ma w paczce” od „mapa ich nie rysuje”.
+ const z=Math.min(10,h.maxZoom),n=2**z,x=Math.floor((19.02+180)/360*n),la=50.26*Math.PI/180,y=Math.floor((1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n);
+ const t=await new pmtiles.PMTiles(location.origin+"/api/apex/podglad/map.pmtiles").getZxy(z,x,y);
+ d.textContent="Kafle OK: PMTiles v"+h.specVersion+", zoom "+h.minZoom+"–"+h.maxZoom+", obszar "+h.minLon.toFixed(1)+"–"+h.maxLon.toFixed(1)+" E, "+h.minLat.toFixed(1)+"–"+h.maxLat.toFixed(1)+" N. Kafel Katowic z"+z+": "+(t&&t.data?t.data.byteLength+" B":"BRAK w paczce")+".";
+}catch(e){d.innerHTML='<span class="msg">Kafle: '+esc(e.message)+"</span>"}}
 async function start(){try{const st=await wczytaj();
- if(!map){map=new maplibregl.Map({container:"map",style:st,center:[19.02,50.26],zoom:13,hash:true,maxPitch:70});map.addControl(new maplibregl.NavigationControl());map.on("style.load",()=>{dodajDrzewa();warstwy()})}
+ if(!map){
+  // Start zawsze nad Katowicami (z10), chyba że adres ma zapisany widok w Polsce (stary adres z innym miejscem dawał pustą mapę).
+  const hh=(location.hash.slice(1).split("/")).map(Number);const wPolsce=hh.length>=3&&hh[0]>=6&&hh[1]>=48.9&&hh[1]<=55&&hh[2]>=14&&hh[2]<=24.2;
+  if(!wPolsce)history.replaceState(null,"",location.pathname+location.search);
+  map=new maplibregl.Map({container:"map",style:st,center:[19.02,50.26],zoom:10,hash:true,maxPitch:70});map.addControl(new maplibregl.NavigationControl(),"top-right");
+  map.on("data",e=>{if(e.dataType==="source"&&e.tile){KAFLE++;pokazStan()}});
+  map.on("moveend",pokazStan);
+  map.on("error",e=>{const t=(e.error&&e.error.message)||String(e.error||"błąd");OSTATNI="Mapa: "+t;BLEDY++;pokazStan();console.error(e.error)});
+  diagnoza();map.on("style.load",()=>{dodajDrzewa();warstwy()})}
  else map.setStyle(st)}catch(e){$("#info").innerHTML='<span class="msg">'+esc(e.message)+"</span>"}}
 const prz=(a,b,f)=>{$(a).onclick=()=>{$(a).classList.add("on");$(b).classList.remove("on");f();start()}};
 prz("#dz","#nc",()=>NOC=false);prz("#nc","#dz",()=>NOC=true);prz("#moto","#auto",()=>TRYB="moto");prz("#auto","#moto",()=>TRYB="car");

@@ -435,6 +435,77 @@
    }
   },
   {
+   "source": "apex",
+   "source-layer": "roads",
+   "id": "dod-gruntowe",
+   "type": "line",
+   "minzoom": 12,
+   "filter": [
+    "==",
+    [
+     "get",
+     "unpaved"
+    ],
+    1
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#b8915f",
+    "line-dasharray": [
+     2,
+     2
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     1.2,
+     18,
+     5
+    ]
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "roads",
+   "id": "dod-tunele",
+   "type": "line",
+   "minzoom": 12,
+   "filter": [
+    "==",
+    [
+     "get",
+     "tunnel"
+    ],
+    1
+   ],
+   "paint": {
+    "line-color": "#1c1c1e",
+    "line-opacity": 0.55,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.6
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     4,
+     18,
+     30
+    ]
+   }
+  },
+  {
    "id": "building",
    "type": "fill-extrusion",
    "source": "apex",
@@ -770,6 +841,256 @@
     ],
     "circle-color": "#e5383b",
     "circle-stroke-color": "#0f1722",
+    "circle-stroke-width": 1.5
+   }
+  },
+  {
+   "id": "dod-promy",
+   "type": "line",
+   "source": "apex",
+   "source-layer": "ferry",
+   "minzoom": 8,
+   "paint": {
+    "line-color": "#5aa9e6",
+    "line-width": 2.5,
+    "line-dasharray": [
+     3,
+     2
+    ]
+   }
+  },
+  {
+   "id": "dod-promy-nazwa",
+   "type": "symbol",
+   "source": "apex",
+   "source-layer": "ferry",
+   "minzoom": 12,
+   "filter": [
+    "has",
+    "name"
+   ],
+   "layout": {
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-allow-overlap": false,
+    "symbol-placement": "line",
+    "text-field": [
+     "concat",
+     "Prom ",
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-size": 13
+   },
+   "paint": {
+    "text-color": "#5aa9e6",
+    "text-halo-color": "#161618",
+    "text-halo-width": 2
+   }
+  },
+  {
+   "id": "dod-znaki",
+   "type": "circle",
+   "source": "apex",
+   "source-layer": "znaki",
+   "minzoom": 15,
+   "paint": {
+    "circle-radius": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15,
+     6,
+     18,
+     11
+    ],
+    "circle-color": [
+     "match",
+     [
+      "get",
+      "k"
+     ],
+     "stop",
+     "#d0021b",
+     "give_way",
+     "#ffffff",
+     "level_crossing",
+     "#ffffff",
+     "ford",
+     "#2f80c8",
+     "#888888"
+    ],
+    "circle-stroke-color": [
+     "match",
+     [
+      "get",
+      "k"
+     ],
+     "give_way",
+     "#d0021b",
+     "level_crossing",
+     "#d0021b",
+     "#ffffff"
+    ],
+    "circle-stroke-width": 2.5
+   }
+  },
+  {
+   "id": "dod-znaki-napis",
+   "type": "symbol",
+   "source": "apex",
+   "source-layer": "znaki",
+   "minzoom": 16,
+   "layout": {
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-allow-overlap": true,
+    "text-field": [
+     "match",
+     [
+      "get",
+      "k"
+     ],
+     "stop",
+     "STOP",
+     "give_way",
+     "!",
+     "level_crossing",
+     "X",
+     "ford",
+     "≈",
+     ""
+    ],
+    "text-size": [
+     "match",
+     [
+      "get",
+      "k"
+     ],
+     "stop",
+     8,
+     12
+    ]
+   },
+   "paint": {
+    "text-color": [
+     "match",
+     [
+      "get",
+      "k"
+     ],
+     "stop",
+     "#ffffff",
+     "ford",
+     "#ffffff",
+     "#d0021b"
+    ]
+   }
+  },
+  {
+   "id": "dod-szczyty",
+   "type": "symbol",
+   "source": "apex",
+   "source-layer": "poi",
+   "minzoom": 11,
+   "filter": [
+    "==",
+    [
+     "get",
+     "natural"
+    ],
+    "peak"
+   ],
+   "layout": {
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-allow-overlap": false,
+    "text-field": [
+     "case",
+     [
+      "has",
+      "ele"
+     ],
+     [
+      "concat",
+      [
+       "get",
+       "name"
+      ],
+      "\n",
+      [
+       "to-string",
+       [
+        "get",
+        "ele"
+       ]
+      ],
+      " m"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-size": 13,
+    "text-anchor": "top",
+    "text-offset": [
+     0,
+     0.5
+    ]
+   },
+   "paint": {
+    "text-color": "#c9a77d",
+    "text-halo-color": "#161618",
+    "text-halo-width": 2
+   }
+  },
+  {
+   "id": "dod-szczyty-punkt",
+   "type": "circle",
+   "source": "apex",
+   "source-layer": "poi",
+   "minzoom": 11,
+   "filter": [
+    "==",
+    [
+     "get",
+     "natural"
+    ],
+    "peak"
+   ],
+   "paint": {
+    "circle-radius": 4,
+    "circle-color": "#c9a77d"
+   }
+  },
+  {
+   "id": "dod-zrodla",
+   "type": "circle",
+   "source": "apex",
+   "source-layer": "poi",
+   "minzoom": 14,
+   "filter": [
+    "==",
+    [
+     "get",
+     "natural"
+    ],
+    "spring"
+   ],
+   "paint": {
+    "circle-radius": 5,
+    "circle-color": "#5aa9e6",
+    "circle-stroke-color": "#ffffff",
     "circle-stroke-width": 1.5
    }
   },
