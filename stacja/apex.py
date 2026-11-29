@@ -450,7 +450,7 @@ class Apex:
             with urllib.request.urlopen(r, timeout=8) as f:
                 d = json.loads(f.read(65536))
         except urllib.error.HTTPError as e:
-            raise BladApex({401: "Dodatek: zły klucz ekranu.", 404: "Dodatek za stary (potrzebny 1.7.6)."}.get(e.code, "Dodatek: HTTP %d." % e.code))
+            raise BladApex({401: "Dodatek: zły klucz ekranu.", 404: "Dodatek za stary (potrzebny 1.7.7)."}.get(e.code, "Dodatek: HTTP %d." % e.code))
         except (urllib.error.URLError, OSError, ValueError):
             raise BladApex("Dodatek nie odpowiada pod adresem w domu.")
         wynik = {}

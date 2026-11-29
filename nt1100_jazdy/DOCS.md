@@ -46,6 +46,9 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Zmiany w 1.7.7
+- Numer podniesiony, bo trasa `GET /api/nav/apex-para` (adres spoza domu i klucz TomTom dla Stacji, tylko LAN) weszła do dodatku po zbudowaniu pierwszej wersji 1.7.6; HA nie widział jej jako nowej, więc Stacja pisała „Dodatek za stary”. Treść jak 1.7.6 + ta trasa.
+
 ## Zmiany w 1.7.6
 - Brama i garaż z ekranu (Apex, ekran 5") wstrzymane: `/api/nav/dom` odpowiada 403. Klucz ekranu trafia też do kolegów
   przez kod QR, więc sterowanie domem wróci z osobną autoryzacją.
