@@ -121,6 +121,7 @@ function render(){const d=D;let h="";
  <section class="card"><h2>Stan usług</h2>${uslugiKarta()}</section>
  <section class="card"><h2>Ustawienia aplikacji</h2>${ustawieniaKarta()}</section>
  <section class="card"><h2>Kopie tras i ulubionych</h2>${d.kopie.length?'<div class="list">'+d.kopie.map(x=>`<div class="row"><div class="mono">${esc(x.plik)} <span class="note">${rozm(x.bajty)}</span></div><button type="button" class="b-link" data-kop="${esc(x.plik)}" style="display:inline">Pobierz</button></div>`).join("")+"</div>":'<p class="note">Brak kopii – aplikacja wysyła ją na adres …/kopia (ostatnie 10 zostaje).</p>'}</section>
+ <section class="card" id="budowa"><h2>Budowa map</h2>${budowaKarta()}</section>
  <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}</section>
  <section class="card"><h2>Klucze</h2>
  <div><div class="note">Klucz TomTom (korki, zamknięcia; trzymany tylko tu, nie w repo ani w APK)</div><div class="row2"><input type="${SEK?"text":"password"}" id="ktt" autocomplete="off" placeholder="${d.tomtom_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.tomtomKey):""}"><button type="button" class="b-out" id="pokt">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zt">Zapisz</button></div></div>
@@ -156,6 +157,7 @@ function render(){const d=D;let h="";
  on("#zas",async()=>{try{await api("/api/apex/ustawienia",{agentStatusUrl:$("#kas").value});AGS=null;msg("Adres statusu agenta zapisany.",true)}catch(e){msg(e.message)}odswiez()});
  on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany."));
  if(MAPA===null)ladujMape();
+ wiazBudowe();
  on("#bwg",wgraj);on("#wyl",()=>{SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
  on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony."));
  on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany."));
@@ -205,6 +207,37 @@ function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>
  document.querySelectorAll("[data-uz]").forEach(b=>b.onclick=async()=>{try{await api("/api/apex/uwaga-status",{id:b.dataset.uz,zalatwiona:b.dataset.stan==="1"});await ladujUwagi(true)}catch(e){UWB=e.message;render()}});
  document.querySelectorAll("img[data-img]").forEach(async im=>{if(im.src)return;try{const r=await fetch("/api/apex/uwaga-plik/"+im.dataset.img,{headers:{"X-Sesja":SES}});if(!r.ok)throw 0;im.src=URL.createObjectURL(await r.blob());im.onclick=()=>window.open(im.src)}catch(e){im.alt="brak obrazu"}})}
 async function ladujUwagi(cicho){if(!cicho){UW=null;UWB="";TAB="uwagi";render()}try{UW=(await api("/api/apex/uwagi")).uwagi;UWB=""}catch(e){UW=[];UWB=e.message}render()}
+let BM=null,BMR="slask",BMW=null,BMP=false;
+async function ladujBudowe(){BM={};try{BM=await api("/api/apex/mapy")}catch(e){BM={blad:e.message}}
+ if(BMW===null&&BM.warstwy){const w=(BM.wybor||{})[BMR];BMW={budynki:w?w.budynki:"uproszczone",pola:new Set(w?w.pola:BM.warstwy.filter(x=>x[3]).map(x=>x[0]))}}
+ if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
+const BMSTAN={bezczynny:"bezczynny",buduje:"buduje",gotowa_do_publikacji:"gotowa do publikacji",publikuje:"publikuje",wstrzymany:"wstrzymany",blad:"błąd"};
+function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="note">Sprawdzam agenta map…</p>'}if(!b.warstwy)return `<p class="msg">${esc(b.blad||"Brak danych")}</p>`;
+ const g=b.agent||{},wyd=(b.opublikowane||[]).find(x=>x.id===BMR),pk=g.paczka||{};
+ const st=b.agent_blad?`<p class="msg">${esc(b.agent_blad)}</p>`:`<div class="kv"><span>Agent</span><span>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region):""}${g.krok?" · krok: "+esc(g.krok):""}</span>
+  ${g.blad?`<span>Błąd</span><span>${esc(g.blad)}</span>`:""}
+  <span>Zbudowana</span><span>${pk.id===BMR||pk.nazwa?esc((pk.nazwa||pk.id||"")+" "+(pk.data||""))+(pk.bytes?" · "+rozm(pk.bytes):""):"brak"}</span>
+  <span>Opublikowana</span><span>${wyd?esc(wyd.data)+" · "+rozm(wyd.bytes):(b.katalog_blad?esc(b.katalog_blad):"brak")}</span></div>`;
+ const reg=`<div class="row2">${b.regiony.map(r=>`<button type="button" class="${r===BMR?"b-main":"b-out"}" data-bmr="${r}">${r==="slask"?"Śląsk":"Polska"}</button>`).join("")}</div>`;
+ const bud=`<div class="row2"><span class="note">Budynki</span>${[["wyl","bez"],["uproszczone","uproszczone"],["pelne","pełne"]].map(([v,t])=>`<label class="note"><input type="radio" name="bmb" value="${v}" ${BMW.budynki===v?"checked":""}> ${t}</label>`).join("")}</div>`;
+ let grp="",lst="";for(const w of b.warstwy){if(w[2]!==grp){grp=w[2];lst+=`<div class="note" style="margin-top:6px;font-weight:700">${esc(grp)}</div>`}
+  lst+=`<label class="row2" style="min-height:40px"><input type="checkbox" data-bmw="${w[0]}" ${BMW.pola.has(w[0])?"checked":""}> <span>${esc(w[1])}</span>${w[3]?"":'<span class="note">(czeka na Maca)</span>'}</label>`}
+ const pub=g.status==="gotowa_do_publikacji"&&g.region===BMR;
+ return st+reg+bud+`<div style="columns:2 260px">${lst}</div>
+ <p class="note">„(czeka na Maca)”: Stacja wysyła te pola, ale builder ich jeszcze nie zna – zadziałają po jego aktualizacji.</p>
+ <div class="row2"><button type="button" class="b-out" id="bmzap">Zapisz zawartość</button><button type="button" class="b-main" id="bmbud">Zbuduj ${BMR==="slask"?"Śląsk":"Polskę"}</button>
+ <button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów":"Wstrzymaj"}</button><button type="button" class="b-link" id="bmods">Sprawdź wersje</button></div>
+ ${pub?(BMP?`<p class="msg">Opublikować ${esc(pk.nazwa||BMR)} dla wszystkich (GitHub + katalog)? Tego nie cofa się jednym kliknięciem.</p><div class="row2"><button type="button" class="b-rec" id="bmpubtak">Tak, opublikuj</button><button type="button" class="b-out" id="bmpubnie">Anuluj</button></div>`:`<button type="button" class="b-main" id="bmpub">Opublikuj</button>`):'<p class="note">„Opublikuj” pojawi się, gdy paczka tego regionu będzie gotowa.</p>'}`}
+function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ document.querySelectorAll("[data-bmr]").forEach(x=>x.onclick=()=>{BMR=x.dataset.bmr;BMW=null;BMP=false;ladujBudowe()});
+ document.querySelectorAll("[data-bmw]").forEach(x=>x.onchange=()=>{x.checked?BMW.pola.add(x.dataset.bmw):BMW.pola.delete(x.dataset.bmw)});
+ document.querySelectorAll("input[name=bmb]").forEach(x=>x.onchange=()=>{BMW.budynki=x.value});
+ const zrob=async(p,b,ok)=>{try{const j=await api(p,b);msg((ok?ok+" ":"")+(j.odp||""),true)}catch(e){msg("NIE wykonano: "+e.message)}BMP=false;BM=null;render();location.hash="budowa"};
+ on("#bmzap",()=>zrob("/api/apex/mapy-profil",{region:BMR,budynki:BMW.budynki,pola:[...BMW.pola]},"Zawartość zapisana."));
+ on("#bmbud",()=>zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR}));
+ on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
+ on("#bmods",()=>{BM=null;render()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
+ on("#bmpubtak",()=>zrob("/api/apex/mapy-akcja",{op:"publikuj",region:BMR,potwierdzam:true}))}
 async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
 let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/agent-status")}catch(e){AGS={ustawiony:true,ok:false,blad:e.message}}if(TAB==="apex"&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches("input")))render()}
 function agentStan(){const g=AGS;if(!g||g.ustawiony===undefined)return '<p class="note">Sprawdzam agenta…</p>';if(!g.ustawiony)return "";
