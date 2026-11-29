@@ -651,10 +651,16 @@ class Apex:
             raise BladApex("Za dużo pól dla agenta map.")
         r = urllib.request.Request(self._agent_baza() + sciezka, data=dane,
                                    headers={"Content-Type": "application/x-www-form-urlencoded"})
+        class _BezPrzekierowan(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None
         try:
-            with urllib.request.urlopen(r, timeout=10) as f:
+            with urllib.request.build_opener(_BezPrzekierowan).open(r, timeout=10) as f:
                 html = f.read(32 << 10).decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
+            # Agent po przyjęciu polecenia przekierowuje przeglądarkę na swoją stronę; dla Stacji to znaczy „przyjęto”.
+            if e.code in (301, 302, 303, 307, 308):
+                return "Agent map przyjął polecenie. Stan poniżej odświeży się za chwilę."
             if e.code == 403:
                 raise BladApex("Agent map nie wpuszcza Stacji (HTTP 403): Mac musi dopisać adres Stacji do listy dozwolonych.", 502)
             raise BladApex("Agent map: HTTP %d" % e.code, 502)
