@@ -778,6 +778,18 @@ class NavServerTest(unittest.TestCase):
         prio = json.dumps(FakeGraphHopper.calls[0]["custom_model"]["priority"])
         self.assertIn("MOTORWAY", prio)
         self.assertNotIn("toll", prio)                    # omijanie tylko to, co wybrał ekran
+        # 1.7.11: podgląd (Apex) nie robi z trasy bieżącej; legs = trasa „Mój plan”; blocks = obszary zakazane
+        before = json.loads(self.req(self.pu + "/api/nav/routes")[1])["current"]
+        FakeGraphHopper.calls = []
+        code, j = self.jpost(self.iu + "/api/nav/goto", {"dest_lat": 50.009, "dest_lon": 19.914, "dest_name": "P",
+                                                         "variant": "szybko", "preview": True,
+                                                         "via": [[50.005, 19.9, "B"]], "legs": ["szybko", "bardzo"],
+                                                         "blocks": [[50.002, 19.9], [50.003, 19.9]]}, {"X-Klucz": KEY})
+        self.assertEqual(code, 200, j)
+        self.assertEqual(j["route"]["variant"], "mix")
+        self.assertEqual(json.loads(self.req(self.pu + "/api/nav/routes")[1])["current"], before)
+        self.assertEqual(len(FakeGraphHopper.calls), 2)
+        self.assertIn("in_blok1", json.dumps(FakeGraphHopper.calls[0]["custom_model"]["priority"]))
         nv = srv.navapi.NAV
         old = nv.search
         nv.search = lambda q, lat=None, lon=None, limit=8: [

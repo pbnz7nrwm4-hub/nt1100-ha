@@ -840,12 +840,17 @@ class Apex:
         except urllib.error.HTTPError as e:
             # Agent po przyjęciu polecenia przekierowuje przeglądarkę na swoją stronę; dla Stacji to znaczy „przyjęto”.
             if e.code in (301, 302, 303, 307, 308):
-                return "Agent map przyjął polecenie. Stan poniżej odświeży się za chwilę."
+                cel = e.headers.get("Location") or ""
+                sciezka = urlsplit(self._agent_baza()).path.rstrip("/")
+                if sciezka and sciezka not in urlsplit(cel).path:
+                    # Przekierowanie poza stronę agenta (np. na stronę główną Maca) = polecenie nie dotarło.
+                    raise BladApex("Agent map odesłał Stację gdzie indziej (HTTP %d → %s), polecenie nie dotarło. Sprawdź adres agenta w Kluczach i listę dozwolonych adresów na Macu." % (e.code, cel[:80]), 502)
+                return "Zlecono (agent map odpowiedział HTTP %d). Stan poniżej odświeży się za chwilę." % e.code
             if e.code == 403:
                 raise BladApex("Agent map nie wpuszcza Stacji (HTTP 403): Mac musi dopisać adres Stacji do listy dozwolonych.", 502)
             raise BladApex("Agent map: HTTP %d" % e.code, 502)
-        except (urllib.error.URLError, OSError):
-            raise BladApex("Agent map nie odpowiada.", 502)
+        except (urllib.error.URLError, OSError) as e:
+            raise BladApex("Agent map nie odpowiada (%s)." % str(getattr(e, "reason", e))[:80], 502)
         t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
         t = re.sub(r"<[^>]+>", " ", t)
         t = re.sub(r"\s+", " ", t.replace("&nbsp;", " ").replace("&amp;", "&")).strip()

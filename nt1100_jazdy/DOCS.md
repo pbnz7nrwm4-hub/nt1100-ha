@@ -46,6 +46,16 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Zmiany w 1.7.10
+
+- Apex liczy **pętlę** najpierw w dodatku (czas albo dystans, kierunek, kilka charakterów naraz: lekko, kręto, bardzo kręto, z ustawieniami unikania dróg); telefon liczy sam dopiero, gdy dodatku nie ma. Nowy adres `POST /api/nav/loop` (klucz ekranu).
+- Podglądy wariantów w „Zmień trasę” (Apex) też liczy najpierw dodatek: `POST /api/nav/goto` z `"preview":true` zapisuje trasę, ale nie robi z niej bieżącej, bez pogody i bez wpisu do ostatnich miejsc.
+- `POST /api/nav/goto` przyjmuje też `legs` (wariant każdego odcinka, np. szybko, potem kręto: trasa „Mój plan”) i `blocks` (miejsca do ominięcia, np. zdarzenia na drodze; koło 60 m zakazane).
+
+## Zmiany w 1.7.9
+
+- Trasa z ekranu i z Apexa może mieć do **8 punktów po drodze** (było 3). Starsza wersja dodatku po cichu ucinała dalsze punkty, więc przed użyciem zaktualizuj dodatek.
+
 ## Zmiany w 1.7.8
 
 - Drugie źródło korków: **HERE** (darmowy plan Limited, bez karty). Klucz wpisujesz w Ustawieniach nawigacji (Połączenie → Klucz HERE).
