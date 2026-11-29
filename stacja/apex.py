@@ -6,7 +6,7 @@ Kontrakt aplikacji (nagłówek X-Klucz = klucz aplikacji, brak/zły = 401):
   GET  /api/nav/apex/app/apex.apk       -> plik, Range (206/416), Content-Length, Accept-Ranges
   GET  /api/nav/apex/manifest.json      -> oferta mapy z dysku Stacji: {"sha256","bytes","unpackedBytes","region","release","built","url"} (404 gdy brak)
   GET  /api/nav/apex/map.zip            -> paczka mapy, Range (206/416), Content-Length, Accept-Ranges
-  GET  /api/nav/apex/config             -> {"tomtomKey": str}
+  GET  /api/nav/apex/config[?z=liczniki] -> {"tomtomKey": str, "hereKey": str}  (z: liczniki korków z aplikacji)
   POST /api/nav/apex/log                -> zapis dziennika (tekst lub zip, do 5 MB)
   POST /api/nav/apex/route.ntr          -> 501 (liczenie tras online – później)
 GUI (strona /apex, za PIN-em; sesja w nagłówku X-Sesja): /api/apex/...  Dostęp tylko z sieci prywatnej (LAN).
@@ -450,7 +450,7 @@ class Apex:
             with urllib.request.urlopen(r, timeout=8) as f:
                 d = json.loads(f.read(65536))
         except urllib.error.HTTPError as e:
-            raise BladApex({401: "Dodatek: zły klucz ekranu.", 404: "Dodatek za stary (potrzebny 1.7.7)."}.get(e.code, "Dodatek: HTTP %d." % e.code))
+            raise BladApex({401: "Dodatek: zły klucz ekranu.", 404: "Dodatek za stary (potrzebny 1.7.7, HERE od 1.7.8)."}.get(e.code, "Dodatek: HTTP %d." % e.code))
         except (urllib.error.URLError, OSError, ValueError):
             raise BladApex("Dodatek nie odpowiada pod adresem w domu.")
         wynik = {}
@@ -461,8 +461,61 @@ class Apex:
         if t and len(t) <= 200 and not re.search(r"\s", t):
             u["tomtomKey"] = t
             wynik["tomtom"] = True
+        hk = str(d.get("here_key") or "").strip()
+        if hk and len(hk) <= 200 and not re.search(r"\s", hk):
+            u["hereKey"] = hk
+            wynik["here"] = True
+        gk = str(d.get("google_key") or "").strip()
+        if gk and len(gk) <= 200 and not re.search(r"\s", gk):
+            u["googlePlacesKey"] = gk
+            wynik["google"] = True
         self.zapisz_ust(u)
         return wynik
+
+    # ---- zużycie korków (1.4.6): aplikacja zgłasza swoje liczniki przy /config, dodatek przez apex-para
+    def zapisz_zuzycie_app(self, z):
+        """Liczniki z aplikacji (TrafficUsage.wire: {"c": {"TOMTOM.INCIDENTS": "2026-11/12", ...}}). Tylko liczby i znane nazwy."""
+        if not z or len(z) > 4000:
+            return
+        try:
+            d = json.loads(z)
+        except ValueError:
+            return
+        c = d.get("c") if isinstance(d, dict) else None
+        if not isinstance(c, dict):
+            return
+        czyste = {}
+        for k, v in list(c.items())[:20]:
+            if re.fullmatch(r"(TOMTOM|HERE)\.(INCIDENTS|ROUTING|DAY)", str(k)) and re.fullmatch(r"[0-9-]{7,10}/\d{1,7}", str(v)):
+                czyste[k] = v
+        _zapisz_json(os.path.join(self.kat, "zuzycie-app.json"), {"ts": _teraz(), "c": czyste})
+
+    def zuzycie_korkow(self):
+        """Suma w tym miesiącu: aplikacja (ostatnio zgłoszona) + dodatek (pytany teraz, tylko LAN)."""
+        miesiac = time.strftime("%Y-%m", time.gmtime())
+        out = {"miesiac": miesiac, "app": {}, "dodatek": None, "app_kiedy": None}
+        try:
+            with open(os.path.join(self.kat, "zuzycie-app.json"), encoding="utf-8") as f:
+                a = json.load(f)
+            out["app_kiedy"] = a.get("ts")
+            for k, v in (a.get("c") or {}).items():
+                m, n = v.split("/")
+                if m == miesiac:
+                    out["app"][k] = int(n)
+        except (OSError, ValueError, AttributeError):
+            pass
+        u = self.ust()
+        adres, klucz = (u.get("dodatekUrl") or "").rstrip("/"), u.get("dodatekKlucz") or ""
+        if adres and klucz:
+            try:
+                r = urllib.request.Request(adres + "/api/nav/apex-para", headers={"X-Klucz": klucz})
+                with urllib.request.urlopen(r, timeout=4) as f:
+                    z = json.loads(f.read(65536)).get("zuzycie") or {}
+                if z.get("month") == miesiac:
+                    out["dodatek"] = {"tomtom": int(z.get("tomtom") or 0), "here": int(z.get("here") or 0)}
+            except (urllib.error.URLError, OSError, ValueError, AttributeError):
+                pass
+        return out
 
     # ---- ustawienia aplikacji (trafiają do tabletu w /config)
     def ustawienia_app(self):
@@ -651,10 +704,16 @@ class Apex:
             raise BladApex("Za dużo pól dla agenta map.")
         r = urllib.request.Request(self._agent_baza() + sciezka, data=dane,
                                    headers={"Content-Type": "application/x-www-form-urlencoded"})
+        class _BezPrzekierowan(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None
         try:
-            with urllib.request.urlopen(r, timeout=10) as f:
+            with urllib.request.build_opener(_BezPrzekierowan).open(r, timeout=10) as f:
                 html = f.read(32 << 10).decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
+            # Agent po przyjęciu polecenia przekierowuje przeglądarkę na swoją stronę; dla Stacji to znaczy „przyjęto”.
+            if e.code in (301, 302, 303, 307, 308):
+                return "Agent map przyjął polecenie. Stan poniżej odświeży się za chwilę."
             if e.code == 403:
                 raise BladApex("Agent map nie wpuszcza Stacji (HTTP 403): Mac musi dopisać adres Stacji do listy dozwolonych.", 502)
             raise BladApex("Agent map: HTTP %d" % e.code, 502)
@@ -729,6 +788,9 @@ class Apex:
         m = self.mapa()
         out["mapa"] = m.get("ok") if m.get("ustawiona") else None
         out["places_dzis"] = self.places_licznik()
+        out["korki"] = self.zuzycie_korkow()
+        out["tomtom"] = bool(self.ust().get("tomtomKey"))
+        out["here"] = bool(self.ust().get("hereKey"))
         return out
 
     # ---- kontakt tabletu
@@ -742,7 +804,7 @@ class Apex:
 KATALOG_URL = "https://raw.githubusercontent.com/pbnz7nrwm4-hub/apex-pobieranie/main/katalog.json"
 MAPY_REGIONY = ["slask", "polska"]
 # (pole formularza agenta, nazwa, grupa, czy agent już je obsługuje). Pola „nowe” to propozycja nazw dla buildera Maca
-# (wybór Adriana 29.11); agent zapisuje tylko znane, nowe zaczną działać, gdy builder je przyjmie.
+# (wybór Adriana 29.11); builder Maca przyjmuje je od PR 151 / lokalne-ai 41.
 MAPY_WARSTWY = [
     ("poi_jedzenie", "Jedzenie (restauracje, kawiarnie, fast food)", "Miejsca", True),
     ("poi_noclegi", "Noclegi (hotele, pensjonaty)", "Miejsca", True),
@@ -761,25 +823,25 @@ MAPY_WARSTWY = [
     ("ciekawe_przyroda", "Przyroda", "Ciekawe", True),
     ("ciekawe_zabytki", "Zabytki", "Ciekawe", True),
     ("ciekawe_przelecze", "Przełęcze", "Ciekawe", True),
-    ("drzewa", "Drzewa (punkty)", "Przyroda", False),
-    ("szpalery", "Szpalery drzew", "Przyroda", False),
-    ("szczyty", "Szczyty", "Przyroda", False),
-    ("zrodla", "Źródła", "Przyroda", False),
-    ("znaki_stop", "Znaki STOP i ustąp pierwszeństwa", "Drogi", False),
-    ("przejazdy_kolejowe", "Przejazdy kolejowe", "Drogi", False),
-    ("szlabany", "Szlabany, bramy i słupki (trasowanie)", "Drogi", False),
-    ("tunele", "Tunele", "Drogi", False),
-    ("brody", "Brody", "Drogi", False),
-    ("promy", "Promy", "Drogi", False),
-    ("limity", "Ograniczenia prędkości", "Drogi", False),
-    ("pasy", "Pasy ruchu i pasy skrętu", "Drogi", False),
-    ("gruntowe", "Drogi gruntowe i szuter", "Drogi", False),
-    ("poi_bary", "Puby, bary i lodziarnie", "Miejsca", False),
-    ("poi_postoj", "Toalety i woda pitna", "Miejsca", False),
-    ("poi_uslugi", "Apteki, szpitale i bankomaty", "Miejsca", False),
-    ("poi_kemping", "Pola namiotowe", "Miejsca", False),
-    ("ciekawe_atrakcje", "Atrakcje i ruiny", "Ciekawe", False),
-    ("ciekawe_krzyze", "Krzyże i kapliczki przydrożne", "Ciekawe", False),
+    ("drzewa", "Drzewa (punkty)", "Przyroda", True),
+    ("szpalery", "Szpalery drzew", "Przyroda", True),
+    ("szczyty", "Szczyty", "Przyroda", True),
+    ("zrodla", "Źródła", "Przyroda", True),
+    ("znaki_stop", "Znaki STOP i ustąp pierwszeństwa", "Drogi", True),
+    ("przejazdy_kolejowe", "Przejazdy kolejowe", "Drogi", True),
+    ("szlabany", "Szlabany, bramy i słupki (trasowanie)", "Drogi", True),
+    ("tunele", "Tunele", "Drogi", True),
+    ("brody", "Brody", "Drogi", True),
+    ("promy", "Promy", "Drogi", True),
+    ("limity", "Ograniczenia prędkości", "Drogi", True),
+    ("pasy", "Pasy ruchu i pasy skrętu", "Drogi", True),
+    ("gruntowe", "Drogi gruntowe i szuter", "Drogi", True),
+    ("poi_bary", "Puby, bary i lodziarnie", "Miejsca", True),
+    ("poi_postoj", "Toalety i woda pitna", "Miejsca", True),
+    ("poi_uslugi", "Apteki, szpitale i bankomaty", "Miejsca", True),
+    ("poi_kemping", "Pola namiotowe", "Miejsca", True),
+    ("ciekawe_atrakcje", "Atrakcje i ruiny", "Ciekawe", True),
+    ("ciekawe_krzyze", "Krzyże i kapliczki przydrożne", "Ciekawe", True),
 ]
 
 
@@ -919,7 +981,9 @@ def _app(h, metoda, path, q):
             return _json(h, 404, {"blad": "brak mapy na Stacji"})
         return _plik(h, os.path.join(A.mapa_kat, "map.zip"), "application/zip", o["bytes"])
     if metoda == "GET" and r == "/config":
-        return _json(h, 200, {"tomtomKey": A.ust().get("tomtomKey") or "", "ustawienia": A.ustawienia_app(),
+        A.zapisz_zuzycie_app((q.get("z") or [""])[0])
+        return _json(h, 200, {"tomtomKey": A.ust().get("tomtomKey") or "", "hereKey": A.ust().get("hereKey") or "",
+                              "ustawienia": A.ustawienia_app(),
                               "paliwo": bool(A.ust().get("googlePlacesKey"))})
     if metoda == "POST" and r == "/kopia":
         return _json(h, 200, {"ok": True, "plik": A.zapisz_kopie(h)})
@@ -1050,12 +1114,12 @@ def _gui(h, metoda, path, q):
                               "places_limit": int(u.get("placesLimitDobowy") or 200), "kopie": A.kopie(),
                               "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "dodatek_url": u.get("dodatekUrl") or "", "dodatek_url_zew": u.get("dodatekUrlZew") or "", "stacja_url_zew": u.get("stacjaUrlZew") or "",
                               "dodatek_klucz_ustawiony": bool(u.get("dodatekKlucz")), "agent_status_url": u.get("agentStatusUrl") or "",
-                              "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")),
+                              "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")), "here_ustawiony": bool(u.get("hereKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
                               "dzienniki": A.dzienniki()})
     if metoda == "GET" and r == "/sekrety":
         u = A.ust()
-        return _json(h, 200, {"tomtomKey": u.get("tomtomKey") or "", "kluczApp": u.get("kluczApp") or "",
+        return _json(h, 200, {"tomtomKey": u.get("tomtomKey") or "", "hereKey": u.get("hereKey") or "", "kluczApp": u.get("kluczApp") or "",
                               "ekipaAdmin": u.get("ekipaAdmin") or "",
                               "googlePlacesKey": u.get("googlePlacesKey") or "",
                               "dodatekKlucz": u.get("dodatekKlucz") or ""})
@@ -1135,6 +1199,11 @@ def _gui(h, metoda, path, q):
             if len(t) > 200 or re.search(r"\s", t):
                 raise BladApex("Klucz TomTom wygląda źle (spacje albo za długi).")
             u["tomtomKey"] = t
+        if "hereKey" in d:
+            t = str(d["hereKey"]).strip()
+            if len(t) > 200 or re.search(r"\s", t):
+                raise BladApex("Klucz HERE wygląda źle (spacje albo za długi).")
+            u["hereKey"] = t
         if "kluczApp" in d:
             k = str(d["kluczApp"]).strip()
             if k == "generuj":
