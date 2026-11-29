@@ -539,6 +539,73 @@
     "circle-color": "#2fb36a",
     "circle-stroke-color": "#ffffff",
     "circle-stroke-width": 2.5
+   },
+   "filter": [
+    "==",
+    [
+     "get",
+     "amenity"
+    ],
+    "fuel"
+   ]
+  },
+  {
+   "id": "parking",
+   "type": "circle",
+   "source": "apex",
+   "source-layer": "poi",
+   "minzoom": 14,
+   "filter": [
+    "==",
+    [
+     "get",
+     "amenity"
+    ],
+    "parking"
+   ],
+   "paint": {
+    "circle-radius": 9,
+    "circle-color": [
+     "match",
+     [
+      "get",
+      "fee"
+     ],
+     "yes",
+     "#e0782a",
+     "no",
+     "#2fb36a",
+     "#4f9cf0"
+    ],
+    "circle-stroke-color": "#0f1722",
+    "circle-stroke-width": 2
+   }
+  },
+  {
+   "id": "parking-p",
+   "type": "symbol",
+   "source": "apex",
+   "source-layer": "poi",
+   "minzoom": 14,
+   "filter": [
+    "==",
+    [
+     "get",
+     "amenity"
+    ],
+    "parking"
+   ],
+   "layout": {
+    "text-field": "P",
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-size": 13,
+    "text-allow-overlap": true,
+    "text-ignore-placement": true
+   },
+   "paint": {
+    "text-color": "#ffffff"
    }
   },
   {

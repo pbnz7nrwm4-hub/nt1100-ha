@@ -23,6 +23,7 @@ def modul(nazwa, plik):
 
 dodatki = modul("apex_dodatki", "apex-dodatki.py")
 publikuj = modul("apex_publikuj", "apex-publikuj.py")
+prep = modul("apex_prep_vector", "apex-prep-vector.py")
 
 
 class PoiExtra(unittest.TestCase):
@@ -100,6 +101,65 @@ class PoiRozszerzenia(unittest.TestCase):
             build_map.write_poi_extras({(1, 1): {"k": 10}}, p)
             rap = json.loads(Path(p + ".raport.json").read_text(encoding="utf-8"))
         self.assertEqual(("", 0), (rap["ostrzezenie"], rap["ucietych"]))
+
+
+def kwadrat(lon, lat, bok_m):
+    dl, db = bok_m / (111320 * __import__("math").cos(__import__("math").radians(lat))), bok_m / 110540
+    return {"type": "Polygon", "coordinates": [[[lon, lat], [lon + dl, lat], [lon + dl, lat + db], [lon, lat + db], [lon, lat]]]}
+
+
+class PrepVectorKrok2(unittest.TestCase):
+    """Krok 2 profilu: budynki wył/uproszczone/pełne, parkingi i stacje jako powierzchnie w warstwie poi."""
+
+    def uruchom(self, rodzaj, cechy, **env):
+        with tempfile.TemporaryDirectory() as d:
+            we, wy = os.path.join(d, "we.jsonl"), os.path.join(d, "wy.jsonl")
+            Path(we).write_text("\n".join(json.dumps({"type": "Feature", "properties": p, "geometry": g}) for p, g in cechy) + "\n", encoding="utf-8")
+            zapas = {k: os.environ.get(k) for k in ("APEX_BUDYNKI", "APEX_BUDYNKI_MIN_M2")}
+            os.environ.update(env)
+            try:
+                prep.main(rodzaj, we, wy)
+            finally:
+                for k, v in zapas.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            return [json.loads(x) for x in Path(wy).read_text(encoding="utf-8").splitlines()]
+
+    BUDYNKI = [({"building": "yes", "height": "20"}, kwadrat(19, 50, 10)),     # 100 m²
+               ({"building": "yes", "height": "9"}, kwadrat(19.1, 50, 5)),      # 25 m²
+               ({"building": "yes", "building:levels": "3"}, kwadrat(19.2, 50, 8))]   # 64 m²
+
+    def test_budynki_pelne(self):
+        r = self.uruchom("building", self.BUDYNKI, APEX_BUDYNKI="pelne")
+        self.assertEqual([20.0, 9.0, 9.0], [f["properties"]["h"] for f in r])
+
+    def test_budynki_uproszczone_odrzucaja_male_i_nie_niosa_wysokosci(self):
+        r = self.uruchom("building", self.BUDYNKI, APEX_BUDYNKI="uproszczone", APEX_BUDYNKI_MIN_M2="40")
+        self.assertEqual([6.0, 6.0], [f["properties"]["h"] for f in r])   # zostały 100 m² i 64 m², 25 m² odpadło
+
+    def test_budynki_wylaczone(self):
+        self.assertEqual([], self.uruchom("building", self.BUDYNKI, APEX_BUDYNKI="wyl"))
+
+    def test_poi_parking_z_powierzchni_z_oplata(self):
+        cechy = [({"amenity": "parking", "fee": "yes"}, kwadrat(19, 50, 40)), ({"amenity": "parking", "fee": "donation"}, kwadrat(19, 51, 40)),
+                 ({"amenity": "fuel", "name": "Stacja"}, {"type": "Point", "coordinates": [19.5, 50.5]}),
+                 ({"amenity": "fuel", "brand": "BP"}, kwadrat(20, 50, 30))]
+        r = self.uruchom("poi", cechy)
+        self.assertEqual(["Point"] * 4, [f["geometry"]["type"] for f in r])    # powierzchnie zamienione na środek
+        self.assertEqual("yes", r[0]["properties"]["fee"])
+        self.assertNotIn("fee", r[1]["properties"])                              # tylko yes/no
+        self.assertEqual({"minzoom": 14}, r[0].get("tippecanoe"))               # parkingi od z14
+        self.assertNotIn("tippecanoe", r[2])                                     # stacje bez ograniczenia
+
+    def test_style_maja_parking_i_filtr_stacji(self):
+        for n in ("moto-day", "moto-night", "car-day", "car-night"):
+            st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
+            ids = [l["id"] for l in st["layers"]]
+            self.assertEqual(["fuel", "parking", "parking-p"], ids[ids.index("fuel"):ids.index("fuel") + 3], n)
+            fuel = st["layers"][ids.index("fuel")]
+            self.assertEqual(["==", ["get", "amenity"], "fuel"], fuel["filter"])
+            self.assertEqual("P", st["layers"][ids.index("parking-p")]["layout"]["text-field"])
+            self.assertEqual("Noto Sans Bold", st["layers"][ids.index("parking-p")]["layout"]["text-font"][0])
+            self.assertEqual(1, ids.count("parking") )
 
 
 class CiekaweGrupyILimit(unittest.TestCase):
