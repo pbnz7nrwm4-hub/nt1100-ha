@@ -205,16 +205,12 @@ function kluczKarta(){const d=D;if(!d.klucz_app_ustawiony)return '<p class="note
  <div class="row2"><button type="button" class="b-main" id="kkop">Kopiuj klucz</button><button type="button" class="b-out" id="kukr">Ukryj</button></div>
  <div id="qr" style="background:#fff;padding:10px;border-radius:12px;align-self:flex-start"></div>
  <p class="note">Kod QR zawiera adres i klucz Stacji${D.dodatek_url&&SEK.dodatekKlucz?" oraz adres i klucz ekranu dodatku HA"+(D.dodatek_url_zew?" (w domu i z internetu)":" (tylko w domu – adres z internetu wpisz w Kluczach)"):" (dodatek HA: wpisz jego adres i klucz w sekcji Klucze, a trafią do kodu)"}. Nie pokazuj go osobom spoza domu.</p>
- ${D.dodatek_url_zew&&SEK.dodatekKlucz?`<div class="note"><b>Kod dla kolegi</b> – tylko trasy online przez dodatek z internetu; bez Twojego klucza TomTom (kolega wpisuje własny w Apex). Kolega skanuje go w Apex: Ustawienia → Połączenia → Skanuj kod ze Stacji.</div>
- <div id="qrk" style="background:#fff;padding:10px;border-radius:12px;align-self:flex-start"></div>`:`<p class="note">Kod dla kolegi pojawi się, gdy wpiszesz w Kluczach adres dodatku z internetu.</p>`}`}
+ <p class="note">Dla kolegi nie pokazuj tego kodu: kod dostępu (trasy online i mapy) robisz w zakładce <b>Koledzy</b>.</p>`}
 function trescQR(){let t="apex://stacja?u="+encodeURIComponent(location.origin)+"&k="+encodeURIComponent(SEK.kluczApp);
  if(D.stacja_url_zew)t+="&ua="+encodeURIComponent(D.stacja_url_zew);
  if(D.dodatek_url&&SEK.dodatekKlucz){t+="&a="+encodeURIComponent(D.dodatek_url)+"&ak="+encodeURIComponent(SEK.dodatekKlucz);if(D.dodatek_url_zew)t+="&aa="+encodeURIComponent(D.dodatek_url_zew)}return t}
-// Kod dla kolegi: tylko dodatek z internetu (trasy online). Bez klucza Stacji, więc bez TomToma i ustawień Adriana –
-// kolega wpisuje własny klucz TomTom w Apex (Połączenia → Wpisz ręcznie).
-function trescQRKolegi(){return "apex://stacja?a="+encodeURIComponent(D.dodatek_url_zew)+"&ak="+encodeURIComponent(SEK.dodatekKlucz)}
 function rysujJeden(e,tresc){try{const q=qrcode(0,"M");q.addData(tresc);q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="220px";sv.style.height="220px"}}catch(x){e.textContent="Nie udało się zrobić kodu QR."}}
-function rysujQR(){const k=$("#qrk");if(k&&typeof qrcode!=="undefined")rysujJeden(k,trescQRKolegi());const e=$("#qr");if(!e)return;if(typeof qrcode==="undefined"){e.remove();return}
+function rysujQR(){const e=$("#qr");if(!e)return;if(typeof qrcode==="undefined"){e.remove();return}
  try{const q=qrcode(0,"M");q.addData(trescQR());q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="220px";sv.style.height="220px"}}catch(x){e.textContent="Nie udało się zrobić kodu QR – przepisz klucz."}}
 function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.tab;KOM="";if(TAB==="uwagi")ladujUwagi();else if(TAB==="koledzy")ladujKoledzy();else render()});
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
