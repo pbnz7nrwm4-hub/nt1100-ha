@@ -48,7 +48,7 @@ krawędź = kawałek drogi między dwoma kolejnymi skrzyżowaniami, w kierunku, 
   krawędzie główne (drogi klasy 1–6 i łączniki 11–15), potem boczne (7–10); każda 22 B:
          i8 dlat i8 dlon (kwadrat węzła końcowego minus ten kwadrat) u32 węzeł_końcowy (numer w tamtym
          kwadracie) u16 długość_m u8 prędkość_kmh u8 klasa u8 flagi (1 płatna, 2 tunel, 4 rondo,
-         8 pod prąd geometrii drogi, 16 most) u8 nawierzchnia (0 utwardzona/nieznana, 1 szuter,
+         8 pod prąd geometrii drogi, 16 most, 64 szlaban/brama/słupek na krawędzi [tylko z MAPA_APEX_SZLABANY=1]) u8 nawierzchnia (0 utwardzona/nieznana, 1 szuter,
          2 grunt) u8 priorytet_% (stały, z motocykl.json) u8 krętość×250 (odległość w linii prostej
          / długość, jak curvature w GraphHopperze) u32 id_drogi (jak w .ntt) u16 pkt_od u16 pkt_do
          (indeksy punktów tej drogi w .ntt kwadratu węzła początkowego; pkt_od > pkt_do = pod prąd)
@@ -178,6 +178,7 @@ MAIN_CLASSES = {1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15}
 CLASS_KMH = {1: 100, 2: 70, 3: 65, 4: 60, 5: 50, 6: 30, 7: 30, 8: 20, 9: 15, 10: 5,
              11: 70, 12: 65, 13: 60, 14: 50, 15: 40}
 G_TOLL, G_TUNNEL, G_ROUNDABOUT, G_REVERSE, G_BRIDGE, G_DESTINATION = 1, 2, 4, 8, 16, 32
+G_BARRIER = 64   # 29.11, tylko z MAPA_APEX_SZLABANY=1: na krawędzi jest brama, szlaban albo słupek (węzeł barrier=gate|lift_gate|bollard)
 S_PAVED, S_GRAVEL, S_DIRT = 0, 1, 2
 SURF_GRAVEL = {"gravel", "fine_gravel", "compacted"}
 SURF_DIRT = {"unpaved", "dirt", "ground", "grass", "sand", "mud", "earth", "woodchips", "rock"}
@@ -197,6 +198,8 @@ P_CAMERA, P_SECTION_START, P_SECTION_END = 1, 2, 3
 P_SIGNALS = 4   # mapa 8 (Adrian 9.11 16:52, światła z OSM): highway=traffic_signals i przejścia crossing=traffic_signals
 P_FUEL, P_RESTAURANT, P_CAFE, P_VIEWPOINT, P_PASS, P_HOTEL, P_CHARGING, P_MOTO_SHOP, P_PICNIC = 10, 11, 12, 13, 14, 15, 16, 17, 18
 P_PARKING = 19   # mapa 8 (Adrian 9.11 20:26: parkingi przy celu, jak w Amap)
+# Rodzaje dla paczki Apex (29.11, tylko pod MAPA_APEX_POI i profilem): postój, usługi, kemping
+P_TOILET, P_WATER, P_PHARMACY, P_HOSPITAL, P_ATM, P_CAMP = 20, 21, 22, 23, 24, 25
 POI_TAGS = (
     (("amenity", "fuel"), P_FUEL), (("amenity", "restaurant"), P_RESTAURANT), (("amenity", "cafe"), P_CAFE),
     (("amenity", "fast_food"), P_RESTAURANT), (("tourism", "viewpoint"), P_VIEWPOINT),
@@ -208,14 +211,27 @@ POI_TAGS = (
 )
 _APEX = bool(os.environ.get("MAPA_APEX_POI"))   # dodatki tylko dla paczki Apex; mapa na ekran (kontener 100) zostaje bez zmian
 if _APEX:   # 29.11: lody, bary i puby jako podtypy jedzenia w poi.json (restauracje, fast food, kawiarnie już są)
-    POI_TAGS += ((("amenity", "ice_cream"), P_RESTAURANT), (("amenity", "bar"), P_RESTAURANT), (("amenity", "pub"), P_RESTAURANT))
+    if os.environ.get("MAPA_APEX_BARY", "1") != "0":   # profil: poi_bary (domyślnie włączone, jak dotąd)
+        POI_TAGS += ((("amenity", "ice_cream"), P_RESTAURANT), (("amenity", "bar"), P_RESTAURANT), (("amenity", "pub"), P_RESTAURANT))
+    _DOD = {g for g in os.environ.get("MAPA_APEX_POI_DODATKOWE", "").split(",") if g}   # profil: poi_postoj, poi_uslugi, poi_kemping
+    if "postoj" in _DOD:
+        POI_TAGS += ((("amenity", "toilets"), P_TOILET), (("amenity", "drinking_water"), P_WATER))
+    if "uslugi" in _DOD:
+        POI_TAGS += ((("amenity", "pharmacy"), P_PHARMACY), (("amenity", "hospital"), P_HOSPITAL), (("amenity", "atm"), P_ATM))
+    if "kemping" in _DOD:
+        POI_TAGS += ((("tourism", "camp_site"), P_CAMP),)
 # Paczki (strona serwera map → pakiety.json → MAPA_POI_BEZ): grupy punktów pominięte w tej budowie.
 # Puste = komplet jak dotąd. Mniej punktów nie zmienia formatu mapy, ekran czyta ją tak samo.
 POI_GRUPA = {P_RESTAURANT: "jedzenie", P_CAFE: "jedzenie", P_HOTEL: "noclegi", P_VIEWPOINT: "widoki", P_PASS: "widoki",
-             P_PICNIC: "widoki", P_CHARGING: "ladowarki", P_MOTO_SHOP: "moto", P_PARKING: "parkingi"}
+             P_PICNIC: "widoki", P_CHARGING: "ladowarki", P_MOTO_SHOP: "moto", P_PARKING: "parkingi",
+             P_TOILET: "postoj", P_WATER: "postoj", P_PHARMACY: "uslugi", P_HOSPITAL: "uslugi", P_ATM: "uslugi", P_CAMP: "kemping"}
 _BEZ = {g for g in os.environ.get("MAPA_POI_BEZ", "").split(",") if g}
 POI_TAGS = tuple((kv, kind) for kv, kind in POI_TAGS if POI_GRUPA.get(kind) not in _BEZ)
-NODE_FILTER = ["n/highway=speed_camera,motorway_junction,traffic_signals", "n/crossing=traffic_signals"] + ["n/%s=%s" % kv for kv, _ in POI_TAGS]
+# MAPA_APEX_SZLABANY=1 (profil: szlabany, tylko graf tras): węzły bram, szlabanów i słupków oznaczają krawędzie grafu (flaga 64)
+SZLABANY = os.environ.get("MAPA_APEX_SZLABANY") == "1"
+BARIERY = ("gate", "lift_gate", "bollard")
+NODE_FILTER = ["n/highway=speed_camera,motorway_junction,traffic_signals", "n/crossing=traffic_signals"] + ["n/%s=%s" % kv for kv, _ in POI_TAGS] + \
+              (["n/barrier=" + ",".join(BARIERY)] if SZLABANY else [])
 POI_FILTER = ["nwr/%s=%s" % kv for kv, _ in POI_TAGS]
 POI_TOWN_M = 10000  # bez addr:city: najbliższa miejscowość ze spisu adresów, jeśli nie dalej
 
@@ -1122,7 +1138,7 @@ def base_priority(cls, tags):
     return max(1, int(round(p * 100)))
 
 
-def graph_edges(f, wid, cls, flags, tags, limit, limit_back, pts, juncs):
+def graph_edges(f, wid, cls, flags, tags, limit, limit_back, pts, juncs, barrier_idx=None):
     """Krawędzie grafu z jednej drogi (między kolejnymi skrzyżowaniami) do pliku roboczego."""
     surf = surface_kind(tags)
     prio = base_priority(cls, tags)
@@ -1147,10 +1163,11 @@ def graph_edges(f, wid, cls, flags, tags, limit, limit_back, pts, juncs):
         a, b = pts[i0], pts[i1]
         la, loa, lb, lob = (int(round(a[0] * 1e6)), int(round(a[1] * 1e6)), int(round(b[0] * 1e6)),
                             int(round(b[1] * 1e6)))
-        f.write(EDGE_TMP.pack(n0, n1, la, loa, lb, lob, lm, kmh, cls, gfl, surf, prio, curv, wid, i0, i1))
+        gfe = gfl | (G_BARRIER if barrier_idx and any(i0 <= b <= i1 for b in barrier_idx) else 0)
+        f.write(EDGE_TMP.pack(n0, n1, la, loa, lb, lob, lm, kmh, cls, gfe, surf, prio, curv, wid, i0, i1))
         n += 1
         if not flags & F_ONEWAY:
-            f.write(EDGE_TMP.pack(n1, n0, lb, lob, la, loa, lm, kmh_back, cls, gfl | G_REVERSE, surf, prio, curv,
+            f.write(EDGE_TMP.pack(n1, n0, lb, lob, la, loa, lm, kmh_back, cls, gfe | G_REVERSE, surf, prio, curv,
                                   wid, i1, i0))
             n += 1
     return n
@@ -1730,6 +1747,7 @@ def build(pbf, out, bbox=None):
     signs = Signs()
     opl_line = None
     nways = npts = npoints = nsignals = 0
+    barrier_nodes = set()
     edges_tmp = os.path.join(work, "krawedzie.bin")
     etmp = open(edges_tmp, "wb")
     nedges = 0
@@ -1756,6 +1774,9 @@ def build(pbf, out, bbox=None):
                 cell(cell_of(lat, lon)).add_point(nid, lat, lon, P_SIGNALS, 0, "", 0)
                 npoints += 1
                 nsignals += 1
+                continue
+            if SZLABANY and tags.get("barrier") in BARIERY:
+                barrier_nodes.add(nid)
                 continue
             for (k, v), kind in POI_TAGS:
                 if tags.get(k) == v:
@@ -1851,7 +1872,8 @@ def build(pbf, out, bbox=None):
         signs.sign(pts[-1][0], pts[-1][1], wid, 0, *fwd)
         signs.sign(pts[0][0], pts[0][1], wid, 1, *bwd)
         if refs_ids and len(refs_ids) == len(pts):
-            nedges += graph_edges(etmp, wid, cls, flags, tags, limit, limit_back, pts, juncs)
+            bidx = [i for i, rid in enumerate(refs_ids) if rid in barrier_nodes] if barrier_nodes else None
+            nedges += graph_edges(etmp, wid, cls, flags, tags, limit, limit_back, pts, juncs, bidx)
         nways += 1
         npts += len(pts)
         if nways % 100000 == 0:
