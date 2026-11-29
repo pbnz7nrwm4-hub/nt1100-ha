@@ -1189,6 +1189,17 @@ def apex_proxy(h, name):
     return True
 
 
+def lan_only(h):
+    """Zapytanie z sieci domowej, nie przez tunel: adres prywatny i brak nagłówków pośrednika."""
+    import ipaddress
+    if any(h.headers.get(x) for x in ("CF-Connecting-IP", "CF-Ray", "X-Forwarded-For", "X-Real-IP")):
+        return False
+    try:
+        return ipaddress.ip_address(h.client_address[0]).is_private
+    except ValueError:
+        return False
+
+
 def screen_authorized(h, q):
     """Ekran: własny klucz ekranu zawsze; klucz skrzynki tylko, dopóki nie włączono „tylko klucz ekranu”
     (ekrany sprzed 1.5.35 mają wpisany klucz skrzynki). Klucz w nagłówku X-Klucz albo ?klucz=."""
@@ -1243,6 +1254,14 @@ def screen_get(h, path, q):
     if not screen_authorized(h, q):
         SRV.log("Odrzucono ekran: zly klucz (", h.client_address[0], ")")
         return h.send(401, {"ok": False, "error": "zly klucz"}) or True
+    if path == "/api/nav/apex-para":
+        # 1.7.6: Stacja Apex pobiera sama adres spoza domu i klucz TomTom (Adrian nie przekleja ich ręcznie).
+        # Tylko z sieci domowej: przez Cloudflare (nagłówki CF/X-Forwarded) nie – klucz ekranu mają też koledzy.
+        if not lan_only(h):
+            return h.send(403, {"ok": False, "error": "tylko z sieci domowej"}) or True
+        remote = (SRV.options().get("adres_spoza_domu") or "").strip().rstrip("/")
+        return h.send(200, {"ok": True, "adres_spoza_domu": remote,
+                            "tomtom_key": NAV.settings().get("tomtom_key") or ""}) or True
     if path == "/api/nav/dziennik-ekranu":
         # 1.6.1: odczyt kopii dzienników z karty ekranu (ogon pliku) – bez wyjmowania karty
         name = str(q.get("plik") or "")

@@ -437,6 +437,33 @@ class Apex:
         except (urllib.error.URLError, OSError, ValueError):
             return {"ustawiona": True, "ok": False, "blad": "silnik map nie odpowiada"}
 
+    # ---- dane z dodatku HA (1.4.4): adres spoza domu i klucz TomTom bez przeklejania
+    def z_dodatku(self):
+        """Pobiera z dodatku (adres w domu + klucz ekranu) adres spoza domu i klucz TomTom i zapisuje je.
+        Zwraca, co ustawiono. Puste wartości w dodatku nie kasują tych w Stacji."""
+        u = self.ust()
+        adres, klucz = (u.get("dodatekUrl") or "").rstrip("/"), u.get("dodatekKlucz") or ""
+        if not adres or not klucz:
+            raise BladApex("Najpierw wpisz adres dodatku w domu i klucz ekranu.")
+        r = urllib.request.Request(adres + "/api/nav/apex-para", headers={"X-Klucz": klucz})
+        try:
+            with urllib.request.urlopen(r, timeout=8) as f:
+                d = json.loads(f.read(65536))
+        except urllib.error.HTTPError as e:
+            raise BladApex({401: "Dodatek: zły klucz ekranu.", 404: "Dodatek za stary (potrzebny 1.7.6)."}.get(e.code, "Dodatek: HTTP %d." % e.code))
+        except (urllib.error.URLError, OSError, ValueError):
+            raise BladApex("Dodatek nie odpowiada pod adresem w domu.")
+        wynik = {}
+        zew = str(d.get("adres_spoza_domu") or "").strip().rstrip("/")
+        if re.fullmatch(r"https://[A-Za-z0-9.\-]+(:\d{1,5})?", zew):
+            u["dodatekUrlZew"] = wynik["dodatek_url_zew"] = zew
+        t = str(d.get("tomtom_key") or "").strip()
+        if t and len(t) <= 200 and not re.search(r"\s", t):
+            u["tomtomKey"] = t
+            wynik["tomtom"] = True
+        self.zapisz_ust(u)
+        return wynik
+
     # ---- ustawienia aplikacji (trafiają do tabletu w /config)
     def ustawienia_app(self):
         return self.ust().get("ustawieniaApp") or {}
@@ -845,6 +872,8 @@ def _gui(h, metoda, path, q):
             raise BladApex("Brak potwierdzenia usunięcia.")
         A.usun(int(d.get("versionCode", -1)), d.get("wymus") is True)
         return _json(h, 200, {"ok": True})
+    if metoda == "POST" and r == "/z-dodatku":
+        return _json(h, 200, dict({"ok": True}, **A.z_dodatku()))
     if metoda == "POST" and r == "/ustawienia":
         d = _cialo(h)
         u = A.ust()
