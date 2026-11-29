@@ -854,9 +854,10 @@ class Apex:
 
     # ---- stan agenta map (status.json z Maca; wyświetlany ogólnie, bez zgadywania pól)
     def agent_status(self):
-        adres = self.ust().get("agentStatusUrl") or ""
-        if not adres:
-            return {"ustawiony": False}
+        try:
+            adres = self._agent_baza() + "/status.json"
+        except BladApex as e:
+            return {"ustawiony": True, "ok": False, "blad": str(e)}
         try:
             with urllib.request.urlopen(adres, timeout=5) as f:
                 j = json.loads(f.read(128 << 10))
@@ -924,8 +925,13 @@ class Apex:
     # ---- budowa map przez agenta Maca (1.4.6): profil, Zbuduj, Opublikuj ze strony Stacji
     def _agent_baza(self):
         """Adres strony agenta map na Macu. Puste = domyślny; adres bez ścieżki (np. http://adres:8091) dostaje /apex-mapy,
-        bo inaczej Stacja trafiałaby w ogólny status panelu (stan „?”) i polecenia dawałyby 404."""
-        a = (self.ust().get("agentMapUrl") or "").strip().rstrip("/") or AGENT_DOMYSLNY
+        bo inaczej Stacja trafiałaby w ogólny status panelu (stan „?”) i polecenia dawałyby 404.
+        1.4.12: to jedyny adres agenta; przycisk „Zbuduj”, stan i postęp budowy idą z niego (status = adres + /status.json)."""
+        u = self.ust()
+        a = (u.get("agentMapUrl") or "").strip().rstrip("/")
+        if not a and (u.get("agentStatusUrl") or "").strip():      # sprzed 1.4.12: osobny adres statusu; baza = on bez /status.json
+            a = re.sub(r"/status\.json$", "", u["agentStatusUrl"].strip().rstrip("/"))
+        a = a or AGENT_DOMYSLNY
         czesci = urlsplit(a)
         if czesci.scheme not in ("http", "https") or not czesci.netloc:
             raise BladApex("Adres agenta map w sekcji Klucze jest niepoprawny (oczekiwano np. http://adres:8091/apex-mapy).", 409)
@@ -1439,7 +1445,7 @@ def _gui(h, metoda, path, q):
                               "apk_aktywne": bool(u.get("apkAktywne")), "places_ustawiony": bool(u.get("googlePlacesKey")),
                               "places_limit": int(u.get("placesLimitDobowy") or 200), "kopie": A.kopie(),
                               "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "dodatek_url": u.get("dodatekUrl") or "", "dodatek_url_zew": u.get("dodatekUrlZew") or "", "stacja_url_zew": u.get("stacjaUrlZew") or "", "mapy_url_zew": u.get("mapyUrlZew") or "",
-                              "dodatek_klucz_ustawiony": bool(u.get("dodatekKlucz")), "agent_status_url": u.get("agentStatusUrl") or "",
+                              "dodatek_klucz_ustawiony": bool(u.get("dodatekKlucz")), "agent_map_url_domyslny": AGENT_DOMYSLNY,
                               "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")), "here_ustawiony": bool(u.get("hereKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
                               "dzienniki": A.dzienniki()})
@@ -1601,11 +1607,8 @@ def _gui(h, metoda, path, q):
             if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):
                 raise BladApex("Adres agenta map: http://adres:port/ścieżka (bez hasła i parametrów).")
             u["agentMapUrl"] = a
-        if "agentStatusUrl" in d:
-            a = str(d["agentStatusUrl"]).strip()
-            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):
-                raise BladApex("Adres statusu agenta: http://adres:port/status.json (bez hasła i parametrów).")
-            u["agentStatusUrl"] = a
+        if "agentStatusUrl" in d:      # od 1.4.12 jeden adres agenta (agentMapUrl); stary adres statusu jest ignorowany i kasowany
+            u.pop("agentStatusUrl", None)
         if "apkAktywne" in d:
             u["apkAktywne"] = d["apkAktywne"] is True
         if "mapaUrl" in d:

@@ -80,7 +80,7 @@ class Obca(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path == "/status.json":
+        if self.path in ("/status.json", "/apex-mapy/status.json"):
             return self.odp(200, json.dumps({"etap": "czeka", "ostatnia_budowa": "2026-11-20", "postep": 0.5, "zagniezdzone": {"a": 1}}).encode())
         if self.path == "/api/nav/apex-para":
             if self.headers.get("X-Klucz") != "klucz123":
@@ -361,13 +361,15 @@ class Apex(unittest.TestCase):
             self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": "http://u:p@x/a"}, G)[0], 400)
             self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": "http://127.0.0.1:8091/apex-mapy"}, G)[0], 200)
             self.assertEqual(self.js("GET", "/api/apex/stan", naglowki=G)[1]["agent_map_url"], "http://127.0.0.1:8091/apex-mapy")
-            # stan agenta map: ogólny podgląd pól prostych
-            self.assertEqual(self.js("GET", "/api/apex/agent-status", naglowki=G)[1], {"ustawiony": False})
-            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentStatusUrl": adres + "/status.json"}, G)[0], 200)
+            # stan agenta map: jeden adres (agentMapUrl), status = adres + /status.json (od 1.4.12 bez osobnego adresu statusu)
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": adres}, G)[0], 200)
             st = self.js("GET", "/api/apex/agent-status", naglowki=G)[1]
             self.assertEqual((st["ok"], st["pola"]), (True, [["etap", "czeka"], ["ostatnia_budowa", "2026-11-20"], ["postep", "0.5"]]))
-            self.js("POST", "/api/apex/ustawienia", {"agentStatusUrl": "http://127.0.0.1:1/status.json"}, G)
+            self.js("POST", "/api/apex/ustawienia", {"agentMapUrl": "http://127.0.0.1:1"}, G)
             self.assertFalse(self.js("GET", "/api/apex/agent-status", naglowki=G)[1]["ok"])
+            # stary agentStatusUrl jest ignorowany i kasowany
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"agentStatusUrl": "http://x/status.json"}, G)[0], 200)
+            self.assertNotIn("agentStatusUrl", apex.A.ust())
             self.js("POST", "/api/apex/ustawienia", {"mapaUrl": "http://127.0.0.1:1"}, G)
             self.assertFalse(self.js("GET", "/api/apex/mapa", naglowki=G)[1]["ok"])
         finally:
@@ -685,6 +687,25 @@ class ZakladkaKoledzy(unittest.TestCase):
             self.assertNotIn(fragment, self.HTML, fragment)
         self.assertIn("zakładka „Koledzy”", self.HTML)
         self.assertIn('id="qr"', self.HTML)            # QR kluczy Stacji dla własnego tabletu zostaje
+
+
+class JedenAdresAgenta(unittest.TestCase):
+    """1.4.12: jeden „Adres agenta map” zamiast dwóch (strona agenta i status.json)."""
+
+    def test_baza_z_ustawienia_domyslna_i_z_dawnego_adresu_statusu(self):
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-1ag-"))
+        self.assertEqual(apex.AGENT_DOMYSLNY, a._agent_baza())
+        u = a.ust(); u["agentStatusUrl"] = "http://192.168.1.31:8091/apex-mapy/status.json"; a.zapisz_ust(u)
+        self.assertEqual("http://192.168.1.31:8091/apex-mapy", a._agent_baza())          # dawny adres statusu: baza bez /status.json
+        u["agentMapUrl"] = "http://mac:8091"; a.zapisz_ust(u)
+        self.assertEqual("http://mac:8091/apex-mapy", a._agent_baza())                    # nowy adres ma pierwszeństwo, dostaje /apex-mapy
+
+    def test_strona_ma_jedno_pole_adresu_agenta(self):
+        html = open(os.path.join(HERE, "..", "stacja", "www", "apex.html"), encoding="utf-8").read()
+        self.assertIn('id="kam"', html)
+        self.assertNotIn('id="kas"', html)
+        self.assertNotIn("agent_status_url", html)
+        self.assertNotIn('on("#zas"', html)
 
 
 if __name__ == "__main__":
