@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import apex  # 1.2.0: serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu)
 
-WERSJA = "1.4.11"
+WERSJA = "1.4.13"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 BUDOWY = os.path.join(KAT, "budowy")
 DZIENNIKI = os.path.join(KAT, "dzienniki")
