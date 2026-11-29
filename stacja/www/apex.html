@@ -98,7 +98,7 @@ function render(){const d=D;let h="";
  const nowych=UW?UW.filter(u=>!u.zalatwiona).length:null;
  const tabs=`<nav><a href="#" data-tab="apex" class="${TAB==="apex"?"on":""}">Wersje i klucze</a><a href="#" data-tab="koledzy" class="${TAB==="koledzy"?"on":""}">Koledzy</a><a href="#" data-tab="uwagi" class="${TAB==="uwagi"?"on":""}">Uwagi${nowych?" ("+nowych+")":""}</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener" title="Agent map Apex na Macu: budowa, stan, publikacja">Budowa map (Mac) ↗</a></nav>`;
  if(TAB==="uwagi"){$("#app").innerHTML=tabs+widokUwag();wiaz();return}
- if(TAB==="koledzy"){$("#app").innerHTML=tabs+widokKoledzow();wiaz();return}
+ if(TAB==="koledzy"){$("#app").innerHTML=tabs+widokKoledzow();wiaz();wiazKoledzy();return}
  const kontakt=k?`${esc(k.ts)} · ${esc(k.ip)}${k.wersja?" · Apex "+esc(k.wersja):""}`:"tablet jeszcze się nie połączył";
  h+=`${tabs}${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}
  <section class="card"><h2>Stan</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
@@ -152,10 +152,6 @@ function render(){const d=D;let h="";
  if(USL===null)ladujUslugi();if(UST===null)ladujUst();
  on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
  on("#zmuz",async()=>{try{await api("/api/apex/ustawienia",{mapyUrlZew:$("#kmuz").value});msg("Adres map dla kolegów zapisany.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
- on("#kolgen",async()=>{const im=$("#kolimie").value;try{const j=await api("/api/apex/koledzy-dodaj",{imie:im});KOLNOWY={imie:im.trim(),kod:j.kod};KOM="";await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
- on("#kolkop",async()=>{try{await navigator.clipboard.writeText(KOLNOWY.kod);msg("Kod skopiowany.",true)}catch(e){msg("Nie udało się skopiować – przepisz kod ręcznie.")}render()});
- on("#kolzamknij",()=>{KOLNOWY=null;render()});
- document.querySelectorAll("[data-kodw]").forEach(b=>b.onclick=async()=>{if(!confirm("Odwołać klucz: "+b.dataset.imie+"? Jego aplikacja przestanie pobierać mapy."))return;try{await api("/api/apex/koledzy-odwolaj",{id:b.dataset.kodw});msg("Odwołano: "+b.dataset.imie,true);await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
  on("#zdoz",async()=>{try{await api("/api/apex/ustawienia",{dodatekUrlZew:$("#kduz").value,stacjaUrlZew:$("#ksuz").value});msg("Adresy poza domem zapisane – kod QR je zawiera.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
  on("#zdo",async()=>{try{const b={dodatekUrl:$("#kdu").value};if($("#kdk").value)b.dodatekKlucz=$("#kdk").value;await api("/api/apex/ustawienia",b);
   let dop="";try{const z=await api("/api/apex/z-dodatku",{});dop=" Z dodatku pobrano: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":"",z.google?"klucz Google Places":""].filter(Boolean).join(", ")||"nic (uzupełnij w dodatku)")+"."}catch(x){dop=" Pobranie z dodatku: "+x.message}
@@ -243,6 +239,12 @@ function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="n
  <div class="kv" style="margin-top:10px"><span>Mapa na Stacji</span><span>${mo?esc((mo.region||"")+" "+(mo.built||""))+" · "+rozm(mo.bytes):"brak"}</span>${pb.stan?`<span>Pobieranie</span><span>${esc(pb.stan)}${pb.stan==="pobieram"&&pb.bytes?" "+Math.round(100*(pb.pobrano||0)/pb.bytes)+"%":""}${pb.blad?" · "+esc(pb.blad):""}</span>`:""}</div>
  <div class="row2"><button type="button" class="b-out" id="bmmapa">Pobierz mapę z katalogu na Stację</button></div>
  <p class="note">Stacja co 30 min sprawdza katalog i po publikacji sama pobiera nowszą mapę Polski (sprawdza SHA-256, stara paczka służy do końca).</p>`}
+function wiazKoledzy(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ on("#kolgen",async()=>{const im=$("#kolimie").value;try{const j=await api("/api/apex/koledzy-dodaj",{imie:im});KOLNOWY={imie:im.trim(),kod:j.kod};KOM="";await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
+ on("#kolkop",async()=>{try{await navigator.clipboard.writeText(KOLNOWY.kod);msg("Kod skopiowany.",true)}catch(e){msg("Nie udało się skopiować – przepisz kod ręcznie.")}render()});
+ on("#kolzamknij",()=>{KOLNOWY=null;render()});
+ document.querySelectorAll("[data-kodw]").forEach(b=>b.onclick=async()=>{if(!confirm("Odwołać klucz: "+b.dataset.imie+"? Jego aplikacja przestanie pobierać mapy."))return;try{await api("/api/apex/koledzy-odwolaj",{id:b.dataset.kodw});msg("Odwołano: "+b.dataset.imie,true);await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
+}
 function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  document.querySelectorAll("[data-bmr]").forEach(x=>x.onclick=()=>{BMR=x.dataset.bmr;BMW=null;BMP=false;ladujBudowe()});
  document.querySelectorAll("[data-bmw]").forEach(x=>x.onchange=()=>{x.checked?BMW.pola.add(x.dataset.bmw):BMW.pola.delete(x.dataset.bmw)});
