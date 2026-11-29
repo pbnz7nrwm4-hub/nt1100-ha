@@ -470,6 +470,93 @@ class Apex(unittest.TestCase):
         open(os.path.join(a.mapa_kat, "map.zip"), "ab").write(b"x")
         self.assertEqual(self.zadaj("GET", "/api/nav/apex/manifest.json", naglowki=K)[0], 404)
 
+    def test_koledzy_kod_zaproszenia_klucz_do_map_i_serwer_publiczny(self):
+        import hashlib
+        a = apex.A
+        j = self.js("POST", "/api/apex/pin", {"pin": "4821"})[1] if not a.pin_ustawiony() else None
+        if j is None:
+            j = self.js("POST", "/api/apex/login", {"pin": "4821"})[1]
+        G = {"X-Sesja": j["sesja"]}
+        self.js("POST", "/api/apex/ustawienia", {"dodatekKlucz": "klucz-ekranu-test", "dodatekUrlZew": "https://dodatek.example",
+                                                   "mapyUrlZew": "https://stacja.example.ts.net"}, G)
+        self.assertEqual(self.zadaj("POST", "/api/apex/koledzy-dodaj", {"imie": "Paweł"})[0], 401)   # bez PIN-u
+        self.assertEqual(self.js("POST", "/api/apex/koledzy-dodaj", {"imie": "  "}, G)[0], 400)
+        s, d = self.js("POST", "/api/apex/koledzy-dodaj", {"imie": "Paweł"}, G)
+        self.assertEqual(s, 200)
+        kod, kid = d["kod"], d["id"]
+        self.assertRegex(kod, r"^[A-Z2-9]{4}-[A-Z2-9]{4}$")
+        s, d2 = self.js("POST", "/api/apex/koledzy-dodaj", {"imie": "Ola"}, G)
+        s, lista = self.js("GET", "/api/apex/koledzy", naglowki=G)
+        self.assertEqual([(k["imie"], k["stan"]) for k in lista["koledzy"]], [("Paweł", "oczekuje"), ("Ola", "oczekuje")])
+        self.assertNotIn("hash", json.dumps(lista))
+        self.assertNotIn(kod.replace("-", ""), open(os.path.join(a.kat, "koledzy.json")).read())   # na dysku tylko skróty
+        pub = ThreadingHTTPServer(("127.0.0.1", 0), apex._MapyH)
+        threading.Thread(target=pub.serve_forever, daemon=True).start()
+        self.addCleanup(pub.shutdown)
+        port = pub.server_port
+
+        def pz(sc, naglowki=None, cialo=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            if cialo is None:
+                c.request("GET", sc, headers=naglowki or {})
+            else:
+                c.request("POST", sc, body=json.dumps(cialo), headers=dict(naglowki or {}, **{"Content-Type": "application/json"}))
+            r = c.getresponse()
+            t = r.read()
+            c.close()
+            return r.status, t
+        # wymiana kodu w aplikacji: raz, z dowolnym zapisem kodu (małe litery, bez myślnika)
+        s, t = pz("/m/join", cialo={"kod": "ZZZZ-ZZZZ"})
+        self.assertEqual(s, 403)
+        s, t = pz("/m/join", cialo={"kod": kod.lower().replace("-", " ")})
+        o = json.loads(t)
+        self.assertEqual((s, o["ok"], o["m"], o["aa"], o["ak"]), (200, True, "https://stacja.example.ts.net", "https://dodatek.example", "klucz-ekranu-test"))
+        klucz = o["mk"]
+        self.assertEqual(pz("/m/join", cialo={"kod": kod})[0], 403)                # kod zużyty
+        self.assertEqual(self.js("GET", "/api/apex/koledzy", naglowki=G)[1]["koledzy"][0]["stan"], "aktywny")
+        # publiczny serwer map: tylko dwa adresy GET, klucz kolegi
+        K = {"X-Klucz-Map": klucz}
+        self.assertEqual(pz("/m/manifest.json")[0], 401)
+        self.assertEqual(pz("/m/manifest.json", {"X-Klucz-Map": "zly"})[0], 401)
+        self.assertEqual(pz("/m/manifest.json", K)[0], 404)              # klucz jest, mapy nie ma
+        dane = bytes(range(256)) * 40
+        for n in ("map.zip", "manifest.json"):      # sprzątanie także po błędzie testu (inne testy zakładają brak mapy)
+            self.addCleanup(lambda n=n: os.path.exists(os.path.join(a.mapa_kat, n)) and os.remove(os.path.join(a.mapa_kat, n)))
+        open(os.path.join(a.mapa_kat, "map.zip"), "wb").write(dane)
+        json.dump({"sha256": hashlib.sha256(dane).hexdigest(), "bytes": len(dane), "unpackedBytes": 9, "region": "Polska",
+                   "release": "t", "built": "2026-11-29"}, open(os.path.join(a.mapa_kat, "manifest.json"), "w"))
+        s, t = pz("/m/manifest.json", K)
+        self.assertEqual((s, json.loads(t)["url"]), (200, "/m/map.zip"))
+        self.assertEqual(pz("/m/map.zip", K), (200, dane))
+        self.assertEqual(pz("/m/map.zip", dict(K, Range="bytes=100-199")), (206, dane[100:200]))
+        for obce in ("/api/nav/apex/map.zip", "/api/apex/stan", "/", "/m/../apex/ustawienia.json"):
+            self.assertEqual(pz(obce, K)[0], 404)                      # nic poza mapą nie wychodzi
+        pawel = [k for k in self.js("GET", "/api/apex/koledzy", naglowki=G)[1]["koledzy"] if k["id"] == kid][0]
+        self.assertEqual(pawel["pobran"], 1)                           # drugi pobór był z Range od 100
+        self.assertEqual(pawel["bajtow"], len(dane) + 100)
+        # odwołanie działa od razu i tylko na tego kolegę
+        self.assertEqual(self.js("POST", "/api/apex/koledzy-odwolaj", {"id": "nieistnieje"}, G)[0], 404)
+        self.assertEqual(self.js("POST", "/api/apex/koledzy-odwolaj", {"id": kid}, G)[0], 200)
+        self.assertEqual(pz("/m/map.zip", K)[0], 401)
+        o2 = json.loads(pz("/m/join", cialo={"kod": d2["kod"]})[1])
+        self.assertEqual(pz("/m/map.zip", {"X-Klucz-Map": o2["mk"]})[0], 200)
+        # kod odwołanego nie działa, wygasły też nie
+        s, d3 = self.js("POST", "/api/apex/koledzy-dodaj", {"imie": "Kasia"}, G)
+        self.js("POST", "/api/apex/koledzy-odwolaj", {"id": d3["id"]}, G)
+        self.assertEqual(pz("/m/join", cialo={"kod": d3["kod"]})[0], 403)
+        s, d4 = self.js("POST", "/api/apex/koledzy-dodaj", {"imie": "Tomek"}, G)
+        lista = a._koledzy_czytaj()
+        [k for k in lista if k["id"] == d4["id"]][0]["kod_do"] = time.time() - 1
+        apex._zapisz_json(a._koledzy_plik(), lista, tajny=True)
+        self.assertEqual(pz("/m/join", cialo={"kod": d4["kod"]})[0], 403)
+        # zgadywanie kodów: po 10 błędach blokada (nawet prawidłowy kod czeka)
+        a.bledne_kody = []
+        s, d5 = self.js("POST", "/api/apex/koledzy-dodaj", {"imie": "Ewa"}, G)
+        for _ in range(10):
+            pz("/m/join", cialo={"kod": "AAAA-AAAA"})
+        self.assertEqual(pz("/m/join", cialo={"kod": d5["kod"]})[0], 429)
+        a.bledne_kody = []
+
     def test_blokada_pinu(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-pin-"))
         a.ustaw_pin("1234")

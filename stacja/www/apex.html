@@ -78,7 +78,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rozm=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.round(b/1024)+" KB";
 let SES=null;try{SES=sessionStorage.getItem("apexSesja")}catch(e){}
-let D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="apex",REV=false,USL=null,UST=null,PAL=null,UW=null,UWB="",MAPA=null,WSZ=false;
+let KOL=null,KOLNOWY=null,D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="apex",REV=false,USL=null,UST=null,PAL=null,UW=null,UWB="",MAPA=null,WSZ=false;
 async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&&!raw)h["Content-Type"]="application/json";
  const r=await fetch(p,b===undefined?{headers:h}:{method:"POST",headers:h,body:raw?b:JSON.stringify(b)});
  const j=await r.json().catch(()=>({}));if(r.status===401&&SES){SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}}
@@ -96,8 +96,9 @@ function render(){const d=D;let h="";
   $("#blog").onclick=f;$("#pin").onkeydown=e=>{if(e.key==="Enter")f()};return}
  const bz=d.biezaca,k=d.kontakt;
  const nowych=UW?UW.filter(u=>!u.zalatwiona).length:null;
- const tabs=`<nav><a href="#" data-tab="apex" class="${TAB==="apex"?"on":""}">Wersje i klucze</a><a href="#" data-tab="uwagi" class="${TAB==="uwagi"?"on":""}">Uwagi${nowych?" ("+nowych+")":""}</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener" title="Agent map Apex na Macu: budowa, stan, publikacja">Budowa map (Mac) ↗</a></nav>`;
+ const tabs=`<nav><a href="#" data-tab="apex" class="${TAB==="apex"?"on":""}">Wersje i klucze</a><a href="#" data-tab="koledzy" class="${TAB==="koledzy"?"on":""}">Koledzy</a><a href="#" data-tab="uwagi" class="${TAB==="uwagi"?"on":""}">Uwagi${nowych?" ("+nowych+")":""}</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener" title="Agent map Apex na Macu: budowa, stan, publikacja">Budowa map (Mac) ↗</a></nav>`;
  if(TAB==="uwagi"){$("#app").innerHTML=tabs+widokUwag();wiaz();return}
+ if(TAB==="koledzy"){$("#app").innerHTML=tabs+widokKoledzow();wiaz();return}
  const kontakt=k?`${esc(k.ts)} · ${esc(k.ip)}${k.wersja?" · Apex "+esc(k.wersja):""}`:"tablet jeszcze się nie połączył";
  h+=`${tabs}${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}
  <section class="card"><h2>Stan</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
@@ -131,6 +132,7 @@ function render(){const d=D;let h="";
  ${d.places_ustawiony?`<div class="row2" style="margin-top:8px"><input type="text" id="pla" value="50.2649" style="max-width:110px"><input type="text" id="plo" value="19.0238" style="max-width:110px"><button type="button" class="b-out" id="ptest">Test: ceny paliw w pobliżu</button></div><div id="pwyn">${PAL?palWynik():""}</div>`:""}</div>
  <div><div class="note">Dodatek HA „NT1100 Jazdy” (parowanie jednym kodem QR): adres i klucz ekranu; trafiają do kodu QR razem z kluczem Stacji</div><div class="row2"><input type="text" id="kdu" placeholder="http://adres:port" value="${esc(d.dodatek_url)}"><input type="${SEK?"text":"password"}" id="kdk" autocomplete="off" placeholder="${d.dodatek_klucz_ustawiony?"klucz ustawiony – wpisz nowy, by zmienić":"klucz ekranu"}" value="${SEK?esc(SEK.dodatekKlucz):""}"><button type="button" class="b-main" id="zdo">Zapisz</button></div></div>
  <div><div class="note">Poza domem (do kodu QR): adres dodatku z internetu – Stacja pobiera go sama z dodatku (razem z kluczem TomTom) po zapisaniu danych dodatku albo przyciskiem „Pobierz z dodatku”; opcjonalnie adres Stacji z internetu. Tylko https://. Puste = Apex łączy się tylko w domu.</div><div class="row2"><input type="text" id="kduz" placeholder="https://dodatek-z-internetu" value="${esc(d.dodatek_url_zew||"")}"><input type="text" id="ksuz" placeholder="https://stacja-z-internetu (opcjonalnie)" value="${esc(d.stacja_url_zew||"")}"><button type="button" class="b-main" id="zdoz">Zapisz</button><button type="button" class="b-out" id="zdod">Pobierz z dodatku</button></div></div>
+ <div><div class="note">Adres map dla kolegów z internetu (Tailscale Funnel, https://…ts.net): jest podawany aplikacji kolegi po wpisaniu kodu (karta „Koledzy”). Puste = koledzy biorą mapy z GitHuba.</div><div class="row2"><input type="text" id="kmuz" placeholder="https://stacja.nazwa-sieci.ts.net" value="${esc(d.mapy_url_zew||"")}"><button type="button" class="b-main" id="zmuz">Zapisz</button></div></div>
  <div><div class="note">Adres strony agenta map (np. http://adres:port/apex-mapy; przycisk w „Mapa dla kolegów”)</div><div class="row2"><input type="text" id="kam" placeholder="http://adres:port/ścieżka" value="${esc(d.agent_map_url)}"><button type="button" class="b-main" id="zam">Zapisz</button></div></div>
  <div><div class="note">Adres statusu agenta map (status.json z Maca; podgląd stanu w „Mapa dla kolegów”)</div><div class="row2"><input type="text" id="kas" placeholder="http://adres:port/status.json" value="${esc(d.agent_status_url)}"><button type="button" class="b-main" id="zas">Zapisz</button></div></div>
  <div><div class="note">Adres silnika map (do stanu paczki mapy; np. http://adres:8988)</div><div class="row2"><input type="text" id="kmu" placeholder="http://adres:port" value="${esc(d.mapa_url)}"><button type="button" class="b-main" id="zmu">Zapisz</button></div></div>
@@ -149,6 +151,11 @@ function render(){const d=D;let h="";
  document.querySelectorAll("[data-kop]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/kopia/"+encodeURIComponent(b.dataset.kop),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.kop;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}});
  if(USL===null)ladujUslugi();if(UST===null)ladujUst();
  on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
+ on("#zmuz",async()=>{try{await api("/api/apex/ustawienia",{mapyUrlZew:$("#kmuz").value});msg("Adres map dla kolegów zapisany.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
+ on("#kolgen",async()=>{const im=$("#kolimie").value;try{const j=await api("/api/apex/koledzy-dodaj",{imie:im});KOLNOWY={imie:im.trim(),kod:j.kod};KOM="";await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
+ on("#kolkop",async()=>{try{await navigator.clipboard.writeText(KOLNOWY.kod);msg("Kod skopiowany.",true)}catch(e){msg("Nie udało się skopiować – przepisz kod ręcznie.")}render()});
+ on("#kolzamknij",()=>{KOLNOWY=null;render()});
+ document.querySelectorAll("[data-kodw]").forEach(b=>b.onclick=async()=>{if(!confirm("Odwołać klucz: "+b.dataset.imie+"? Jego aplikacja przestanie pobierać mapy."))return;try{await api("/api/apex/koledzy-odwolaj",{id:b.dataset.kodw});msg("Odwołano: "+b.dataset.imie,true);await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
  on("#zdoz",async()=>{try{await api("/api/apex/ustawienia",{dodatekUrlZew:$("#kduz").value,stacjaUrlZew:$("#ksuz").value});msg("Adresy poza domem zapisane – kod QR je zawiera.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
  on("#zdo",async()=>{try{const b={dodatekUrl:$("#kdu").value};if($("#kdk").value)b.dodatekKlucz=$("#kdk").value;await api("/api/apex/ustawienia",b);
   let dop="";try{const z=await api("/api/apex/z-dodatku",{});dop=" Z dodatku pobrano: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":"",z.google?"klucz Google Places":""].filter(Boolean).join(", ")||"nic (uzupełnij w dodatku)")+"."}catch(x){dop=" Pobranie z dodatku: "+x.message}
@@ -209,7 +216,7 @@ function trescQRKolegi(){return "apex://stacja?a="+encodeURIComponent(D.dodatek_
 function rysujJeden(e,tresc){try{const q=qrcode(0,"M");q.addData(tresc);q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="220px";sv.style.height="220px"}}catch(x){e.textContent="Nie udało się zrobić kodu QR."}}
 function rysujQR(){const k=$("#qrk");if(k&&typeof qrcode!=="undefined")rysujJeden(k,trescQRKolegi());const e=$("#qr");if(!e)return;if(typeof qrcode==="undefined"){e.remove();return}
  try{const q=qrcode(0,"M");q.addData(trescQR());q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="220px";sv.style.height="220px"}}catch(x){e.textContent="Nie udało się zrobić kodu QR – przepisz klucz."}}
-function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.tab;KOM="";if(TAB==="uwagi")ladujUwagi();else render()});
+function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.tab;KOM="";if(TAB==="uwagi")ladujUwagi();else if(TAB==="koledzy")ladujKoledzy();else render()});
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#uwodsw",()=>ladujUwagi());on("#uwwsz",()=>{WSZ=!WSZ;render()});on("#mapaodsw",()=>{MAPA=null;ladujMape()});
  document.querySelectorAll("[data-uz]").forEach(b=>b.onclick=async()=>{try{await api("/api/apex/uwaga-status",{id:b.dataset.uz,zalatwiona:b.dataset.stan==="1"});await ladujUwagi(true)}catch(e){UWB=e.message;render()}});
@@ -261,6 +268,18 @@ function mapaKarta(){const m=MAPA;if(!m||m.ustawiona===undefined)return '<p clas
  if(!m.ustawiona)return '<p class="note">Wpisz adres silnika map w sekcji Klucze, żeby zobaczyć stan paczki.</p>';
  const st=m.ok?`<div class="kv"><span>Zbudowana</span><span>${esc(m.built||"?")}</span><span>Rozmiar</span><span>${m.bytes?rozm(m.bytes):"?"}</span><span>sha256</span><span class="mono">${esc((m.sha256||"").slice(0,16))}…</span></div>`:`<p class="msg">${esc(m.blad||"brak danych")}</p>`;
  return st+'<p class="note">Publikację dla kolegów (repozytorium pobierania) robi Mac: w wątku S6Vi napisz własnymi słowami, że chcesz opublikować najnowszą paczkę mapy. Stacja niczego nie wysyła i nie ma kluczy GitHuba.</p><button type="button" class="b-link" id="mapaodsw">Odśwież stan</button>'+agentKarta()}
+async function ladujKoledzy(cicho){if(!cicho){KOL=null;TAB="koledzy";render()}try{KOL=await api("/api/apex/koledzy")}catch(e){KOL={koledzy:[],adres_map:"",blad:e.message}}render()}
+function widokKoledzow(){if(KOL===null){ladujKoledzy(true);return '<p class="note">Ładuję…</p>'}
+ const ok=D&&D.mapy_url_zew,zr=D&&D.dodatek_url_zew;
+ let h=`${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}<section class="card"><h2>Koledzy</h2>
+ <p class="note">Wpisz imię i kliknij „Nowy kod”. Wyślij koledze kod zwykłą wiadomością. Kolega instaluje Apex i w Ustawienia → Połączenia → „Mam kod od Adriana” wpisuje kod: dostaje trasy z dodatku i pobiera mapy ze Stacji. Kod działa raz i 7 dni; potem aplikacja ma własny klucz do map, który możesz tu odwołać. Nie dostaje Twojego klucza TomTom ani dostępu do reszty Stacji.</p>
+ ${!zr?'<p class="msg">Najpierw wpisz w „Wersje i klucze” adres dodatku z internetu (trasy online).</p>':""}${!ok?'<p class="msg">Brak adresu map z internetu (Funnel) w „Wersje i klucze”: bez niego kod nie da map, kolega weźmie je z GitHuba.</p>':""}
+ <div class="row2"><input type="text" id="kolimie" placeholder="imię, np. Paweł" maxlength="40"><button type="button" class="b-main" id="kolgen">Nowy kod</button></div>`;
+ if(KOLNOWY)h+=`<div class="note"><b>Kod dla: ${esc(KOLNOWY.imie)}</b> (ważny 7 dni, jedno użycie)</div><div class="mono" style="font-size:32px;letter-spacing:.12em;padding:8px 0">${esc(KOLNOWY.kod)}</div><div class="row2"><button type="button" class="b-main" id="kolkop">Kopiuj kod</button><button type="button" class="b-out" id="kolzamknij">Zamknij</button></div><p class="note">Po zamknięciu kodu nie zobaczysz już; w razie potrzeby zrób nowy.</p>`;
+ h+=`</section><section class="card"><h2>Lista</h2>${KOL.blad?`<p class="msg">${esc(KOL.blad)}</p>`:""}`;
+ if(!KOL.koledzy.length)h+='<p class="note">Nikogo jeszcze nie ma.</p>';
+ else h+=KOL.koledzy.map(k=>`<div class="row2"><span style="flex:1"><b>${esc(k.imie)}</b> · ${esc(k.stan)}<br><span class="note">dodany ${esc(k.utworzony)} · ostatnio ${esc(k.ostatnio||"nigdy")} · pobrań mapy ${k.pobran||0} · ${((k.bajtow||0)/1048576).toFixed(0)} MB</span></span>${k.odwolany?"":`<button type="button" class="b-link" style="color:var(--bad)" data-kodw="${esc(k.id)}" data-imie="${esc(k.imie)}">Odwołaj</button>`}</div>`).join("");
+ return h+"</section>"}
 function widokUwag(){let h=`${KOM?`<p class="msg">${esc(KOM)}</p>`:""}<section class="card"><div class="row2"><h2 style="flex:1">Uwagi z aplikacji</h2><label class="note"><input type="checkbox" id="uwwsz" ${WSZ?"checked":""}> pokaż załatwione</label><button type="button" class="b-out" id="uwodsw">Odśwież</button></div>`;
  if(UWB)h+=`<p class="msg">${esc(UWB)}</p>`;
  if(UW===null)h+='<p class="note">Ładuję…</p>';
