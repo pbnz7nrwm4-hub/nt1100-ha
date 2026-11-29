@@ -678,3 +678,6 @@ Każda trasa w odpowiedziach (`route`, `routes`, lista tras, `ping`) ma pole `za
 **false** dla wyniku liczenia przez tablet albo ekran (`goto`, `loop`), podglądu wariantu i testu oraz dla klucza kolegi. `ping` dodaje je do obiektu
 `route` obok `id`, `version`, `name`, `km`. Aplikacja czyta `route.zapisana`; brak pola (trasy sprzed 1.7.12) traktuje jako fałsz. Trasa zapisana z planera
 zostaje zapisana po objeździe. Import GPX nie jest „z planera” (false).
+
+Klucz kolegi w logu dodatku (1.7.12): tylko liczba zapytań (jedna linia co 50 zapytań: imię i licznik) oraz typ błędu. Bez ścieżki, współrzędnych, celów,
+tekstu szukania i trasy. Dodatek nie ma dziennika dostępu HTTP. Trasy, ostatnie cele, ulubione i dziennik jazd klucz kolegi nie dotyka.

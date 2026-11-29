@@ -1401,7 +1401,10 @@ def kolega_obsluz(h, metoda, path, q, body, rec):
     """Wszystko, co wolno kluczowi kolegi (patrz wyżej); reszta 403."""
     if not kolega_limit(rec):
         return h.send(429, {"ok": False, "error": "za dużo zapytań, poczekaj minutę"}) or True
-    SRV.log("kolega %s: %s" % ((rec.get("imie") or rec["id"])[:20], path))
+    # 1.7.12: w logu tylko liczba zapytań (co 50.), bez ścieżki, współrzędnych, celów i trasy
+    n = _kolegi_stat.get(rec["id"], {}).get("zapytan", 0)
+    if n % 50 == 1:
+        SRV.log("kolega %s: %d zapytań" % ((rec.get("imie") or rec["id"])[:20], n))
     try:
         if metoda == "GET" and path == "/api/nav/ping":
             return h.send(200, {"ok": True, "kolega": True, "limit_na_minute": KOLEGA_NA_MINUTE}) or True
@@ -1434,7 +1437,7 @@ def kolega_obsluz(h, metoda, path, q, body, rec):
     except ValueError as e:
         return h.send(400, {"ok": False, "error": str(e)}) or True
     except Exception as e:  # noqa: BLE001
-        SRV.log("nawigacja (kolega):", path, e)
+        SRV.log("nawigacja (kolega): błąd %s" % type(e).__name__)      # bez treści błędu: bywa w niej adres z współrzędnymi
         return h.send(502, {"ok": False, "error": str(e)}) or True
     return h.send(403, {"ok": False, "error": "klucz kolegi: tylko liczenie tras (goto, loop, szukanie, pogoda)"}) or True
 

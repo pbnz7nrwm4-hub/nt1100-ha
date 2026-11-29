@@ -881,6 +881,17 @@ class NavServerTest(unittest.TestCase):
         po = json.dumps({"i": nv.index(), "recent": nv.state.get("recent"), "hist": nv.state.get("current_history"),
                          "screen": nv.state.get("screen"), "settings": nv.settings()}, sort_keys=True, default=str)
         self.assertEqual(przed, po)                                              # nic we wspólnym stanie (trasy, bieżąca, ostatnie, pozycja ekranu, ustawienia)
+        # 1.7.12: w logu tylko liczba zapytań: bez ścieżki, współrzędnych, celów, tekstu szukania
+        import unittest.mock as _mock
+        linie = []
+        with _mock.patch.object(srv, "log", lambda *a_: linie.append(" ".join(str(x) for x in a_))):
+            srv.navapi._kolegi_stat[kid]["zapytan"] = 50                     # następne zapytanie to 51.: wpada w „co 50.”
+            self.req(self.iu + "/api/nav/search?q=Sekretna+ulica+77&lat=50.12345&lon=19.54321", headers=K)
+            self.jpost(self.iu + "/api/nav/goto", {"dest_lat": 50.02345, "dest_lon": 19.93456, "dest_name": "Tajny cel", "start_lat": 50.001, "start_lon": 19.901}, K)
+        log = "\n".join(linie)
+        self.assertIn("zapytań", log)
+        for zakazane in ("search", "goto", "Sekretna", "Tajny", "50.12", "19.54", "50.02", "19.93", "/api/nav"):
+            self.assertNotIn(zakazane, log)
         # reszta zabroniona
         for metoda, sc, cialo in (("POST", "/api/nav/use", {"id": 1}), ("POST", "/api/nav/log", {}), ("POST", "/api/nav/kopia", {}),
                                   ("POST", "/api/nav/reroute", {"id": 1}), ("POST", "/api/nav/dom", {}), ("GET", "/api/nav/mapa/manifest.json", None),
