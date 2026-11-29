@@ -874,7 +874,7 @@ def page_post(h, path, q, body):
             if not body:
                 return h.send(400, {"error": "brak pliku"}) or True
             route = NAV.route_from_gpx(body, q.get("name", ""))
-            rid = NAV.store_route(route, True)
+            rid = NAV.store_route(route, True, zapisana=True)   # 1.7.13: import GPX = zapisana (jak z planera)
             NAV.note_current(rid)
             return h.send(200, {"id": rid, "route": route_summary(route)}) or True
         if path == "/api/nav/current":

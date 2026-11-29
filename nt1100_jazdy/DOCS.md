@@ -677,7 +677,7 @@ Zarządzanie (tylko klucz ekranu z sieci domowej, czyli Stacja): `POST /api/nav/
 Każda trasa w odpowiedziach (`route`, `routes`, lista tras, `ping`) ma pole `zapisana`: **true tylko dla trasy zapisanej z planera** (`POST /api/nav/send`),
 **false** dla wyniku liczenia przez tablet albo ekran (`goto`, `loop`), podglądu wariantu i testu oraz dla klucza kolegi. `ping` dodaje je do obiektu
 `route` obok `id`, `version`, `name`, `km`. Aplikacja czyta `route.zapisana`; brak pola (trasy sprzed 1.7.12) traktuje jako fałsz. Trasa zapisana z planera
-zostaje zapisana po objeździe. Import GPX nie jest „z planera” (false).
+zostaje zapisana po objeździe. Import GPX (`POST /api/nav/gpx`) też daje `zapisana: true` (od 1.7.13, decyzja Adriana).
 
 Klucz kolegi w logu dodatku (1.7.12): tylko liczba zapytań (jedna linia co 50 zapytań: imię i licznik) oraz typ błędu. Bez ścieżki, współrzędnych, celów,
 tekstu szukania i trasy. Dodatek nie ma dziennika dostępu HTTP. Trasy, ostatnie cele, ulubione i dziennik jazd klucz kolegi nie dotyka.

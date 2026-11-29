@@ -531,6 +531,7 @@ class NavServerTest(unittest.TestCase):
         rid = j["id"]
         r = j["route"]
         self.assertEqual(r["name"], "Z Kurvigera Łódź")
+        self.assertIs(r["zapisana"], True)                 # 1.7.13: import GPX liczy się jak zapis z planera
         self.assertAlmostEqual(r["km"], 2.0, places=1)
         self.assertEqual(r["source"], "gpx")
         self.assertEqual([w["name"] for w in r["waypoints"]], ["Przełęcz", "cel"])
