@@ -1440,13 +1440,11 @@ class NavServerTest(unittest.TestCase):
             self.assertEqual(code, 404)
             # gate closed: toggle; garage moving: stop (like the remote)
             calls.clear()
-            code, j = self.jpost(self.iu + "/api/nav/dom", {"which": "gate"}, {"X-Klucz": KEY})
-            self.assertEqual((code, j["service"]), (200, "cover.toggle"))
-            self.assertIn(("POST", "/core/api/services/cover/toggle", {"entity_id": "cover.brama"}), calls)
-            code, j = self.jpost(self.iu + "/api/nav/dom", {"which": "garage"}, {"X-Klucz": KEY})
-            self.assertEqual(j["service"], "cover.stop_cover")
-            code, j = self.jpost(self.iu + "/api/nav/dom", {"which": "okno"}, {"X-Klucz": KEY})
-            self.assertEqual(code, 400)
+            # 1.7.6: wstrzymane – nic nie trafia do HA
+            for which in ("gate", "garage"):
+                code, j = self.jpost(self.iu + "/api/nav/dom", {"which": which}, {"X-Klucz": KEY})
+                self.assertEqual(code, 403)
+            self.assertFalse([c for c in calls if "/services/" in c[1]])
             code, _ = self.jpost(self.iu + "/api/nav/dom", {"which": "gate"})
             self.assertEqual(code, 401)
         finally:

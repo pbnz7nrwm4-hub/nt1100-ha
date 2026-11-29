@@ -46,6 +46,10 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Zmiany w 1.7.6
+- Brama i garaż z ekranu (Apex, ekran 5") wstrzymane: `/api/nav/dom` odpowiada 403. Klucz ekranu trafia też do kolegów
+  przez kod QR, więc sterowanie domem wróci z osobną autoryzacją.
+
 ## Zmiany w 1.7.5
 
 Pole „Dokąd jedziesz?” nad mapą jest tylko do wybrania celu: znika, gdy start i cel są już wybrane, oraz w częściach Po drodze i Opcje (nie zasłania wtedy dymków miejsc).
