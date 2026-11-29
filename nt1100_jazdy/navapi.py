@@ -1553,6 +1553,9 @@ def screen_post(h, path, q, body):
             NAV.note_current(rid)
             return h.send(200, {"ok": True, "current": rid}) or True
         if path == "/api/nav/dom":
+            # 1.7.6: brama i garaż z ekranu wstrzymane (Adrian 29.11) – wrócą z osobną autoryzacją,
+            # bo klucz ekranu trafia też do kolegów (Apex, kod QR).
+            return h.send(403, {"ok": False, "error": "brama i garaż z ekranu wstrzymane"}) or True
             which = j.get("which")
             if which not in ("gate", "garage"):
                 return h.send(400, {"ok": False, "error": "zle dane"}) or True
