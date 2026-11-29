@@ -75,6 +75,17 @@ def silnik(url, a, b, timeout=40):
                         for i in p.get("instructions", []) if i.get("sign") not in (0, 4, 5)]}
 
 
+def przyciagnij(url, p, timeout=15):
+    """Punkt przesunięty na najbliższą drogę silnika (/nearest). Losowy punkt często leży w polu, a wtedy test mierzyłby
+    „brak drogi przy starcie”, nie różnicę tras. Gdy /nearest nie odpowiada, zostaje punkt wejściowy."""
+    try:
+        with urllib.request.urlopen("%s/nearest?point=%.6f,%.6f" % (url.rstrip("/"), p[0], p[1]), timeout=timeout) as f:
+            c = json.load(f)["coordinates"]
+        return (round(c[1], 6), round(c[0], 6))
+    except Exception:  # noqa: BLE001
+        return p
+
+
 def rdzen(narzedzie, core, a, b, timeout=120):
     try:
         w = subprocess.run([narzedzie, core, str(a[0]), str(a[1]), str(b[0]), str(b[1]), "1"],
@@ -116,6 +127,12 @@ def porownaj(nazwa, a, b, g, r):
     return w
 
 
+def opis_bledu(r):
+    """Błąd rdzenia z informacją, czy brakuje pliku komórki grafu (poza paczką), czy drogi w promieniu szukania."""
+    brak = [n for k in ("komorka_start", "komorka_cel") for n, ok in (r.get(k) or {}).items() if not ok]
+    return (r.get("error") or "") + (" (brak pliku grafu: %s)" % ", ".join(brak) if brak else "")
+
+
 def raport(wyniki, znaczniki):
     ok = [w for w in wyniki if "d_km" in w]
     czasy = sorted(w["rdzen"].get("ms", 0) for w in ok)
@@ -135,7 +152,7 @@ def raport(wyniki, znaczniki):
                 w["d_min"] * 100, w["wspolne"] * 100, w["rdzen"].get("ms", 0), w["stan"]))
         else:
             L.append("| %s | – | – | – | – | – | – | %s: %s |" % (
-                w["nazwa"], w["stan"], w["silnik"].get("error") or w["rdzen"].get("error") or ""))
+                w["nazwa"], w["stan"], w["silnik"].get("error") or opis_bledu(w["rdzen"])))
     L += ["", "## Manewry w parach stałych", ""]
     for w in wyniki:
         if w["nazwa"].startswith("los ") or "d_km" not in w:
@@ -166,7 +183,7 @@ def main():
             pass
     wyniki = []
     for nazwa, la, lo, lb, lob in pary(man["bbox"], a.ile, a.ziarno):
-        p, q = (la, lo), (lb, lob)
+        p, q = przyciagnij(a.silnik, (la, lo)), przyciagnij(a.silnik, (lb, lob))
         w = porownaj(nazwa, p, q, silnik(a.silnik, p, q), rdzen(a.narzedzie, a.core, p, q))
         wyniki.append(w)
         print("%-45s %s" % (nazwa, w["stan"]), flush=True)
