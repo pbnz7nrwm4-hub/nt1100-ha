@@ -38,10 +38,12 @@ class PoiExtra(unittest.TestCase):
         self.assertIsNone(build_map.poi_extra({"amenity": "fuel"}))
 
     def test_rodzaje_apex_20_25_trafiaja_bez_adresu_i_nazwy(self):
-        for tag, kind in (({"amenity": "toilets"}, 20), ({"amenity": "drinking_water"}, 21), ({"amenity": "pharmacy"}, 22),
-                          ({"amenity": "hospital"}, 23), ({"amenity": "atm"}, 24), ({"tourism": "camp_site"}, 25)):
-            self.assertEqual({"k": kind}, build_map.poi_extra(tag, kind), tag)
-        self.assertEqual({"addr": "Rynek 1, Pszczyna", "k": 20}, build_map.poi_extra({"amenity": "toilets", "addr:street": "Rynek", "addr:housenumber": "1", "addr:city": "Pszczyna"}, 20))
+        for tag, kind, nazwa in (({"amenity": "toilets"}, 20, "Toaleta"), ({"amenity": "drinking_water"}, 21, "Woda pitna"), ({"amenity": "pharmacy"}, 22, "Apteka"),
+                                 ({"amenity": "hospital"}, 23, "Szpital"), ({"amenity": "atm"}, 24, "Bankomat"), ({"tourism": "camp_site"}, 25, "Kemping")):
+            self.assertEqual({"name": nazwa, "k": kind}, build_map.poi_extra(tag, kind), tag)            # bez nazwy: nazwa z typu
+        self.assertEqual({"name": "Orlen Toalety", "k": 20}, build_map.poi_extra({"amenity": "toilets", "name": "Orlen Toalety"}, 20))
+        self.assertEqual({"name": "PKO BP", "k": 24}, build_map.poi_extra({"amenity": "atm", "operator": "PKO BP"}, 24))    # operator zamiast nazwy
+        self.assertEqual({"addr": "Rynek 1, Pszczyna", "name": "Toaleta", "k": 20}, build_map.poi_extra({"amenity": "toilets", "addr:street": "Rynek", "addr:housenumber": "1", "addr:city": "Pszczyna"}, 20))
         self.assertIsNone(build_map.poi_extra({"amenity": "parking"}, 19))               # parkingi nadal tylko z opłatą
         self.assertIsNone(build_map.poi_extra({"tourism": "hotel"}, 15))                 # pozostałe rodzaje bez adresu: bez zmian (tylko w indeksie nazw)
 
