@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 PAKIET = "pl.nt1100"
 MAX_APK = 300 << 20
@@ -587,6 +587,85 @@ class Apex:
                     pola.append([str(k)[:40], "" if v is None else str(v)[:200]])
         return {"ustawiony": True, "ok": True, "pola": pola}
 
+    # ---- budowa map przez agenta Maca (1.4.6): profil, Zbuduj, Opublikuj ze strony Stacji
+    def _agent_baza(self):
+        a = (self.ust().get("agentMapUrl") or "").rstrip("/")
+        if not a:
+            raise BladApex("Wpisz adres agenta map w sekcji Klucze (np. http://adres:8091/apex-mapy).", 409)
+        return a
+
+    def _agent_post(self, sciezka, pola):
+        """Agent przyjmuje formularze i odpowiada HTML-em; zwracamy jego zdanie bez znaczników."""
+        dane = urlencode(pola).encode()
+        if len(dane) > 3900:
+            raise BladApex("Za dużo pól dla agenta map.")
+        r = urllib.request.Request(self._agent_baza() + sciezka, data=dane,
+                                   headers={"Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            with urllib.request.urlopen(r, timeout=10) as f:
+                html = f.read(32 << 10).decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            if e.code == 403:
+                raise BladApex("Agent map nie wpuszcza Stacji (HTTP 403): Mac musi dopisać adres Stacji do listy dozwolonych.", 502)
+            raise BladApex("Agent map: HTTP %d" % e.code, 502)
+        except (urllib.error.URLError, OSError):
+            raise BladApex("Agent map nie odpowiada.", 502)
+        t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
+        t = re.sub(r"<[^>]+>", " ", t)
+        t = re.sub(r"\s+", " ", t.replace("&nbsp;", " ").replace("&amp;", "&")).strip()
+        m = re.search(r"(Zlecono[^.]*\.|Profil[^.]*\.)", t)
+        return (m.group(1) if m else t)[:240]
+
+    def mapy_stan(self):
+        """Stan agenta (status.json) + opublikowane wydania z publicznego katalogu + zapisany wybór na region."""
+        out = {"wybor": self.mapy_wybor(), "regiony": MAPY_REGIONY, "warstwy": MAPY_WARSTWY}
+        try:
+            adres = self.ust().get("agentStatusUrl") or (self._agent_baza() + "/status.json")
+            with urllib.request.urlopen(adres, timeout=6) as f:
+                out["agent"] = json.loads(f.read(256 << 10))
+        except BladApex as e:
+            out["agent_blad"] = str(e)
+        except (urllib.error.URLError, OSError, ValueError):
+            out["agent_blad"] = "agent map nie odpowiada"
+        try:
+            with urllib.request.urlopen(KATALOG_URL, timeout=6) as f:
+                k = json.loads(f.read(256 << 10))
+            out["opublikowane"] = [{x: m.get(x) for x in ("id", "nazwa", "data", "bytes", "url")}
+                                   for m in (k.get("mapy") or []) if isinstance(m, dict)]
+        except (urllib.error.URLError, OSError, ValueError):
+            out["katalog_blad"] = "nie udało się odczytać katalogu pobierania"
+        return out
+
+    def mapy_wybor(self):
+        return _wczytaj_json(os.path.join(self.kat, "mapy-wybor.json"), {})
+
+    def mapy_zapisz_profil(self, region, budynki, pola):
+        if region not in MAPY_REGIONY:
+            raise BladApex("Nieznany region.")
+        if budynki not in ("wyl", "uproszczone", "pelne"):
+            raise BladApex("Budynki: wyl, uproszczone albo pelne.")
+        znane = {w[0] for w in MAPY_WARSTWY}
+        wl = sorted({str(x) for x in (pola or []) if str(x) in znane})
+        w = self.mapy_wybor()
+        w[region] = {"budynki": budynki, "pola": wl, "zmieniono": _teraz()}
+        _zapisz_json(os.path.join(self.kat, "mapy-wybor.json"), w)
+        f = [("id", region), ("budynki", budynki)] + [(x, "tak") for x in wl]
+        return self._agent_post("/profil", f)
+
+    def mapy_akcja(self, op, region, potwierdzam):
+        if op not in ("buduj_wymus", "buduj", "wstrzymaj", "wznow", "publikuj"):
+            raise BladApex("Nieznane polecenie.")
+        f = [("op", op)]
+        if op not in ("wstrzymaj", "wznow"):
+            if region not in MAPY_REGIONY:
+                raise BladApex("Nieznany region.")
+            f.append(("id", region))
+        if op == "publikuj":
+            if potwierdzam is not True:
+                raise BladApex("Publikacja wymaga potwierdzenia.")
+            f.append(("potwierdzam", "tak"))
+        return self._agent_post("/akcja", f)
+
     # ---- stan usług
     def stan_uslug(self):
         out = {}
@@ -608,6 +687,50 @@ class Apex:
         self.kontakt = {"ts": _teraz(), "ip": ip, "wersja": m.group(1)[:30] if m else None,
                         "sciezka": urlsplit(h.path).path[:60]}
         _zapisz_json(os.path.join(self.kat, "kontakt.json"), self.kontakt)
+
+
+KATALOG_URL = "https://raw.githubusercontent.com/pbnz7nrwm4-hub/apex-pobieranie/main/katalog.json"
+MAPY_REGIONY = ["slask", "polska"]
+# (pole formularza agenta, nazwa, grupa, czy agent już je obsługuje). Pola „nowe” to propozycja nazw dla buildera Maca
+# (wybór Adriana 29.11); agent zapisuje tylko znane, nowe zaczną działać, gdy builder je przyjmie.
+MAPY_WARSTWY = [
+    ("poi_jedzenie", "Jedzenie (restauracje, kawiarnie, fast food)", "Miejsca", True),
+    ("poi_noclegi", "Noclegi (hotele, pensjonaty)", "Miejsca", True),
+    ("poi_widoki", "Punkty widokowe i piknik", "Miejsca", True),
+    ("poi_ladowarki", "Ładowarki", "Miejsca", True),
+    ("poi_moto", "Sklepy i warsztaty motocyklowe", "Miejsca", True),
+    ("poi_parkingi", "Parkingi", "Miejsca", True),
+    ("poi_swiatla", "Światła i fotoradary", "Drogi", True),
+    ("paliwo_marka", "Marki stacji paliw", "Miejsca", True),
+    ("parkingi_platne", "Parkingi płatne", "Miejsca", True),
+    ("znaki_v2", "Znaki drogowe (wersja 2)", "Drogi", True),
+    ("ciekawe", "Ciekawe miejsca", "Ciekawe", True),
+    ("ciekawe_zamki", "Zamki", "Ciekawe", True),
+    ("ciekawe_muzea", "Muzea", "Ciekawe", True),
+    ("ciekawe_widoki", "Widoki", "Ciekawe", True),
+    ("ciekawe_przyroda", "Przyroda", "Ciekawe", True),
+    ("ciekawe_zabytki", "Zabytki", "Ciekawe", True),
+    ("ciekawe_przelecze", "Przełęcze", "Ciekawe", True),
+    ("drzewa", "Drzewa (punkty)", "Przyroda", False),
+    ("szpalery", "Szpalery drzew", "Przyroda", False),
+    ("szczyty", "Szczyty", "Przyroda", False),
+    ("zrodla", "Źródła", "Przyroda", False),
+    ("znaki_stop", "Znaki STOP i ustąp pierwszeństwa", "Drogi", False),
+    ("przejazdy_kolejowe", "Przejazdy kolejowe", "Drogi", False),
+    ("szlabany", "Szlabany, bramy i słupki (trasowanie)", "Drogi", False),
+    ("tunele", "Tunele", "Drogi", False),
+    ("brody", "Brody", "Drogi", False),
+    ("promy", "Promy", "Drogi", False),
+    ("limity", "Ograniczenia prędkości", "Drogi", False),
+    ("pasy", "Pasy ruchu i pasy skrętu", "Drogi", False),
+    ("gruntowe", "Drogi gruntowe i szuter", "Drogi", False),
+    ("poi_bary", "Puby, bary i lodziarnie", "Miejsca", False),
+    ("poi_postoj", "Toalety i woda pitna", "Miejsca", False),
+    ("poi_uslugi", "Apteki, szpitale i bankomaty", "Miejsca", False),
+    ("poi_kemping", "Pola namiotowe", "Miejsca", False),
+    ("ciekawe_atrakcje", "Atrakcje i ruiny", "Ciekawe", False),
+    ("ciekawe_krzyze", "Krzyże i kapliczki przydrożne", "Ciekawe", False),
+]
 
 
 def _klucz_kopii(nazwa):
@@ -833,6 +956,14 @@ def _gui(h, metoda, path, q):
         return _plik(h, p, "application/json", os.path.getsize(p), m.group(1))
     if metoda == "GET" and r == "/agent-status":
         return _json(h, 200, A.agent_status())
+    if metoda == "GET" and r == "/mapy":
+        return _json(h, 200, A.mapy_stan())
+    if metoda == "POST" and r == "/mapy-profil":
+        d = _cialo(h)
+        return _json(h, 200, {"ok": True, "odp": A.mapy_zapisz_profil(str(d.get("region") or ""), str(d.get("budynki") or ""), d.get("pola"))})
+    if metoda == "POST" and r == "/mapy-akcja":
+        d = _cialo(h)
+        return _json(h, 200, {"ok": True, "odp": A.mapy_akcja(str(d.get("op") or ""), str(d.get("region") or ""), d.get("potwierdzam") is True)})
     if metoda == "GET" and r == "/mapa":
         return _json(h, 200, A.mapa())
     m = re.fullmatch(r"/uwaga-plik/([0-9]{10}-[0-9a-f]{8})/([0-3]\.(?:jpg|png))", r)
