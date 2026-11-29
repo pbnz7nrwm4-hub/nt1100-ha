@@ -29,6 +29,7 @@ a{color:var(--acc)}
 <aside>
  <h1>Podgląd mapy Apex</h1>
  <p class="note" id="info">Wczytuję paczkę ze Stacji…</p>
+ <p class="note" id="diag"></p>
  <div class="row"><button id="dz" class="on">Dzień</button><button id="nc">Noc</button><button id="moto" class="on">Motocykl</button><button id="auto">Samochód</button><button id="d3">Widok 3D</button></div>
  <p class="note">Ten sam styl i kafle co w Apex. Aplikacja dorysowuje sama tylko drzewa (pokazane tu tak samo), trasę i swoje znaczniki.</p>
  <h2 class="note" style="font-weight:700">Warstwy paczki</h2>
@@ -64,8 +65,20 @@ function dodajDrzewa(){const src=Object.keys(map.getStyle().sources).find(s=>(ma
  map.addLayer({id:"apex-trees",type:"symbol",source:src,"source-layer":"tree",minzoom:15.5,
   layout:{"icon-image":"apex-tree","icon-allow-overlap":true,"icon-ignore-placement":true,"icon-pitch-alignment":"viewport","icon-rotation-alignment":"viewport","icon-anchor":"bottom",
   "icon-size":["interpolate",["linear"],["zoom"],15.5,0.25,17,0.4,19,0.65]}})}
+// Sprawdzenie kafli wprost: nagłówek PMTiles z map.zip (zakres bajtów), zakres zoomu i obszar paczki; błędy mapy na stronie.
+async function diagnoza(){const d=$("#diag");try{
+ const r=await fetch("/api/apex/podglad/map.pmtiles",{headers:{Range:"bytes=0-126"},cache:"no-store"});
+ const b=new Uint8Array(await r.arrayBuffer());const magia=String.fromCharCode(...b.slice(0,7));
+ if(r.status!==206)throw new Error("Stacja nie obsłużyła zakresu bajtów (HTTP "+r.status+", "+b.length+" B) – serwer pośredni może psuć Range");
+ if(magia!=="PMTiles")throw new Error("Początek pliku kafli to nie PMTiles (zły offset w map.zip?)");
+ const h=await new pmtiles.PMTiles(location.origin+"/api/apex/podglad/map.pmtiles").getHeader();
+ d.textContent="Kafle OK: PMTiles v"+h.specVersion+", zoom "+h.minZoom+"–"+h.maxZoom+", typ "+h.tileType+", kompresja "+h.tileCompression+".";
+ if(map&&!location.hash&&h.centerLon)map.jumpTo({center:[h.centerLon,h.centerLat],zoom:Math.max(h.centerZoom||0,12)});
+}catch(e){d.innerHTML='<span class="msg">Kafle: '+esc(e.message)+"</span>"}}
 async function start(){try{const st=await wczytaj();
- if(!map){map=new maplibregl.Map({container:"map",style:st,center:[19.02,50.26],zoom:13,hash:true,maxPitch:70});map.addControl(new maplibregl.NavigationControl());map.on("style.load",()=>{dodajDrzewa();warstwy()})}
+ if(!map){map=new maplibregl.Map({container:"map",style:st,center:[19.02,50.26],zoom:13,hash:true,maxPitch:70});map.addControl(new maplibregl.NavigationControl());
+  map.on("error",e=>{const t=(e.error&&e.error.message)||String(e.error||"błąd");$("#diag").innerHTML='<span class="msg">Mapa: '+esc(t)+"</span>";console.error(e.error)});
+  diagnoza();map.on("style.load",()=>{dodajDrzewa();warstwy()})}
  else map.setStyle(st)}catch(e){$("#info").innerHTML='<span class="msg">'+esc(e.message)+"</span>"}}
 const prz=(a,b,f)=>{$(a).onclick=()=>{$(a).classList.add("on");$(b).classList.remove("on");f();start()}};
 prz("#dz","#nc",()=>NOC=false);prz("#nc","#dz",()=>NOC=true);prz("#moto","#auto",()=>TRYB="moto");prz("#auto","#moto",()=>TRYB="car");
