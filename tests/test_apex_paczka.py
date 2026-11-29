@@ -37,6 +37,14 @@ class PoiExtra(unittest.TestCase):
         self.assertEqual({"addr": "Pszczyna"}, build_map.poi_extra({"amenity": "fuel", "addr:city": "Pszczyna"}))
         self.assertIsNone(build_map.poi_extra({"amenity": "fuel"}))
 
+    def test_rodzaje_apex_20_25_trafiaja_bez_adresu_i_nazwy(self):
+        for tag, kind in (({"amenity": "toilets"}, 20), ({"amenity": "drinking_water"}, 21), ({"amenity": "pharmacy"}, 22),
+                          ({"amenity": "hospital"}, 23), ({"amenity": "atm"}, 24), ({"tourism": "camp_site"}, 25)):
+            self.assertEqual({"k": kind}, build_map.poi_extra(tag, kind), tag)
+        self.assertEqual({"addr": "Rynek 1, Pszczyna", "k": 20}, build_map.poi_extra({"amenity": "toilets", "addr:street": "Rynek", "addr:housenumber": "1", "addr:city": "Pszczyna"}, 20))
+        self.assertIsNone(build_map.poi_extra({"amenity": "parking"}, 19))               # parkingi nadal tylko z opłatą
+        self.assertIsNone(build_map.poi_extra({"tourism": "hotel"}, 15))                 # pozostałe rodzaje bez adresu: bez zmian (tylko w indeksie nazw)
+
     def test_plik_ma_klucz_wspolrzednych_mapy(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "poi.json")
