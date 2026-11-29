@@ -484,5 +484,96 @@ class Apex(unittest.TestCase):
         self.assertTrue(a.zaloguj("1234", "10.0.0.6"))  # inny adres nie jest zablokowany
 
 
+class MapaNaStacji(unittest.TestCase):
+    """1.4.7: adres agenta map (domyślny, normalizacja) i pobranie opublikowanej mapy z katalogu na Stację."""
+
+    @staticmethod
+    def zip_z_mapa(rozmiar=3000):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
+            z.writestr("map.pmtiles", os.urandom(rozmiar))
+            z.writestr("poi.json", "[]")
+        return b.getvalue()
+
+    def serwer(self, dane, katalog):
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(h):
+                if h.path == "/katalog.json":
+                    cialo = json.dumps(katalog(h.server.server_port)).encode()
+                    h.send_response(200); h.send_header("Content-Length", str(len(cialo))); h.end_headers(); h.wfile.write(cialo); return
+                if h.path in dane:
+                    d = dane[h.path]
+                    h.send_response(200); h.send_header("Content-Length", str(len(d))); h.end_headers(); h.wfile.write(d); return
+                h.send_response(404); h.end_headers()
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return srv
+
+    def test_adres_agenta_domyslny_i_z_dopisanym_apex_mapy(self):
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-ag-"))
+        self.assertEqual(apex.AGENT_DOMYSLNY, a._agent_baza())
+        for wpisany, oczekiwany in (("http://192.168.1.31:8091", "http://192.168.1.31:8091/apex-mapy"),
+                                    ("http://192.168.1.31:8091/", "http://192.168.1.31:8091/apex-mapy"),
+                                    ("http://mac:8091/apex-mapy/", "http://mac:8091/apex-mapy")):
+            u = a.ust(); u["agentMapUrl"] = wpisany; a.zapisz_ust(u)
+            self.assertEqual(oczekiwany, a._agent_baza(), wpisany)
+        u = a.ust(); u["agentMapUrl"] = "ftp://x"; a.zapisz_ust(u)
+        with self.assertRaises(apex.BladApex):
+            a._agent_baza()
+
+    def test_pobranie_mapy_z_katalogu_atomowo_i_z_sha(self):
+        zip_ = self.zip_z_mapa()
+        c1, c2 = zip_[:1700], zip_[1700:]
+        sha = lambda b: __import__("hashlib").sha256(b).hexdigest()
+        kat = lambda port: {"mapy": [{"id": "polska", "nazwa": "Polska", "data": "2026-11-30", "bytes": len(zip_), "sha256": sha(zip_),
+                                      "url": "https://github.com/x/y/releases/download/mapa-polska-2026-11-30/apex-polska.zip",
+                                      "czesci": [{"url": "https://x/c1", "bytes": len(c1), "sha256": sha(c1)}, {"url": "https://x/c2", "bytes": len(c2), "sha256": sha(c2)}]}]}
+        srv = self.serwer({"/c1": c1, "/c2": c2}, kat)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mp-"))
+        orig = (apex.KATALOG_URL, urllib.request.urlopen)
+        baza = "http://127.0.0.1:%d" % srv.server_port
+        otworz = urllib.request.urlopen
+        # katalog i części „z GitHuba” idą na lokalny serwer (adresy https w katalogu przepisane na lokalne)
+        def przez(r, timeout=None):
+            adres = r if isinstance(r, str) else r.full_url
+            if adres == apex.KATALOG_URL:
+                adres = baza + "/katalog.json"
+            elif adres.startswith("https://x/"):
+                adres = baza + "/" + adres.rsplit("/", 1)[1]
+            return otworz(urllib.request.Request(adres, headers=({} if isinstance(r, str) else dict(r.header_items()))), timeout=timeout)
+        apex.urllib.request.urlopen = przez
+        self.addCleanup(lambda: setattr(apex.urllib.request, "urlopen", otworz))
+        self.assertIsNone(a.mapa_oferta())
+        self.assertIn("jest na Stacji", a.mapa_pobierz("polska"))
+        o = a.mapa_oferta()
+        self.assertEqual((sha(zip_), len(zip_), "Polska", "2026-11-30", "mapa-polska-2026-11-30"), (o["sha256"], o["bytes"], o["region"], o["built"], o["release"]))
+        self.assertEqual("gotowa", a.mapa_na_stacji()["pobieranie"]["stan"])
+        self.assertFalse(os.path.exists(os.path.join(a.mapa_kat, "map.zip.pobieranie")))
+        self.assertIn("aktualna", a.mapa_pobierz("polska"))     # ta sama paczka: bez ponownego pobierania
+
+    def test_zla_suma_czesci_nie_podmienia_mapy(self):
+        zip_ = self.zip_z_mapa()
+        sha = lambda b: __import__("hashlib").sha256(b).hexdigest()
+        kat = lambda port: {"mapy": [{"id": "polska", "nazwa": "Polska", "data": "2026-11-30", "bytes": len(zip_), "sha256": sha(zip_),
+                                      "url": "https://x/c1", "czesci": [{"url": "https://x/c1", "bytes": len(zip_), "sha256": sha(b"inne")}]}]}
+        srv = self.serwer({"/c1": zip_}, kat)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mz-"))
+        otworz = urllib.request.urlopen
+        baza = "http://127.0.0.1:%d" % srv.server_port
+        def przez(r, timeout=None):
+            adres = r if isinstance(r, str) else r.full_url
+            adres = baza + "/katalog.json" if adres == apex.KATALOG_URL else baza + "/" + adres.rsplit("/", 1)[1]
+            return otworz(urllib.request.Request(adres), timeout=timeout)
+        apex.urllib.request.urlopen = przez
+        self.addCleanup(lambda: setattr(apex.urllib.request, "urlopen", otworz))
+        with self.assertRaises(apex.BladApex):
+            a.mapa_pobierz("polska")
+        self.assertIsNone(a.mapa_oferta())
+        self.assertEqual("blad", a.mapa_na_stacji()["pobieranie"]["stan"])
+        self.assertEqual([], [f for f in os.listdir(a.mapa_kat) if f.startswith("map.zip")])
+
+
 if __name__ == "__main__":
     unittest.main()
