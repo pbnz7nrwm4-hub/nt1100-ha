@@ -3,5 +3,5 @@ Style `apex-style-*.json` w tym katalogu są **generowane** przez `tools/apex/mk
 Nie edytuj ich ręcznie: zmień mkstyles.py i wygeneruj ponownie (`python3 tools/apex/mkstyles.py KATALOG`, pliki `style-*.json`
 kopiuj jako `apex-style-*.json`).
 
-29.11: po wygenerowaniu stylów uruchom `python3 silnik-tras/apex-style-dodatki.py` – dokłada warstwy z profilu map
+Kolejność: 1. `mkstyles.py` (style-*.json → apex-style-*.json), 2. **zawsze potem** `python3 silnik-tras/apex-style-dodatki.py` (29.11) – dokłada warstwy z profilu map
 (gruntowe, tunele, promy, znaki, szczyty, źródła; prefiks `dod-`).

@@ -2,12 +2,14 @@
 """Dodatki do paczki mapy Apex: poi.json (adres i podtyp miejsc), ciekawe.json (Wikipedia), opis w manifest.json.
 
     apex-dodatki.py KATALOG_PACZKI [--poi apex-poi.json] [--miejsca miejsca.json] [--region "Polska"]
-                    [--bbox S,W,N,E | --pbf region.osm.pbf] [--grupy zamki,muzea | -] [--raport raport.json] [--kafle liczby.json] [--czasy '{"kafle":120}']
+                    [--bbox S,W,N,E | --pbf region.osm.pbf] [--grupy zamki,muzea | -] [--osm-ciekawe plik.jsonl --osm-grupy atrakcje,krzyze] [--raport raport.json] [--kafle liczby.json] [--czasy '{"kafle":120}']
 
 --bbox / --pbf przycinają ciekawe miejsca do obszaru paczki (--pbf: prostokąt z nagłówka pliku, `osmium fileinfo`);
 bez żadnego z nich ciekawe miejsca nie są przycinane (cała mapa, np. Polska).
 --grupy ogranicza ciekawe miejsca do wybranych grup („-” = bez ciekawych); limit wpisów MAPA_APEX_CIEKAWE_MAKS (domyślnie 20000): przy
 przekroczeniu zostają miejsca z najdłuższym artykułem, a w raporcie jest ostrzeżenie (żadnego cichego ucięcia).
+--osm-ciekawe + --osm-grupy dokładają ciekawe miejsca wprost z OSM (geojsonseq z `osmium export`): `atrakcje` = tourism=attraction
+i historic=ruins, `krzyze` = historic=wayside_cross (bez opisu z Wikipedii; przy limicie odpadają jako pierwsze).
 --raport zapisuje raport budowy: liczby (kafle, miejsca wg rodzaju, ciekawe wg grup), rozmiary, czasy, ostrzeżenia.
 
 Brak pliku źródłowego nie jest błędem: paczka powstaje bez danego dodatku, a aplikacja zachowuje się jak dotąd.
@@ -72,6 +74,47 @@ def ciekawe(miejsca, bbox=None, grupy=None):
     return out
 
 
+def srodek(g):
+    """Środek geometrii GeoJSON (Point, linia, wielokąt: średnia wierzchołków pierwszego pierścienia) jako (lat, lon) albo None."""
+    t, c = g.get("type"), g.get("coordinates")
+    if not c: return None
+    if t == "Point": return (c[1], c[0])
+    if t == "LineString": pts = c
+    elif t == "Polygon": pts = c[0]
+    elif t == "MultiPolygon": pts = c[0][0]
+    else: return None
+    if t != "LineString" and len(pts) > 1 and pts[0] == pts[-1]: pts = pts[:-1]      # bez powtórzonego punktu zamykającego
+    if not pts: return None
+    return (sum(p[1] for p in pts) / len(pts), sum(p[0] for p in pts) / len(pts))
+
+
+def ciekawe_osm(sciezka, grupy):
+    """Ciekawe miejsca z OSM dla grup z `grupy` (atrakcje, krzyze); wiersze jak w ciekawe(): n, lat, lon, k, t."""
+    out = []
+    with open(sciezka, encoding="utf-8") as f:
+        for ln in f:
+            ln = ln.strip().lstrip("\x1e")
+            if not ln: continue
+            try:
+                ft = json.loads(ln)
+            except ValueError:
+                continue
+            p, g = ft.get("properties") or {}, ft.get("geometry") or {}
+            if p.get("historic") == "wayside_cross":
+                k, nazwa = "krzyze", (p.get("name:pl") or p.get("name") or "Krzyż przydrożny")
+            elif p.get("tourism") == "attraction":
+                k, nazwa = "atrakcje", (p.get("name:pl") or p.get("name") or "Atrakcja")
+            elif p.get("historic") == "ruins":
+                k, nazwa = "atrakcje", (p.get("name:pl") or p.get("name") or "Ruiny")
+            else:
+                continue
+            if k not in grupy: continue
+            c = srodek(g)
+            if c is None: continue
+            out.append({"n": str(nazwa)[:150], "lat": round(c[0], 5), "lon": round(c[1], 5), "k": k, "t": ""})
+    return out
+
+
 def ogranicz(rows, maks):
     """Limit wpisów: zostają miejsca z najdłuższym artykułem (pole d w źródle zniknęło w ciekawe(), więc wg długości opisu); zwraca (rows, ucięte)."""
     if len(rows) <= maks:
@@ -106,10 +149,13 @@ def main():
         with open(miejsca, encoding="utf-8") as f:
             wszystkie = json.load(f).get("miejsca") or []
         rows = ciekawe(wszystkie, bbox, grupy)
+        osm_grupy = set(x for x in arg("--osm-grupy").split(",") if x) if arg("--osm-ciekawe") else set()
+        if osm_grupy and os.path.isfile(arg("--osm-ciekawe")):
+            rows += ciekawe_osm(arg("--osm-ciekawe"), osm_grupy)
         wg = {}
         for r in rows:
             wg[r["k"]] = wg.get(r["k"], 0) + 1
-        maks = int(os.environ.get("MAPA_APEX_CIEKAWE_MAKS", "20000"))
+        maks = int(os.environ.get("MAPA_APEX_CIEKAWE_MAKS", "80000" if osm_grupy else "20000"))
         rows, ucieto = ogranicz(rows, maks)
         raport["ciekawe"] = {"wpisow": len(rows), "z_zrodla": len(wszystkie), "wedlug_grup": wg, "ucietych": ucieto,
                              "grupy": sorted(grupy) if grupy is not None else "wszystkie"}

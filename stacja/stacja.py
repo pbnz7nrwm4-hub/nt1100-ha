@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import apex  # 1.2.0: serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu)
 
-WERSJA = "1.4.6"
+WERSJA = "1.4.8"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 BUDOWY = os.path.join(KAT, "budowy")
 DZIENNIKI = os.path.join(KAT, "dzienniki")
@@ -684,6 +684,7 @@ def main():
     komunikat("Stacja uruchomiona.")
     if os.environ.get("STACJA_PETLA", "1") == "1":
         threading.Thread(target=petla_budow, daemon=True).start()
+        threading.Thread(target=apex.A.petla_mapy, daemon=True).start()     # 1.4.7: nowsza mapa z katalogu sama trafia na Stację
     ThreadingHTTPServer(("0.0.0.0", a.port_www), H).serve_forever()
 
 

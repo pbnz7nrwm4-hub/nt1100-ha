@@ -17,6 +17,134 @@
    }
   },
   {
+   "source": "apex",
+   "source-layer": "tlo_morze",
+   "maxzoom": 9,
+   "id": "dod-tlo-morze",
+   "type": "fill",
+   "paint": {
+    "fill-color": "#a4d3f5"
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "tlo_jezioro",
+   "maxzoom": 9,
+   "id": "dod-tlo-jezioro",
+   "type": "fill",
+   "paint": {
+    "fill-color": "#a4d3f5"
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "tlo_rzeka",
+   "maxzoom": 9,
+   "id": "dod-tlo-rzeka",
+   "type": "line",
+   "paint": {
+    "line-color": "#a4d3f5",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     3,
+     0.5,
+     8,
+     [
+      "case",
+      [
+       "<=",
+       [
+        "get",
+        "r"
+       ],
+       4
+      ],
+      2,
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "tlo_brzeg",
+   "maxzoom": 9,
+   "id": "dod-tlo-brzeg",
+   "type": "line",
+   "paint": {
+    "line-color": "#4a90c8",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     0,
+     0.6,
+     8,
+     1.2
+    ]
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "tlo_granica",
+   "maxzoom": 9,
+   "id": "dod-tlo-granica",
+   "type": "line",
+   "paint": {
+    "line-color": "#8c6f9c",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     0,
+     0.8,
+     8,
+     2.2
+    ],
+    "line-dasharray": [
+     5,
+     2
+    ]
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "tlo_droga",
+   "maxzoom": 9,
+   "id": "dod-tlo-droga",
+   "type": "line",
+   "paint": {
+    "line-color": "#e0a95a",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     3,
+     0.6,
+     8,
+     2
+    ]
+   }
+  },
+  {
    "id": "landcover",
    "type": "fill",
    "source": "apex",
@@ -169,6 +297,77 @@
      2.8,
      18,
      19.4
+    ]
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "roads",
+   "id": "dod-gruntowe",
+   "type": "line",
+   "minzoom": 12,
+   "filter": [
+    "==",
+    [
+     "get",
+     "unpaved"
+    ],
+    1
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#a07a4e",
+    "line-dasharray": [
+     2,
+     2
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     1.2,
+     18,
+     5
+    ]
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "roads",
+   "id": "dod-tunele",
+   "type": "line",
+   "minzoom": 12,
+   "filter": [
+    "==",
+    [
+     "get",
+     "tunnel"
+    ],
+    1
+   ],
+   "paint": {
+    "line-color": "#f6f3ec",
+    "line-opacity": 0.55,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.6
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     4,
+     18,
+     30
     ]
    }
   },
@@ -431,77 +630,6 @@
      3.2,
      18,
      30.0
-    ]
-   }
-  },
-  {
-   "source": "apex",
-   "source-layer": "roads",
-   "id": "dod-gruntowe",
-   "type": "line",
-   "minzoom": 12,
-   "filter": [
-    "==",
-    [
-     "get",
-     "unpaved"
-    ],
-    1
-   ],
-   "layout": {
-    "line-cap": "butt"
-   },
-   "paint": {
-    "line-color": "#a07a4e",
-    "line-dasharray": [
-     2,
-     2
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     12,
-     1.2,
-     18,
-     5
-    ]
-   }
-  },
-  {
-   "source": "apex",
-   "source-layer": "roads",
-   "id": "dod-tunele",
-   "type": "line",
-   "minzoom": 12,
-   "filter": [
-    "==",
-    [
-     "get",
-     "tunnel"
-    ],
-    1
-   ],
-   "paint": {
-    "line-color": "#f6f3ec",
-    "line-opacity": 0.55,
-    "line-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     12,
-     4,
-     18,
-     30
     ]
    }
   },
@@ -845,6 +973,97 @@
    }
   },
   {
+   "id": "dod-brzeg",
+   "type": "line",
+   "source": "apex",
+   "source-layer": "wybrzeze",
+   "maxzoom": 11,
+   "paint": {
+    "line-color": "#4a90c8",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     0,
+     0.8,
+     10,
+     2
+    ]
+   }
+  },
+  {
+   "id": "dod-granica-woj",
+   "type": "line",
+   "source": "apex",
+   "source-layer": "granica",
+   "minzoom": 4,
+   "maxzoom": 11,
+   "filter": [
+    "==",
+    [
+     "get",
+     "lvl"
+    ],
+    4
+   ],
+   "paint": {
+    "line-color": "#8c6f9c",
+    "line-opacity": 0.8,
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     4,
+     0.6,
+     10,
+     1.4
+    ],
+    "line-dasharray": [
+     4,
+     2
+    ]
+   }
+  },
+  {
+   "id": "dod-granica-kraj",
+   "type": "line",
+   "source": "apex",
+   "source-layer": "granica",
+   "maxzoom": 11,
+   "filter": [
+    "==",
+    [
+     "get",
+     "lvl"
+    ],
+    2
+   ],
+   "paint": {
+    "line-color": "#8c6f9c",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     0,
+     1,
+     10,
+     3
+    ]
+   }
+  },
+  {
    "id": "dod-promy",
    "type": "line",
    "source": "apex",
@@ -1092,6 +1311,51 @@
     "circle-color": "#4a90c8",
     "circle-stroke-color": "#ffffff",
     "circle-stroke-width": 1.5
+   }
+  },
+  {
+   "source": "apex",
+   "source-layer": "tlo_miasto",
+   "maxzoom": 9,
+   "id": "dod-tlo-miasta",
+   "type": "symbol",
+   "layout": {
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-allow-overlap": false,
+    "text-field": [
+     "get",
+     "name"
+    ],
+    "text-size": [
+     "case",
+     [
+      ">=",
+      [
+       "get",
+       "pop"
+      ],
+      1000000
+     ],
+     14,
+     [
+      ">=",
+      [
+       "get",
+       "pop"
+      ],
+      250000
+     ],
+     12,
+     10
+    ],
+    "text-letter-spacing": 0.05
+   },
+   "paint": {
+    "text-color": "#5d5a55",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 2
    }
   },
   {

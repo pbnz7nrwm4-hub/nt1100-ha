@@ -24,6 +24,7 @@ def modul(nazwa, plik):
 dodatki = modul("apex_dodatki", "apex-dodatki.py")
 publikuj = modul("apex_publikuj", "apex-publikuj.py")
 prep = modul("apex_prep_vector", "apex-prep-vector.py")
+ne = modul("apex_ne_prep", "apex-ne-prep.py")
 
 
 class PoiExtra(unittest.TestCase):
@@ -44,6 +45,241 @@ class PoiExtra(unittest.TestCase):
         self.assertEqual(2, n)
         self.assertEqual({"latE6": 49000000, "lonE6": 18000000, "addr": "A 1"}, rows[0])
         self.assertEqual({"latE6": 50123456, "lonE6": 19000001, "sub": "cafe"}, rows[1])
+
+
+class PolaProfilu(unittest.TestCase):
+    """29.11: nowe pola profilu (drzewa, szpalery, znaki, promy, szczyty, źródła, atrybuty dróg, barierki w grafie, poi dodatkowe, ciekawe z OSM)."""
+
+    def uruchom(self, rodzaj, cechy, **env):
+        with tempfile.TemporaryDirectory() as d:
+            we, wy = os.path.join(d, "we.jsonl"), os.path.join(d, "wy.jsonl")
+            Path(we).write_text("\n".join(json.dumps({"type": "Feature", "properties": p, "geometry": g}) for p, g in cechy) + "\n", encoding="utf-8")
+            zapas = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                prep.main(rodzaj, we, wy)
+            finally:
+                for k, v in zapas.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            return [json.loads(x) for x in Path(wy).read_text(encoding="utf-8").splitlines()]
+
+    LINIA_100M = {"type": "LineString", "coordinates": [[19.0, 50.0], [19.0 + 100 / (111320 * __import__("math").cos(__import__("math").radians(50.0))), 50.0]]}
+
+    def test_drzewa_punkty_bez_atrybutow(self):
+        r = self.uruchom("tree", [({"natural": "tree", "species": "Quercus"}, {"type": "Point", "coordinates": [19.0, 50.0]})])
+        self.assertEqual([{}], [f["properties"] for f in r])
+        self.assertEqual("Point", r[0]["geometry"]["type"])
+
+    def test_szpaler_punkty_co_12_m(self):
+        r = self.uruchom("tree", [({"natural": "tree_row"}, self.LINIA_100M)], APEX_SZPALERY="1")
+        self.assertTrue(8 <= len(r) <= 10, len(r))
+        self.assertEqual(0, len(self.uruchom("tree", [({"natural": "tree_row"}, self.LINIA_100M)], APEX_SZPALERY="0")))
+
+    def test_drzewa_tylko_w_pasie_od_drog(self):
+        with tempfile.TemporaryDirectory() as d:
+            drogi = os.path.join(d, "roads.jsonl")
+            Path(drogi).write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[19.0, 50.0], [19.01, 50.0]]}}) + "\n")
+            blisko, daleko = [19.005, 50.0005], [19.005, 50.01]      # ok. 55 m i ok. 1,1 km od drogi
+            cechy = [({"natural": "tree"}, {"type": "Point", "coordinates": blisko}), ({"natural": "tree"}, {"type": "Point", "coordinates": daleko})]
+            r = self.uruchom("tree", cechy, APEX_DRZEWA_PAS_M="150", APEX_ROADS_JSONL=drogi)
+            self.assertEqual([blisko], [f["geometry"]["coordinates"] for f in r])
+            self.assertEqual(2, len(self.uruchom("tree", cechy)))
+
+    def test_znaki_ford_i_srodek_linii(self):
+        cechy = [({"highway": "stop"}, {"type": "Point", "coordinates": [19, 50]}), ({"highway": "give_way"}, {"type": "Point", "coordinates": [19.1, 50]}),
+                 ({"railway": "level_crossing"}, {"type": "Point", "coordinates": [19.2, 50]}),
+                 ({"highway": "track", "ford": "yes"}, {"type": "LineString", "coordinates": [[19.3, 50], [19.3005, 50], [19.301, 50]]})]
+        r = self.uruchom("znaki", cechy)
+        self.assertEqual(["stop", "give_way", "level_crossing", "ford"], [f["properties"]["k"] for f in r])
+        self.assertEqual("Point", r[3]["geometry"]["type"])
+
+    def test_promy_szczyty_zrodla(self):
+        self.assertEqual([{"k": "ferry", "name": "Prom"}], [f["properties"] for f in self.uruchom("ferry", [({"route": "ferry", "name": "Prom"}, self.LINIA_100M)])])
+        r = self.uruchom("poi", [({"natural": "peak", "name": "Szczyt", "ele": "1234.5"}, {"type": "Point", "coordinates": [19, 50]}),
+                                 ({"natural": "spring"}, {"type": "Point", "coordinates": [19.1, 50]})])
+        self.assertEqual({"natural": "peak", "name": "Szczyt", "ele": 1234}, r[0]["properties"])
+        self.assertEqual({"natural": "spring", "name": ""}, r[1]["properties"])
+
+    def test_atrybuty_drog_tylko_gdy_wlaczone(self):
+        droga = ({"highway": "primary", "tunnel": "yes", "maxspeed": "70", "lanes": "3", "turn:lanes": "left|through|right", "surface": "gravel", "name": "X"}, self.LINIA_100M)
+        gol = self.uruchom("roads", [droga])[0]["properties"]
+        for k in ("tunnel", "maxspeed", "lanes", "turn:lanes", "unpaved"):
+            self.assertNotIn(k, gol)
+        pe = self.uruchom("roads", [droga], APEX_ROADS_ATTR="tunele,limity,pasy,gruntowe")[0]["properties"]
+        self.assertEqual((1, 70, 3, "left|through|right", 1), (pe["tunnel"], pe["maxspeed"], pe["lanes"], pe["turn:lanes"], pe["unpaved"]))
+        czesc = self.uruchom("roads", [droga], APEX_ROADS_ATTR="limity")[0]["properties"]
+        self.assertEqual((70, False), (czesc["maxspeed"], "lanes" in czesc))
+        nc = self.uruchom("roads", [({"highway": "primary", "maxspeed": "PL:urban"}, self.LINIA_100M)], APEX_ROADS_ATTR="limity")[0]["properties"]
+        self.assertNotIn("maxspeed", nc)
+
+    def test_poi_dodatkowe_i_bary_zalezne_od_profilu(self):
+        import subprocess
+        kod = ("import build_map as b; t = {kv[1] for kv, _ in b.POI_TAGS}; "
+               "print(','.join(sorted(t & {'bar','pub','ice_cream','toilets','drinking_water','pharmacy','hospital','atm','camp_site'})))")
+        def poi(**env):
+            e = {k: v for k, v in os.environ.items() if not k.startswith("MAPA_")}
+            e.update(env)
+            return subprocess.run([sys.executable, "-c", kod], cwd=SILNIK, capture_output=True, text=True, env=e).stdout.strip()
+        self.assertEqual("", poi())
+        self.assertEqual("bar,ice_cream,pub", poi(MAPA_APEX_POI="/tmp/x"))
+        self.assertEqual("", poi(MAPA_APEX_POI="/tmp/x", MAPA_APEX_BARY="0"))
+        self.assertEqual("atm,bar,camp_site,drinking_water,hospital,ice_cream,pharmacy,pub,toilets",
+                         poi(MAPA_APEX_POI="/tmp/x", MAPA_APEX_POI_DODATKOWE="postoj,uslugi,kemping"))
+
+    def test_szlaban_oznacza_krawedz_grafu(self):
+        self.assertEqual(128, build_map.G_BARRIER)
+
+    def test_ciekawe_z_osm(self):
+        with tempfile.TemporaryDirectory() as d:
+            pl = os.path.join(d, "c.jsonl")
+            Path(pl).write_text("\n".join(json.dumps(x) for x in [
+                {"type": "Feature", "properties": {"historic": "wayside_cross"}, "geometry": {"type": "Point", "coordinates": [19.0, 50.0]}},
+                {"type": "Feature", "properties": {"tourism": "attraction", "name": "Wieża"}, "geometry": {"type": "Polygon", "coordinates": [[[19, 50], [19.002, 50], [19.002, 50.002], [19, 50.002], [19, 50]]]}},
+                {"type": "Feature", "properties": {"historic": "ruins"}, "geometry": {"type": "Point", "coordinates": [19.5, 50.5]}},
+                {"type": "Feature", "properties": {"historic": "memorial"}, "geometry": {"type": "Point", "coordinates": [19.6, 50.6]}}]) + "\n")
+            wsz = dodatki.ciekawe_osm(pl, {"atrakcje", "krzyze"})
+            self.assertEqual(3, len(wsz))                                   # pomnik pominięty
+            self.assertEqual({"krzyze", "atrakcje"}, {r["k"] for r in wsz})
+            wiez = [r for r in wsz if r["n"] == "Wieża"][0]
+            self.assertEqual([50.001, 19.001], [round(wiez["lat"], 4), round(wiez["lon"], 4)])
+            self.assertEqual(["krzyze"], [r["k"] for r in dodatki.ciekawe_osm(pl, {"krzyze"})])
+            self.assertEqual([], dodatki.ciekawe_osm(pl, set()))
+
+
+class Przeglad(unittest.TestCase):
+    """29.11: kafle przeglądowe z0–z5 (granice kraju i województw, linia brzegowa, duże jeziora, główne miasta)."""
+
+    uruchom = PolaProfilu.uruchom
+    PRZ = {"APEX_PRZEGLAD": "1"}
+    KWADRAT = {"type": "Polygon", "coordinates": [[[14, 50], [15, 50], [15, 51], [14, 51], [14, 50]]]}
+
+    def test_granice_jako_linie_z_poziomem(self):
+        adm = lambda lvl, b="administrative": {"boundary": b, "admin_level": str(lvl)}
+        r = self.uruchom("granica", [(adm(2), self.KWADRAT), (adm(4), self.KWADRAT), (adm(6), self.KWADRAT), (adm(4, "protected_area"), self.KWADRAT)])
+        self.assertEqual([2, 4], [f["properties"]["lvl"] for f in r])
+        self.assertEqual("MultiLineString", r[0]["geometry"]["type"])
+        self.assertEqual([0, 4], [f["tippecanoe"]["minzoom"] for f in r])
+
+    def test_wybrzeze_tylko_coastline(self):
+        lin = {"type": "LineString", "coordinates": [[17, 54.5], [18, 54.6]]}
+        r = self.uruchom("wybrzeze", [({"natural": "coastline"}, lin), ({"natural": "water"}, lin)])
+        self.assertEqual(1, len(r))
+
+    def test_miasta_i_jeziora_maja_jawny_minzoom_tylko_z_przegladem(self):
+        m = lambda n, **t: (dict({"place": "city", "name": n}, **t), {"type": "Point", "coordinates": [19.0, 50.0]})
+        cechy = [m("Warszawa", capital="yes"), m("Krakow", population="800000"), m("Opole", population="120000"), m("Wies", place="village")]
+        r = self.uruchom("place", cechy, **self.PRZ)
+        self.assertEqual({"Warszawa": 3, "Krakow": 3, "Opole": 5, "Wies": 11}, {f["properties"]["name"]: f["tippecanoe"]["minzoom"] for f in r})
+        r = self.uruchom("place", cechy)    # bez przeglądu jak dotąd: miasta od z6
+        self.assertEqual({6, 11}, {f["tippecanoe"]["minzoom"] for f in r})
+        duze = {"type": "Polygon", "coordinates": [[[19, 53], [19.5, 53], [19.5, 53.5], [19, 53.5], [19, 53]]]}      # ok. 1900 km2
+        male = {"type": "Polygon", "coordinates": [[[19, 53], [19.01, 53], [19.01, 53.01], [19, 53.01], [19, 53]]]}
+        r = self.uruchom("water", [({"natural": "water"}, duze), ({"natural": "water"}, male)], **self.PRZ)
+        self.assertEqual([4, 6], [f["tippecanoe"]["minzoom"] for f in r])
+        self.assertTrue(all("tippecanoe" not in f for f in self.uruchom("water", [({"natural": "water"}, duze)])))
+
+    def test_builder_i_style(self):
+        sh = Path(SILNIK, "apex-build.sh").read_text(encoding="utf-8")
+        self.assertIn('MAPA_APEX_PRZEGLAD:-1', sh)
+        self.assertIn("ZMIN=0", sh)
+        self.assertIn("-Z$ZMIN -z15", sh)
+        for n in ("moto-day", "moto-night", "car-day", "car-night"):
+            st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
+            ids = [l["id"] for l in st["layers"]]
+            for i in ("dod-brzeg", "dod-granica-woj", "dod-granica-kraj"):
+                self.assertEqual(1, ids.count(i), n)
+
+
+def rap_nazwy(rap):
+    return [k[4:] for k in rap]
+
+
+class TloEuropy(unittest.TestCase):
+    """29.11: tło Europy Środkowej z0–z8 z Natural Earth (apex-ne-prep.py) i jego miejsce w builderze i stylach."""
+
+    BOX = (8.85, 43.75, 29.35, 59.84)
+
+    def katalog_ne(self, d):
+        kw = lambda x0, y0, x1, y1: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
+        L = lambda p, *pkt: {"type": "Feature", "properties": p, "geometry": {"type": "LineString", "coordinates": [list(x) for x in pkt]}}
+        P = lambda p, x, y: {"type": "Feature", "properties": p, "geometry": {"type": "Point", "coordinates": [x, y]}}
+        pliki = {
+            "ne_10m_ocean": [{"type": "Feature", "properties": {}, "geometry": {"type": "MultiPolygon", "coordinates": [kw(15, 54, 20, 56), kw(-100, -10, -90, 0)]}}],
+            "ne_10m_coastline": [L({}, (15, 54), (16, 54.5)), L({}, (-70, 10), (-69, 11))],
+            "ne_10m_admin_0_boundary_lines_land": [L({"MIN_ZOOM": 1.7}, (14, 50), (15, 51))],
+            "ne_10m_lakes": [{"type": "Feature", "properties": {"min_zoom": 3.0}, "geometry": {"type": "Polygon", "coordinates": kw(20, 53, 21, 54)}},
+                             {"type": "Feature", "properties": {"min_zoom": 9.0}, "geometry": {"type": "Polygon", "coordinates": kw(22, 53, 22.1, 53.1)}}],
+            "ne_10m_lakes_europe": [],
+            "ne_10m_rivers_europe": [L({"min_zoom": 5.2, "scalerank": 4}, (18, 50), (19, 51))],
+            "ne_10m_populated_places": [P({"NAME": "Praha", "NAME_PL": "Praga", "MIN_ZOOM": 5.6, "POP_MAX": 1200000, "ADM0_A3": "CZE", "ADM0CAP": 1}, 14.4, 50.1),
+                                        P({"NAME": "Poznan", "MIN_ZOOM": 5, "ADM0_A3": "POL"}, 16.9, 52.4),
+                                        P({"NAME": "Daleko", "MIN_ZOOM": 5, "ADM0_A3": "USA"}, -90, 40)],
+            "ne_10m_roads": [L({"type": "Major Highway", "min_zoom": 6.1, "sov_a3": "DEU"}, (10, 50), (11, 51)),
+                             L({"type": "Major Highway", "min_zoom": 4.0, "sov_a3": "POL"}, (17, 51), (18, 52)),
+                             L({"type": "Major Highway", "min_zoom": 7.0, "sov_a3": "POL"}, (19, 51), (20, 52)),
+                             L({"type": "Secondary Highway", "min_zoom": 5.0, "sov_a3": "DEU"}, (10, 50), (11, 51)),
+                             L({"type": "Major Highway", "min_zoom": 6.0, "sov_a3": "USA"}, (-90, 40), (-89, 41))],
+        }
+        for n, f in pliki.items():
+            Path(d, n + ".geojson").write_text(json.dumps({"type": "FeatureCollection", "features": f}), encoding="utf-8")
+
+    def uruchom(self, **env):
+        with tempfile.TemporaryDirectory() as d:
+            self.katalog_ne(d)
+            wy = os.path.join(d, "wy")
+            zapas = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                rap = ne.main(d, wy, self.BOX, int(os.environ.get("APEX_MORZE_MAXZOOM", "8")))
+            finally:
+                for k, v in zapas.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            dane = {n: [json.loads(x) for x in Path(wy, "tlo_%s.jsonl" % n).read_text(encoding="utf-8").splitlines()] for n in rap_nazwy(rap)}
+            return rap, dane.__getitem__
+
+    def test_warstwy_tylko_z_prostokata_i_z_jawnym_zoomem(self):
+        rap, czytaj = self.uruchom()
+        self.assertEqual({"tlo_morze": 1, "tlo_brzeg": 1, "tlo_granica": 1, "tlo_jezioro": 1, "tlo_rzeka": 1, "tlo_miasto": 1, "tlo_droga": 2}, rap)
+        m = czytaj("morze")[0]
+        self.assertEqual(1, len(m["geometry"]["coordinates"]))      # wielokąt poza prostokątem odpadł
+        self.assertEqual({"minzoom": 0, "maxzoom": 8}, m["tippecanoe"])
+        self.assertEqual({"minzoom": 3, "maxzoom": 8}, czytaj("jezioro")[0]["tippecanoe"])    # jezioro o min_zoom 9 odpadło
+        self.assertEqual({"minzoom": 1, "maxzoom": 8}, czytaj("granica")[0]["tippecanoe"])
+        self.assertEqual({"r": 4}, czytaj("rzeka")[0]["properties"])
+        c = czytaj("miasto")[0]
+        self.assertEqual({"name": "Praga", "pop": 1200000, "cap": 1}, c["properties"])    # po polsku; Poznań (Polska z OSM) i Daleko poza prostokątem pominięte
+        self.assertEqual(5, c["tippecanoe"]["minzoom"])
+
+    def test_drogi_w_polsce_tylko_do_z5(self):
+        _, czytaj = self.uruchom()
+        self.assertEqual([(6, 8), (4, 5)], [(f["tippecanoe"]["minzoom"], f["tippecanoe"]["maxzoom"]) for f in czytaj("droga")])
+
+    def test_morze_do_zadanego_zoomu(self):
+        _, czytaj = self.uruchom(APEX_MORZE_MAXZOOM="10")
+        self.assertEqual(10, czytaj("morze")[0]["tippecanoe"]["maxzoom"])
+
+    def test_osm_granica_i_brzeg_od_z9_gdy_jest_tlo(self):
+        adm = {"boundary": "administrative", "admin_level": "2"}
+        kw = {"type": "Polygon", "coordinates": [[[14, 50], [15, 50], [15, 51], [14, 51], [14, 50]]]}
+        lin = {"type": "LineString", "coordinates": [[17, 54.5], [18, 54.6]]}
+        pv = PolaProfilu()
+        self.assertEqual([9], [f["tippecanoe"]["minzoom"] for f in pv.uruchom("granica", [(adm, kw)], APEX_TLO="1", APEX_PRZEGLAD="1")])
+        self.assertEqual([9], [f["tippecanoe"]["minzoom"] for f in pv.uruchom("wybrzeze", [({"natural": "coastline"}, lin)], APEX_TLO="1")])
+        self.assertEqual([0], [f["tippecanoe"]["minzoom"] for f in pv.uruchom("granica", [(adm, kw)], APEX_PRZEGLAD="1")])
+
+    def test_builder_i_style(self):
+        sh = Path(SILNIK, "apex-build.sh").read_text(encoding="utf-8")
+        for fragment in ("MAPA_APEX_TLO_EUROPA:-0", "apex-ne-prep.py", "--clip-bounding-box=$TLO_BBOX", "natural-earth-vector/v5.1.2"):
+            self.assertIn(fragment, sh)
+        self.assertIn("apex-ne-prep.py", Path(SILNIK, "aktualizuj.sh").read_text(encoding="utf-8"))
+        for n in ("moto-day", "moto-night", "car-day", "car-night"):
+            st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
+            ids = [l["id"] for l in st["layers"]]
+            for i in ("morze", "jezioro", "rzeka", "brzeg", "granica", "droga", "miasta"):
+                self.assertEqual(1, ids.count("dod-tlo-" + i), n)
+            self.assertLess(ids.index("dod-tlo-morze"), ids.index("landcover"), n)
+            self.assertEqual(ids.index("ground") + 1, ids.index("dod-tlo-morze"), n)
+            self.assertLess(ids.index("dod-tlo-miasta"), ids.index("places"), n)
 
 
 class PoiRozszerzenia(unittest.TestCase):

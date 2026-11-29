@@ -173,6 +173,8 @@ class Apex:
         except OSError:
             pass
         self.blokada = threading.Lock()
+        self.blokada_mapy = threading.Lock()
+        self.pobieranie = {}      # stan ostatniego pobierania mapy z katalogu (pamięć)
         self.sesje = {}        # token -> wygasa
         self.proby = {}        # ip -> (liczba błędów, do kiedy zablokowane)
         self.kontakt = _wczytaj_json(os.path.join(self.kat, "kontakt.json"), None)
@@ -621,6 +623,126 @@ class Apex:
         l = _wczytaj_json(os.path.join(self.kat, "places_licznik.json"), {})
         return l.get("n", 0) if l.get("dzien") == time.strftime("%Y-%m-%d") else 0
 
+    # ---- mapa na Stacji: pobranie opublikowanej paczki z katalogu (1.4.7)
+    def mapa_na_stacji(self):
+        """Co leży na Stacji (manifest.json obok map.zip) i stan pobierania z katalogu."""
+        o = self.mapa_oferta()
+        return {"mapa": o, "pobieranie": dict(self.pobieranie), "auto": self.ust().get("mapaAuto", True) is not False}
+
+    def _katalog_wpis(self, region):
+        try:
+            with urllib.request.urlopen(KATALOG_URL, timeout=20) as f:
+                k = json.loads(f.read(1 << 20))
+        except (urllib.error.URLError, OSError, ValueError):
+            raise BladApex("Nie udało się odczytać katalogu pobierania.", 502)
+        for m in k.get("mapy") or []:
+            if isinstance(m, dict) and m.get("id") == region:
+                if not (isinstance(m.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", m["sha256"]) and isinstance(m.get("bytes"), int) and m["bytes"] > 0):
+                    raise BladApex("Wpis mapy w katalogu jest niepełny.", 502)
+                return m
+        raise BladApex("W katalogu nie ma mapy „%s”." % region, 404)
+
+    def mapa_pobierz(self, region="polska", wymus=False):
+        """Pobiera paczkę z katalogu (części z wydania na GitHubie), sprawdza SHA-256 każdej części i całości i dopiero wtedy
+        podmienia map.zip i manifest.json (atomowo, stara paczka służy do końca). Zwraca zdanie dla strony."""
+        if region not in MAPY_REGIONY:
+            raise BladApex("Nieznany region.")
+        if not self.blokada_mapy.acquire(blocking=False):
+            return "Pobieranie mapy już trwa."
+        try:
+            wpis = self._katalog_wpis(region)
+            czesci = wpis.get("czesci") or [{"url": wpis.get("url"), "bytes": wpis["bytes"], "sha256": wpis["sha256"]}]
+            for c in czesci:
+                if not (isinstance(c.get("url"), str) and c["url"].startswith("https://") and isinstance(c.get("bytes"), int)
+                        and isinstance(c.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", c["sha256"])):
+                    raise BladApex("Wpis mapy w katalogu ma niepoprawną część.", 502)
+            if sum(c["bytes"] for c in czesci) != wpis["bytes"]:
+                raise BladApex("Rozmiary części w katalogu nie sumują się do rozmiaru paczki.", 502)
+            teraz = self.mapa_oferta()
+            if teraz and teraz.get("sha256") == wpis["sha256"] and not wymus:
+                self.pobieranie = {"stan": "aktualna", "region": region, "sha256": wpis["sha256"][:16], "czas": _teraz()}
+                return "Mapa na Stacji jest już aktualna (%s)." % wpis.get("data", "")
+            wolne = shutil.disk_usage(self.mapa_kat).free
+            potrzeba = wpis["bytes"] + 256 * 1024 * 1024
+            if wolne < potrzeba:
+                raise BladApex("Za mało miejsca na dysku Stacji: wolne %d MB, trzeba %d MB." % (wolne >> 20, potrzeba >> 20), 507)
+            tmp = os.path.join(self.mapa_kat, "map.zip.pobieranie")
+            self.pobieranie = {"stan": "pobieram", "region": region, "bytes": wpis["bytes"], "pobrano": 0, "start": _teraz()}
+            calosc = hashlib.sha256()
+            zapisano = 0
+            try:
+                with open(tmp, "wb") as out:
+                    for c in czesci:
+                        zapisano = self._pobierz_czesc(c, out, calosc, zapisano)
+                if zapisano != wpis["bytes"] or calosc.hexdigest() != wpis["sha256"]:
+                    raise BladApex("Suma kontrolna całej paczki się nie zgadza (pobrano %d B)." % zapisano, 502)
+                try:
+                    with zipfile.ZipFile(tmp) as z:
+                        i = z.getinfo("map.pmtiles")
+                        if i.compress_type != 0:
+                            raise BladApex("map.pmtiles w paczce nie jest zapisany bez kompresji.", 502)
+                        rozpakowane = sum(x.file_size for x in z.infolist())
+                except (zipfile.BadZipFile, KeyError):
+                    raise BladApex("Pobrana paczka nie jest poprawnym zipem z map.pmtiles.", 502)
+            except BaseException as e:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                self.pobieranie = {"stan": "blad", "region": region, "blad": str(e)[:240], "czas": _teraz()}
+                raise
+            manifest = {"sha256": wpis["sha256"], "bytes": wpis["bytes"], "unpackedBytes": rozpakowane, "region": wpis.get("nazwa") or region,
+                        "release": (wpis.get("url") or "").rsplit("/", 2)[-2] if wpis.get("url") else "", "built": wpis.get("data") or ""}
+            _zapisz_json(os.path.join(self.mapa_kat, "manifest.json.nowy"), manifest)
+            os.replace(tmp, os.path.join(self.mapa_kat, "map.zip"))
+            os.replace(os.path.join(self.mapa_kat, "manifest.json.nowy"), os.path.join(self.mapa_kat, "manifest.json"))
+            self.pobieranie = {"stan": "gotowa", "region": region, "sha256": wpis["sha256"][:16], "bytes": wpis["bytes"], "czas": _teraz()}
+            return "Mapa %s (%s, %d MB) jest na Stacji." % (manifest["region"], manifest["built"], wpis["bytes"] >> 20)
+        finally:
+            self.blokada_mapy.release()
+
+    def _pobierz_czesc(self, c, out, calosc, zapisano):
+        """Pobiera jedną część do otwartego pliku; do 4 prób, kolejne wznawiają od miejsca przerwania (Range)."""
+        czesc = hashlib.sha256()
+        ma = 0
+        for proba in range(4):
+            r = urllib.request.Request(c["url"], headers={"Range": "bytes=%d-" % ma} if ma else {})
+            try:
+                with urllib.request.urlopen(r, timeout=60) as f:
+                    if ma and getattr(f, "status", 200) != 206:       # serwer nie wznawia: zaczynamy tę część od nowa
+                        out.seek(zapisano)
+                        out.truncate()
+                        czesc, ma = hashlib.sha256(), 0
+                        continue
+                    while True:
+                        blok = f.read(1 << 20)
+                        if not blok:
+                            break
+                        out.write(blok)
+                        czesc.update(blok)
+                        calosc.update(blok)
+                        ma += len(blok)
+                        self.pobieranie["pobrano"] = zapisano + ma
+                if ma == c["bytes"]:
+                    break
+            except (urllib.error.URLError, OSError):
+                if proba == 3:
+                    raise BladApex("Pobieranie części mapy nie powiodło się (sieć).", 502)
+        if ma != c["bytes"] or czesc.hexdigest() != c["sha256"]:
+            raise BladApex("Część mapy nie przeszła sprawdzenia SHA-256.", 502)
+        return zapisano + ma
+
+    def petla_mapy(self, odstep=1800, pierwsza=120):
+        """Co `odstep` s: gdy katalog ma nowszą paczkę Polski niż Stacja, pobiera ją (wyłączanie: mapaAuto=false w ustawieniach)."""
+        time.sleep(pierwsza)
+        while True:
+            try:
+                if self.ust().get("mapaAuto", True) is not False:
+                    self.mapa_pobierz("polska")
+            except Exception as e:       # noqa: BLE001 – pętla ma żyć; błąd zostaje w stanie pobierania
+                self.pobieranie = dict(self.pobieranie, stan="blad", blad=str(e)[:240], czas=_teraz())
+            time.sleep(odstep)
+
     # ---- stan agenta map (status.json z Maca; wyświetlany ogólnie, bez zgadywania pól)
     def agent_status(self):
         adres = self.ust().get("agentStatusUrl") or ""
@@ -692,9 +814,14 @@ class Apex:
 
     # ---- budowa map przez agenta Maca (1.4.6): profil, Zbuduj, Opublikuj ze strony Stacji
     def _agent_baza(self):
-        a = (self.ust().get("agentMapUrl") or "").rstrip("/")
-        if not a:
-            raise BladApex("Wpisz adres agenta map w sekcji Klucze (np. http://adres:8091/apex-mapy).", 409)
+        """Adres strony agenta map na Macu. Puste = domyślny; adres bez ścieżki (np. http://adres:8091) dostaje /apex-mapy,
+        bo inaczej Stacja trafiałaby w ogólny status panelu (stan „?”) i polecenia dawałyby 404."""
+        a = (self.ust().get("agentMapUrl") or "").strip().rstrip("/") or AGENT_DOMYSLNY
+        czesci = urlsplit(a)
+        if czesci.scheme not in ("http", "https") or not czesci.netloc:
+            raise BladApex("Adres agenta map w sekcji Klucze jest niepoprawny (oczekiwano np. http://adres:8091/apex-mapy).", 409)
+        if czesci.path in ("", "/"):
+            a = a.rstrip("/") + "/apex-mapy"
         return a
 
     def _agent_post(self, sciezka, pola):
@@ -732,11 +859,14 @@ class Apex:
 
     def mapy_stan(self):
         """Stan agenta (status.json) + opublikowane wydania z publicznego katalogu + zapisany wybór na region."""
-        out = {"wybor": self.mapy_wybor(), "regiony": MAPY_REGIONY, "warstwy": MAPY_WARSTWY}
+        out = {"wybor": self.mapy_wybor(), "regiony": MAPY_REGIONY, "warstwy": MAPY_WARSTWY, "stacja_mapa": self.mapa_na_stacji()}
         try:
-            adres = self.ust().get("agentStatusUrl") or (self._agent_baza() + "/status.json")
+            adres = self._agent_baza() + "/status.json"
             with urllib.request.urlopen(adres, timeout=6) as f:
                 out["agent"] = json.loads(f.read(256 << 10))
+            if not isinstance(out["agent"], dict) or "status" not in out["agent"]:
+                out.pop("agent")
+                out["agent_blad"] = "adres agenta map nie zwraca stanu agenta (brak pola status): sprawdź adres w sekcji Klucze, powinien kończyć się na /apex-mapy"
         except BladApex as e:
             out["agent_blad"] = str(e)
         except (urllib.error.URLError, OSError, ValueError):
@@ -807,6 +937,7 @@ class Apex:
 
 
 KATALOG_URL = "https://raw.githubusercontent.com/pbnz7nrwm4-hub/apex-pobieranie/main/katalog.json"
+AGENT_DOMYSLNY = "http://192.168.1.31:8091/apex-mapy"      # agent map na Macu Studio (ta sama strona, do której prowadzi przycisk „Budowa map (Mac)”)
 MAPY_REGIONY = ["slask", "polska"]
 # (pole formularza agenta, nazwa, grupa, czy agent już je obsługuje). Pola „nowe” to propozycja nazw dla buildera Maca
 # (wybór Adriana 29.11); builder Maca przyjmuje je od PR 151 / lokalne-ai 41.
@@ -1155,6 +1286,21 @@ def _gui(h, metoda, path, q):
     if metoda == "POST" and r == "/mapy-akcja":
         d = _cialo(h)
         return _json(h, 200, {"ok": True, "odp": A.mapy_akcja(str(d.get("op") or ""), str(d.get("region") or ""), d.get("potwierdzam") is True)})
+    if metoda == "POST" and r == "/mapa-pobierz":
+        d = _cialo(h)
+        region = str(d.get("region") or "polska")
+        if region not in MAPY_REGIONY:
+            return _json(h, 400, {"blad": "nieznany region"})
+        if not A.blokada_mapy.acquire(blocking=False):
+            return _json(h, 200, {"ok": True, "odp": "Pobieranie mapy już trwa."})
+        A.blokada_mapy.release()
+        def _t():
+            try:
+                A.mapa_pobierz(region, d.get("wymus") is True)
+            except BladApex as e:
+                A.pobieranie = dict(A.pobieranie, stan="blad", blad=str(e)[:240], czas=_teraz())
+        threading.Thread(target=_t, daemon=True).start()
+        return _json(h, 200, {"ok": True, "odp": "Zlecono pobranie mapy z katalogu na Stację (stan niżej)."})
     if metoda == "GET" and r == "/mapa":
         return _json(h, 200, A.mapa())
     m = re.fullmatch(r"/uwaga-plik/([0-9]{10}-[0-9a-f]{8})/([0-3]\.(?:jpg|png))", r)

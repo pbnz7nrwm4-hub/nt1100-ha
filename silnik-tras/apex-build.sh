@@ -21,6 +21,29 @@ layer() { # nazwa rodzaj typ-geometrii filtry...
   osmium export "$tmp/$name.osm.pbf" --geometry-types="$geom" -f geojsonseq -o "$tmp/$name.raw" --overwrite
   python3 "$prep" "$kind" "$tmp/$name.raw" "$tmp/$name.jsonl"
 }
+# Dodatki profilu (29.11; zmienne MAPA_APEX_* z agenta map, 1 = włączone, brak/0 = bez zmian w paczce):
+#   atrybuty dróg: TUNELE (tunnel), LIMITY (maxspeed), PASY (lanes, turn:lanes), GRUNTOWE (unpaved)
+#   warstwy: DRZEWA, SZPALERY (warstwa tree; DRZEWA_PAS_M>0 = tylko pas od dróg), ZNAKI_STOP, PRZEJAZDY_KOLEJOWE, BRODY (warstwa znaki), PROMY (ferry),
+#   w warstwie poi: SZCZYTY, ZRODLA
+fl() { [ "${1:-0}" = 1 ]; }
+# Kafle przeglądowe z0–z5 (29.11, domyślnie włączone, MAPA_APEX_PRZEGLAD=0 = jak dotąd od z6): granica państwa i województw, linia brzegowa,
+# duże jeziora, główne miasta. Dane z tego samego pbf co reszta (bez dodatkowych pobrań). Linie tylko do z10 (dalej nie są potrzebne).
+PRZ=0; fl "${MAPA_APEX_PRZEGLAD:-1}" && PRZ=1
+export APEX_PRZEGLAD=$PRZ
+# Tło Europy Środkowej z0–z8 (29.11, profil map „tlo_europa”, MAPA_APEX_TLO_EUROPA=1; brak/0 = bez zmian): morze, linia brzegowa, granice państw,
+# jeziora, rzeki, duże miasta i główne drogi w prostokącie Polska ±5° (MAPA_APEX_TLO_BBOX=W,S,E,N), z Natural Earth 1:10m (domena publiczna, tag v5.1.2).
+# Pliki pobierane raz do APEX_NE_KAT (domyślnie ~/.cache/apex-natural-earth); morze do z8 (APEX_MORZE_MAXZOOM), dalej brzeg z OSM.
+TLO=0; fl "${MAPA_APEX_TLO_EUROPA:-0}" && TLO=1
+TLO_BBOX="${MAPA_APEX_TLO_BBOX:-8.85,43.75,29.35,59.84}"
+export APEX_TLO=$TLO
+ZMIN=6; WLMIN=6; { [ "$PRZ" = 1 ] || [ "$TLO" = 1 ]; } && { ZMIN=0; WLMIN=0; }
+ATR=()
+fl "${MAPA_APEX_TUNELE:-0}" && ATR+=(tunele)
+fl "${MAPA_APEX_LIMITY:-0}" && ATR+=(limity)
+fl "${MAPA_APEX_PASY:-0}" && ATR+=(pasy)
+fl "${MAPA_APEX_GRUNTOWE:-0}" && ATR+=(gruntowe)
+APEX_ROADS_ATTR=""; [ ${#ATR[@]} -gt 0 ] && APEX_ROADS_ATTR=$(IFS=,; echo "${ATR[*]}")
+export APEX_ROADS_ATTR
 layer roads roads linestring w/highway=motorway,trunk,primary,secondary,tertiary,residential,unclassified,living_street,motorway_link,trunk_link,primary_link,secondary_link,service
 # budynki wg profilu (MAPA_APEX_BUDYNKI): wyl = bez warstwy, uproszczone = od zoomu 15 bez małych (prep-vector.py), pelne = od zoomu 14
 BUDYNKI="${MAPA_APEX_BUDYNKI:-pelne}"
@@ -32,16 +55,61 @@ layer water water polygon a/natural=water a/landuse=reservoir
 layer waterway waterway linestring w/waterway=river,stream,canal
 layer rail rail linestring w/railway=rail
 layer place place point n/place=city,town,village,suburb
+XLAYERS=()
+TLOFLAGS=()
+if [ "$TLO" = 1 ]; then
+  [[ "$TLO_BBOX" =~ ^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$ ]] || { echo "apex-build: MAPA_APEX_TLO_BBOX ma mieć postać W,S,E,N, jest: $TLO_BBOX" >&2; exit 2; }
+  NE="${APEX_NE_KAT:-$HOME/.cache/apex-natural-earth}"; mkdir -p "$NE"
+  for f in ne_10m_ocean ne_10m_coastline ne_10m_admin_0_boundary_lines_land ne_10m_lakes ne_10m_lakes_europe ne_10m_rivers_europe ne_10m_populated_places ne_10m_roads; do
+    [ -s "$NE/$f.geojson" ] && continue
+    curl -L --fail -sS --retry 3 -o "$NE/$f.geojson.tmp" "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/$f.geojson" \
+      || { rm -f "$NE/$f.geojson.tmp"; echo "apex-build: nie pobrano $f (Natural Earth)" >&2; exit 1; }
+    mv "$NE/$f.geojson.tmp" "$NE/$f.geojson"
+  done
+  mkdir "$tmp/ne"
+  python3 "$here/apex-ne-prep.py" "$NE" "$tmp/ne" "$TLO_BBOX"
+  for n in morze brzeg granica jezioro rzeka miasto droga; do
+    XLAYERS+=(-L "{\"file\":\"$tmp/ne/tlo_$n.jsonl\",\"layer\":\"tlo_$n\"}")
+  done
+  TLOFLAGS=("--clip-bounding-box=$TLO_BBOX")
+fi
+if [ "$PRZ" = 1 ]; then
+  layer granica granica polygon r/admin_level=2,4
+  layer wybrzeze wybrzeze linestring w/natural=coastline
+  XLAYERS+=(-L "{\"file\":\"$tmp/granica.jsonl\",\"layer\":\"granica\",\"minzoom\":0,\"maxzoom\":10}"
+            -L "{\"file\":\"$tmp/wybrzeze.jsonl\",\"layer\":\"wybrzeze\",\"minzoom\":0,\"maxzoom\":10}")
+fi
+if fl "${MAPA_APEX_DRZEWA:-0}" || fl "${MAPA_APEX_SZPALERY:-0}"; then
+  TF=(); fl "${MAPA_APEX_DRZEWA:-0}" && TF+=(n/natural=tree); fl "${MAPA_APEX_SZPALERY:-0}" && TF+=(w/natural=tree_row)
+  APEX_SZPALERY=0; fl "${MAPA_APEX_SZPALERY:-0}" && APEX_SZPALERY=1
+  APEX_DRZEWA_PAS_M="${MAPA_APEX_DRZEWA_PAS_M:-0}" APEX_ROADS_JSONL="$tmp/roads.jsonl" APEX_SZPALERY=$APEX_SZPALERY \
+    layer tree tree point,linestring "${TF[@]}"
+  XLAYERS+=(-L "{\"file\":\"$tmp/tree.jsonl\",\"layer\":\"tree\",\"minzoom\":15}")
+fi
+ZF=()
+fl "${MAPA_APEX_ZNAKI_STOP:-0}" && ZF+=(n/highway=stop,give_way)
+fl "${MAPA_APEX_PRZEJAZDY_KOLEJOWE:-0}" && ZF+=(n/railway=level_crossing)
+fl "${MAPA_APEX_BRODY:-0}" && ZF+=(nw/ford=yes)
+if [ ${#ZF[@]} -gt 0 ]; then
+  layer znaki znaki point,linestring "${ZF[@]}"
+  XLAYERS+=(-L "{\"file\":\"$tmp/znaki.jsonl\",\"layer\":\"znaki\",\"minzoom\":14}")
+fi
+if fl "${MAPA_APEX_PROMY:-0}"; then
+  layer ferry ferry linestring w/route=ferry
+  XLAYERS+=(-L "{\"file\":\"$tmp/ferry.jsonl\",\"layer\":\"ferry\",\"minzoom\":8}")
+fi
 # stacje paliw i parkingi (punkty i powierzchnie); parkingi pomijane, gdy profil wyłącza grupę „parkingi” (MAPA_POI_BEZ)
 POI_FILTRY=(nwr/amenity=fuel)
 case ",${MAPA_POI_BEZ:-}," in *,parkingi,*) ;; *) POI_FILTRY+=(nwr/amenity=parking);; esac
 # sygnalizacja świetlna (węzły highway=traffic_signals; grupa „swiatla” w profilu, wyłączana przez MAPA_POI_BEZ)
 case ",${MAPA_POI_BEZ:-}," in *,swiatla,*) ;; *) POI_FILTRY+=(n/highway=traffic_signals);; esac
+fl "${MAPA_APEX_SZCZYTY:-0}" && POI_FILTRY+=(n/natural=peak)
+fl "${MAPA_APEX_ZRODLA:-0}" && POI_FILTRY+=(n/natural=spring)
 layer poi poi point,polygon "${POI_FILTRY[@]}"
 # raport budowy: liczba obiektów w każdej warstwie (APEX_RAPORT_KAFLE = plik JSON; brak = bez raportu)
 if [ -n "${APEX_RAPORT_KAFLE:-}" ]; then
   { printf '{'; sep=""
-    for n in roads building landcover water waterway rail place poi; do
+    for n in roads building landcover water waterway rail place poi tree znaki ferry granica wybrzeze; do
       if [ -f "$tmp/$n.jsonl" ]; then c=$(wc -l < "$tmp/$n.jsonl" | tr -d ' '); else c=0; fi
       printf '%s"%s":%s' "$sep" "$n" "$c"; sep=","
     done; printf '}\n'; } > "$APEX_RAPORT_KAFLE"
@@ -51,14 +119,15 @@ if [ "$BUDYNKI" != wyl ]; then
   bmz=14; [ "$BUDYNKI" = uproszczone ] && bmz=15
   BLAYER=(-L "{\"file\":\"$tmp/building.jsonl\",\"layer\":\"building\",\"minzoom\":$bmz}")
 fi
-tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z6 -z15 --drop-densest-as-needed --extend-zooms-if-still-dropping \
-  -L "{\"file\":\"$tmp/water.jsonl\",\"layer\":\"water\",\"minzoom\":6}" \
+tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z$ZMIN -z15 ${TLOFLAGS[@]+"${TLOFLAGS[@]}"} --drop-densest-as-needed --extend-zooms-if-still-dropping \
+  -L "{\"file\":\"$tmp/water.jsonl\",\"layer\":\"water\",\"minzoom\":$WLMIN}" \
   -L "{\"file\":\"$tmp/landcover.jsonl\",\"layer\":\"landcover\",\"minzoom\":8}" \
   -L "{\"file\":\"$tmp/waterway.jsonl\",\"layer\":\"waterway\",\"minzoom\":10}" \
   -L "{\"file\":\"$tmp/rail.jsonl\",\"layer\":\"rail\",\"minzoom\":9}" \
   -L "{\"file\":\"$tmp/roads.jsonl\",\"layer\":\"roads\",\"minzoom\":6}" \
   ${BLAYER[@]+"${BLAYER[@]}"} \
-  -L "{\"file\":\"$tmp/place.jsonl\",\"layer\":\"place\",\"minzoom\":6}" \
+  ${XLAYERS[@]+"${XLAYERS[@]}"} \
+  -L "{\"file\":\"$tmp/place.jsonl\",\"layer\":\"place\",\"minzoom\":$WLMIN}" \
   -L "{\"file\":\"$tmp/poi.jsonl\",\"layer\":\"poi\",\"minzoom\":12}"
 mkdir "$out"
 cp "$tmp/map.pmtiles" "$out/"

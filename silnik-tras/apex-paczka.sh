@@ -69,6 +69,18 @@ echo "$(date '+%F %T') apex: adresy miejsc, ciekawe miejsca, opis paczki"
 # ciekawe miejsca przycięte do obszaru paczki (wycinek: prostokąt APEX_BBOX albo nagłówek APEX_PBF); cała mapa = bez przycinania
 OBSZAR=()
 if [ -n "$BBOX" ]; then OBSZAR=(--bbox "$BBOX"); elif [ -n "${APEX_PBF:-}" ]; then OBSZAR=(--pbf "$SRC"); fi
+# dodatkowe ciekawe miejsca wprost z OSM (profil: ciekawe_atrakcje, ciekawe_krzyze): lista grup w MAPA_APEX_CIEKAWE_DODATKOWE
+if [ -n "${MAPA_APEX_CIEKAWE_DODATKOWE:-}" ]; then
+  CF=()
+  case ",$MAPA_APEX_CIEKAWE_DODATKOWE," in *,atrakcje,*) CF+=(nwr/tourism=attraction nwr/historic=ruins);; esac
+  case ",$MAPA_APEX_CIEKAWE_DODATKOWE," in *,krzyze,*) CF+=(nwr/historic=wayside_cross);; esac
+  if [ ${#CF[@]} -gt 0 ]; then
+    echo "$(date '+%F %T') apex: ciekawe miejsca z OSM ($MAPA_APEX_CIEKAWE_DODATKOWE)"
+    osmium tags-filter "$SRC" "${CF[@]}" -o "$TMP/ciekawe-osm.pbf" --overwrite
+    osmium export "$TMP/ciekawe-osm.pbf" -f geojsonseq -o "$TMP/ciekawe-osm.jsonl" --overwrite
+    OBSZAR+=(--osm-ciekawe "$TMP/ciekawe-osm.jsonl" --osm-grupy "$MAPA_APEX_CIEKAWE_DODATKOWE")
+  fi
+fi
 # grupy ciekawych miejsc z profilu (MAPA_APEX_CIEKAWE_GRUPY: lista po przecinku, „-” = bez ciekawych, brak = wszystkie)
 [ -n "${MAPA_APEX_CIEKAWE_GRUPY:-}" ] && OBSZAR+=(--grupy "$MAPA_APEX_CIEKAWE_GRUPY")
 python3 "$BIN/apex-dodatki.py" "$TMP/paczka" --poi "$POI" --miejsca "$WWW/miejsca.json" \
