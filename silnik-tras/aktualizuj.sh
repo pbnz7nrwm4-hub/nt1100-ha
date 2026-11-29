@@ -69,7 +69,7 @@ aktualizuj_skrypty() {
   fi
   # 1.5.48: config.yml i motocykl.json z repozytorium leżą w bin/ jako wzór; do użytku wchodzą dopiero przy budowie
   # grafu (krok 5), bo działający silnik musi pasować do swojego grafu (np. tryb LM z e3)
-  for plik in build_map.py siec.py mapa-serwer.py aktualizuj.sh kafelki.sh dem.py pusta_woda.py pomiar_mapy.py kontrola_zgodnosci.py pakiety.py miejsca.py znacznik.py par_tras.py config.yml motocykl.json apex-paczka.sh apex-build.sh apex-prep-vector.py apex-dodatki.py apex-publikuj.py apex-style-moto-day.json apex-style-moto-night.json apex-style-car-day.json apex-style-car-night.json; do
+  for plik in build_map.py siec.py mapa-serwer.py aktualizuj.sh kafelki.sh dem.py pusta_woda.py pomiar_mapy.py kontrola_zgodnosci.py pakiety.py miejsca.py znacznik.py par_tras.py config.yml motocykl.json apex-paczka.sh apex-build.sh apex-prep-vector.py apex-ne-prep.py apex-dodatki.py apex-publikuj.py apex-style-moto-day.json apex-style-moto-night.json apex-style-car-day.json apex-style-car-night.json; do
     [ -s "$tmp/$plik" ] || continue
     if ! cmp -s "$tmp/$plik" "$KAT/bin/$plik"; then
       cp "$tmp/$plik" "$KAT/bin/$plik.nowy" && mv "$KAT/bin/$plik.nowy" "$KAT/bin/$plik"

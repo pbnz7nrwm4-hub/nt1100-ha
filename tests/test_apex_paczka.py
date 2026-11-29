@@ -24,6 +24,7 @@ def modul(nazwa, plik):
 dodatki = modul("apex_dodatki", "apex-dodatki.py")
 publikuj = modul("apex_publikuj", "apex-publikuj.py")
 prep = modul("apex_prep_vector", "apex-prep-vector.py")
+ne = modul("apex_ne_prep", "apex-ne-prep.py")
 
 
 class PoiExtra(unittest.TestCase):
@@ -187,6 +188,98 @@ class Przeglad(unittest.TestCase):
             ids = [l["id"] for l in st["layers"]]
             for i in ("dod-brzeg", "dod-granica-woj", "dod-granica-kraj"):
                 self.assertEqual(1, ids.count(i), n)
+
+
+def rap_nazwy(rap):
+    return [k[4:] for k in rap]
+
+
+class TloEuropy(unittest.TestCase):
+    """29.11: tło Europy Środkowej z0–z8 z Natural Earth (apex-ne-prep.py) i jego miejsce w builderze i stylach."""
+
+    BOX = (8.85, 43.75, 29.35, 59.84)
+
+    def katalog_ne(self, d):
+        kw = lambda x0, y0, x1, y1: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
+        L = lambda p, *pkt: {"type": "Feature", "properties": p, "geometry": {"type": "LineString", "coordinates": [list(x) for x in pkt]}}
+        P = lambda p, x, y: {"type": "Feature", "properties": p, "geometry": {"type": "Point", "coordinates": [x, y]}}
+        pliki = {
+            "ne_10m_ocean": [{"type": "Feature", "properties": {}, "geometry": {"type": "MultiPolygon", "coordinates": [kw(15, 54, 20, 56), kw(-100, -10, -90, 0)]}}],
+            "ne_10m_coastline": [L({}, (15, 54), (16, 54.5)), L({}, (-70, 10), (-69, 11))],
+            "ne_10m_admin_0_boundary_lines_land": [L({"MIN_ZOOM": 1.7}, (14, 50), (15, 51))],
+            "ne_10m_lakes": [{"type": "Feature", "properties": {"min_zoom": 3.0}, "geometry": {"type": "Polygon", "coordinates": kw(20, 53, 21, 54)}},
+                             {"type": "Feature", "properties": {"min_zoom": 9.0}, "geometry": {"type": "Polygon", "coordinates": kw(22, 53, 22.1, 53.1)}}],
+            "ne_10m_lakes_europe": [],
+            "ne_10m_rivers_europe": [L({"min_zoom": 5.2, "scalerank": 4}, (18, 50), (19, 51))],
+            "ne_10m_populated_places": [P({"NAME": "Praha", "NAME_PL": "Praga", "MIN_ZOOM": 5.6, "POP_MAX": 1200000, "ADM0_A3": "CZE", "ADM0CAP": 1}, 14.4, 50.1),
+                                        P({"NAME": "Poznan", "MIN_ZOOM": 5, "ADM0_A3": "POL"}, 16.9, 52.4),
+                                        P({"NAME": "Daleko", "MIN_ZOOM": 5, "ADM0_A3": "USA"}, -90, 40)],
+            "ne_10m_roads": [L({"type": "Major Highway", "min_zoom": 6.1, "sov_a3": "DEU"}, (10, 50), (11, 51)),
+                             L({"type": "Major Highway", "min_zoom": 4.0, "sov_a3": "POL"}, (17, 51), (18, 52)),
+                             L({"type": "Major Highway", "min_zoom": 7.0, "sov_a3": "POL"}, (19, 51), (20, 52)),
+                             L({"type": "Secondary Highway", "min_zoom": 5.0, "sov_a3": "DEU"}, (10, 50), (11, 51)),
+                             L({"type": "Major Highway", "min_zoom": 6.0, "sov_a3": "USA"}, (-90, 40), (-89, 41))],
+        }
+        for n, f in pliki.items():
+            Path(d, n + ".geojson").write_text(json.dumps({"type": "FeatureCollection", "features": f}), encoding="utf-8")
+
+    def uruchom(self, **env):
+        with tempfile.TemporaryDirectory() as d:
+            self.katalog_ne(d)
+            wy = os.path.join(d, "wy")
+            zapas = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                rap = ne.main(d, wy, self.BOX, int(os.environ.get("APEX_MORZE_MAXZOOM", "8")))
+            finally:
+                for k, v in zapas.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            dane = {n: [json.loads(x) for x in Path(wy, "tlo_%s.jsonl" % n).read_text(encoding="utf-8").splitlines()] for n in rap_nazwy(rap)}
+            return rap, dane.__getitem__
+
+    def test_warstwy_tylko_z_prostokata_i_z_jawnym_zoomem(self):
+        rap, czytaj = self.uruchom()
+        self.assertEqual({"tlo_morze": 1, "tlo_brzeg": 1, "tlo_granica": 1, "tlo_jezioro": 1, "tlo_rzeka": 1, "tlo_miasto": 1, "tlo_droga": 2}, rap)
+        m = czytaj("morze")[0]
+        self.assertEqual(1, len(m["geometry"]["coordinates"]))      # wielokąt poza prostokątem odpadł
+        self.assertEqual({"minzoom": 0, "maxzoom": 8}, m["tippecanoe"])
+        self.assertEqual({"minzoom": 3, "maxzoom": 8}, czytaj("jezioro")[0]["tippecanoe"])    # jezioro o min_zoom 9 odpadło
+        self.assertEqual({"minzoom": 1, "maxzoom": 8}, czytaj("granica")[0]["tippecanoe"])
+        self.assertEqual({"r": 4}, czytaj("rzeka")[0]["properties"])
+        c = czytaj("miasto")[0]
+        self.assertEqual({"name": "Praga", "pop": 1200000, "cap": 1}, c["properties"])    # po polsku; Poznań (Polska z OSM) i Daleko poza prostokątem pominięte
+        self.assertEqual(5, c["tippecanoe"]["minzoom"])
+
+    def test_drogi_w_polsce_tylko_do_z5(self):
+        _, czytaj = self.uruchom()
+        self.assertEqual([(6, 8), (4, 5)], [(f["tippecanoe"]["minzoom"], f["tippecanoe"]["maxzoom"]) for f in czytaj("droga")])
+
+    def test_morze_do_zadanego_zoomu(self):
+        _, czytaj = self.uruchom(APEX_MORZE_MAXZOOM="10")
+        self.assertEqual(10, czytaj("morze")[0]["tippecanoe"]["maxzoom"])
+
+    def test_osm_granica_i_brzeg_od_z9_gdy_jest_tlo(self):
+        adm = {"boundary": "administrative", "admin_level": "2"}
+        kw = {"type": "Polygon", "coordinates": [[[14, 50], [15, 50], [15, 51], [14, 51], [14, 50]]]}
+        lin = {"type": "LineString", "coordinates": [[17, 54.5], [18, 54.6]]}
+        pv = PolaProfilu()
+        self.assertEqual([9], [f["tippecanoe"]["minzoom"] for f in pv.uruchom("granica", [(adm, kw)], APEX_TLO="1", APEX_PRZEGLAD="1")])
+        self.assertEqual([9], [f["tippecanoe"]["minzoom"] for f in pv.uruchom("wybrzeze", [({"natural": "coastline"}, lin)], APEX_TLO="1")])
+        self.assertEqual([0], [f["tippecanoe"]["minzoom"] for f in pv.uruchom("granica", [(adm, kw)], APEX_PRZEGLAD="1")])
+
+    def test_builder_i_style(self):
+        sh = Path(SILNIK, "apex-build.sh").read_text(encoding="utf-8")
+        for fragment in ("MAPA_APEX_TLO_EUROPA:-0", "apex-ne-prep.py", "--clip-bounding-box=$TLO_BBOX", "natural-earth-vector/v5.1.2"):
+            self.assertIn(fragment, sh)
+        self.assertIn("apex-ne-prep.py", Path(SILNIK, "aktualizuj.sh").read_text(encoding="utf-8"))
+        for n in ("moto-day", "moto-night", "car-day", "car-night"):
+            st = json.loads(Path(SILNIK, "apex-style-%s.json" % n).read_text(encoding="utf-8"))
+            ids = [l["id"] for l in st["layers"]]
+            for i in ("morze", "jezioro", "rzeka", "brzeg", "granica", "droga", "miasta"):
+                self.assertEqual(1, ids.count("dod-tlo-" + i), n)
+            self.assertLess(ids.index("dod-tlo-morze"), ids.index("landcover"), n)
+            self.assertEqual(ids.index("ground") + 1, ids.index("dod-tlo-morze"), n)
+            self.assertLess(ids.index("dod-tlo-miasta"), ids.index("places"), n)
 
 
 class PoiRozszerzenia(unittest.TestCase):
