@@ -807,6 +807,43 @@ class NavServerTest(unittest.TestCase):
             nv.search = old
             self.jpost(self.pu + "/api/nav/fav", {"fav": []})
 
+    def test_06c_pole_zapisana_przy_trasie(self):
+        """1.7.12: route.zapisana = true tylko dla trasy zapisanej z planera (/api/nav/send); wynik liczenia (ekran/tablet goto,
+        podgląd, klucz kolegi) ma false; ping dodaje pole do route obok id, version, name, km; brak pola = fałsz."""
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "home": {"lat": 50.0, "lon": 19.9, "name": "Dom"}})
+        A = {"X-Klucz": KEY}
+        code, j = self.jpost(self.pu + "/api/nav/plan", {"points": [{"lat": 50.0, "lon": 19.9, "name": "Dom"},
+                                                                    {"lat": 50.009, "lon": 19.914, "name": "Cel"}],
+                                                         "variants": ["szybko"], "weather": False})
+        self.assertEqual(code, 200, j)
+        self.assertIs(j["routes"][0]["zapisana"], False)                       # wynik planowania jeszcze niczego nie zapisał
+        code, s = self.jpost(self.pu + "/api/nav/send", {"token": j["token"], "variant": "szybko", "name": "Z planera"})
+        self.assertEqual(code, 200, s)
+        self.assertIs(s["route"]["zapisana"], True)
+        code, body, _ = self.req(self.iu + "/api/nav/ping", headers=A)
+        self.assertEqual(code, 200)
+        r = json.loads(body)["route"]
+        self.assertEqual(set(r), {"id", "version", "name", "km", "zapisana"})
+        self.assertIs(r["zapisana"], True)
+        self.assertEqual(json.loads(body)["routes"][0]["zapisana"], True)
+        # goto z ekranu/tabletu (wynik liczenia): false i w ping, i na liście tras
+        code, g = self.jpost(self.iu + "/api/nav/goto", {"dest_lat": 50.009, "dest_lon": 19.914, "dest_name": "Polna 3", "variant": "szybko"}, A)
+        self.assertEqual(code, 200, g)
+        self.assertIs(g["route"]["zapisana"], False)
+        r = json.loads(self.req(self.iu + "/api/nav/ping", headers=A)[1])["route"]
+        self.assertEqual(r["name"], "→ Polna 3")
+        self.assertIs(r["zapisana"], False)
+        lst = {x["name"]: x for x in json.loads(self.req(self.pu + "/api/nav/routes")[1])["routes"]}
+        self.assertIs(lst["Z planera"]["zapisana"], True)
+        self.assertIs(lst["→ Polna 3"]["zapisana"], False)
+        # trasa zapisana z planera zostaje zapisana po objeździe (ponowne zapisanie tego samego id)
+        nv = srv.navapi.NAV
+        rid = s["id"]
+        nv.store_route(nv.route(rid) if hasattr(nv, "route") else json.load(open(nv.route_path(rid, "json"))), make_current=False)
+        self.assertIs(next(x for x in nv.index()["routes"] if x["id"] == rid)["zapisana"], True)
+        # starsza trasa bez pola = fałsz
+        self.assertIs(srv.navapi.route_summary({"id": 1, "pts": [[0, 0], [0, 1]], "dist_m": 1000, "time_s": 60}, False)["zapisana"], False)
+
     def test_06d_klucz_kolegi_tylko_liczy_i_odwolanie(self):
         """1.7.11: osobny klucz kolegi (wydany ze Stacji, odwoływany): liczy trasy (goto, loop), nic nie zapisuje we wspólnym stanie,
         reszta 403, zarządzanie tylko kluczem ekranu, odwołanie od razu, limit zapytań."""
@@ -844,6 +881,17 @@ class NavServerTest(unittest.TestCase):
         po = json.dumps({"i": nv.index(), "recent": nv.state.get("recent"), "hist": nv.state.get("current_history"),
                          "screen": nv.state.get("screen"), "settings": nv.settings()}, sort_keys=True, default=str)
         self.assertEqual(przed, po)                                              # nic we wspólnym stanie (trasy, bieżąca, ostatnie, pozycja ekranu, ustawienia)
+        # 1.7.12: w logu tylko liczba zapytań: bez ścieżki, współrzędnych, celów, tekstu szukania
+        import unittest.mock as _mock
+        linie = []
+        with _mock.patch.object(srv, "log", lambda *a_: linie.append(" ".join(str(x) for x in a_))):
+            srv.navapi._kolegi_stat[kid]["zapytan"] = 50                     # następne zapytanie to 51.: wpada w „co 50.”
+            self.req(self.iu + "/api/nav/search?q=Sekretna+ulica+77&lat=50.12345&lon=19.54321", headers=K)
+            self.jpost(self.iu + "/api/nav/goto", {"dest_lat": 50.02345, "dest_lon": 19.93456, "dest_name": "Tajny cel", "start_lat": 50.001, "start_lon": 19.901}, K)
+        log = "\n".join(linie)
+        self.assertIn("zapytań", log)
+        for zakazane in ("search", "goto", "Sekretna", "Tajny", "50.12", "19.54", "50.02", "19.93", "/api/nav"):
+            self.assertNotIn(zakazane, log)
         # reszta zabroniona
         for metoda, sc, cialo in (("POST", "/api/nav/use", {"id": 1}), ("POST", "/api/nav/log", {}), ("POST", "/api/nav/kopia", {}),
                                   ("POST", "/api/nav/reroute", {"id": 1}), ("POST", "/api/nav/dom", {}), ("GET", "/api/nav/mapa/manifest.json", None),

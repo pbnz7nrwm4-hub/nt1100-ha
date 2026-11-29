@@ -465,6 +465,7 @@ def route_summary(r, with_pts=True, full=False):
     out = {k: r.get(k) for k in ("id", "name", "variant", "source", "dist_m", "time_s", "curvy", "waypoints", "turns",
                                  "limits", "cameras", "weather", "avoid", "points", "version", "created", "round_trip_km",
                                  "round_trip_min", "skip", "legs", "leg_m")}
+    out["zapisana"] = bool(r.get("zapisana"))     # 1.7.12: true tylko dla trasy zapisanej z planera
     out["km"] = round((r.get("dist_m") or 0) / 1000, 1)
     out["min"] = int((r.get("time_s") or 0) / 60)
     if with_pts and full:
@@ -863,7 +864,7 @@ def page_post(h, path, q, body):
             route = json.loads(json.dumps(route))
             if j.get("name"):
                 route["name"] = str(j["name"])[:40]
-            rid = NAV.store_route(route, bool(j.get("current", True)))
+            rid = NAV.store_route(route, bool(j.get("current", True)), zapisana=True)   # 1.7.12: zapis z planera
             if j.get("current", True):
                 NAV.note_current(rid)
             for p in (route.get("points") or [])[1:]:
@@ -1159,7 +1160,7 @@ def screen_routes(idx, n=8):
     cur = idx.get("current")
     rs = [r for r in rs if r["id"] == cur] + [r for r in rs if r["id"] != cur]
     return [{"id": r["id"], "version": r.get("version") or 0, "name": (r.get("name") or "")[:40], "km": r.get("km") or 0,
-             "fav": bool(r.get("fav"))} for r in rs[:n]]
+             "fav": bool(r.get("fav")), "zapisana": bool(r.get("zapisana"))} for r in rs[:n]]
 
 
 def apex_proxy(h, name):
@@ -1400,7 +1401,10 @@ def kolega_obsluz(h, metoda, path, q, body, rec):
     """Wszystko, co wolno kluczowi kolegi (patrz wyżej); reszta 403."""
     if not kolega_limit(rec):
         return h.send(429, {"ok": False, "error": "za dużo zapytań, poczekaj minutę"}) or True
-    SRV.log("kolega %s: %s" % ((rec.get("imie") or rec["id"])[:20], path))
+    # 1.7.12: w logu tylko liczba zapytań (co 50.), bez ścieżki, współrzędnych, celów i trasy
+    n = _kolegi_stat.get(rec["id"], {}).get("zapytan", 0)
+    if n % 50 == 1:
+        SRV.log("kolega %s: %d zapytań" % ((rec.get("imie") or rec["id"])[:20], n))
     try:
         if metoda == "GET" and path == "/api/nav/ping":
             return h.send(200, {"ok": True, "kolega": True, "limit_na_minute": KOLEGA_NA_MINUTE}) or True
@@ -1433,7 +1437,7 @@ def kolega_obsluz(h, metoda, path, q, body, rec):
     except ValueError as e:
         return h.send(400, {"ok": False, "error": str(e)}) or True
     except Exception as e:  # noqa: BLE001
-        SRV.log("nawigacja (kolega):", path, e)
+        SRV.log("nawigacja (kolega): błąd %s" % type(e).__name__)      # bez treści błędu: bywa w niej adres z współrzędnymi
         return h.send(502, {"ok": False, "error": str(e)}) or True
     return h.send(403, {"ok": False, "error": "klucz kolegi: tylko liczenie tras (goto, loop, szukanie, pogoda)"}) or True
 
@@ -1539,7 +1543,8 @@ def screen_get(h, path, q):
             if cur:
                 r = next((x for x in idx["routes"] if x["id"] == cur), None)
                 if r:
-                    route = {"id": r["id"], "version": r["version"], "name": r["name"], "km": r["km"]}
+                    route = {"id": r["id"], "version": r["version"], "name": r["name"], "km": r["km"],
+                             "zapisana": bool(r.get("zapisana"))}
             m = NAV.map.manifest() or {}
             s = NAV.settings()
             # api 2 (1.5.50): /api/nav/alts, /api/nav/wx i goto z punktami po drodze, startem i siłami unikania –

@@ -670,3 +670,14 @@ Koledzy Apex dostają **osobny klucz do tras online** (wydawany ze Stacji razem 
 - w pliku `klucze-kolegow.json` leżą tylko skróty SHA-256 kluczy.
 
 Zarządzanie (tylko klucz ekranu z sieci domowej, czyli Stacja): `POST /api/nav/kolega-dodaj {id, hash, imie}`, `POST /api/nav/kolega-odwolaj {id}` (działa od razu), `GET /api/nav/kolegi` (lista bez skrótów, ze statystyką).
+
+
+## Pole `zapisana` przy trasie (1.7.12)
+
+Każda trasa w odpowiedziach (`route`, `routes`, lista tras, `ping`) ma pole `zapisana`: **true tylko dla trasy zapisanej z planera** (`POST /api/nav/send`),
+**false** dla wyniku liczenia przez tablet albo ekran (`goto`, `loop`), podglądu wariantu i testu oraz dla klucza kolegi. `ping` dodaje je do obiektu
+`route` obok `id`, `version`, `name`, `km`. Aplikacja czyta `route.zapisana`; brak pola (trasy sprzed 1.7.12) traktuje jako fałsz. Trasa zapisana z planera
+zostaje zapisana po objeździe. Import GPX nie jest „z planera” (false).
+
+Klucz kolegi w logu dodatku (1.7.12): tylko liczba zapytań (jedna linia co 50 zapytań: imię i licznik) oraz typ błędu. Bez ścieżki, współrzędnych, celów,
+tekstu szukania i trasy. Dodatek nie ma dziennika dostępu HTTP. Trasy, ostatnie cele, ulubione i dziennik jazd klucz kolegi nie dotyka.
