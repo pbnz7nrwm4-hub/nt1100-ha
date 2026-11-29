@@ -21,6 +21,14 @@ layer() { # nazwa rodzaj typ-geometrii filtry...
   osmium export "$tmp/$name.osm.pbf" --geometry-types="$geom" -f geojsonseq -o "$tmp/$name.raw" --overwrite
   python3 "$prep" "$kind" "$tmp/$name.raw" "$tmp/$name.jsonl"
 }
+# Przygotowanie warstw równolegle (29.11): każda warstwa to osobny osmium + python na własnych plikach, więc niezależne od siebie.
+# APEX_PARALEL = ile naraz (domyślnie 4; 1 = po kolei jak dotąd); partie zbierane przez wait (bash 3.2 z macOS nie ma wait -n).
+PAR="${APEX_PARALEL:-4}"
+[[ "$PAR" =~ ^[0-9]+$ ]] && [ "$PAR" -ge 1 ] || { echo "apex-build: APEX_PARALEL ma być liczbą >= 1, jest: $PAR" >&2; exit 2; }
+JOBS=()
+wait_all() { local p rc=0; for p in ${JOBS[@]+"${JOBS[@]}"}; do wait "$p" || rc=1; done; JOBS=()
+  [ "$rc" = 0 ] || { echo "apex-build: przygotowanie warstwy nie powiodło się (szczegóły wyżej)" >&2; exit 1; }; }
+bg() { "$@" & JOBS+=($!); if [ ${#JOBS[@]} -ge "$PAR" ]; then wait_all; fi; }
 # Dodatki profilu (29.11; zmienne MAPA_APEX_* z agenta map, 1 = włączone, brak/0 = bez zmian w paczce):
 #   atrybuty dróg: TUNELE (tunnel), LIMITY (maxspeed), PASY (lanes, turn:lanes), GRUNTOWE (unpaved)
 #   warstwy: DRZEWA, SZPALERY (warstwa tree; DRZEWA_PAS_M>0 = tylko pas od dróg), ZNAKI_STOP, PRZEJAZDY_KOLEJOWE, BRODY (warstwa znaki), PROMY (ferry),
@@ -44,17 +52,17 @@ fl "${MAPA_APEX_PASY:-0}" && ATR+=(pasy)
 fl "${MAPA_APEX_GRUNTOWE:-0}" && ATR+=(gruntowe)
 APEX_ROADS_ATTR=""; [ ${#ATR[@]} -gt 0 ] && APEX_ROADS_ATTR=$(IFS=,; echo "${ATR[*]}")
 export APEX_ROADS_ATTR
-layer roads roads linestring w/highway=motorway,trunk,primary,secondary,tertiary,residential,unclassified,living_street,motorway_link,trunk_link,primary_link,secondary_link,service
+bg layer roads roads linestring w/highway=motorway,trunk,primary,secondary,tertiary,residential,unclassified,living_street,motorway_link,trunk_link,primary_link,secondary_link,service
 # budynki wg profilu (MAPA_APEX_BUDYNKI): wyl = bez warstwy, uproszczone = od zoomu 15 bez małych (prep-vector.py), pelne = od zoomu 14
 BUDYNKI="${MAPA_APEX_BUDYNKI:-pelne}"
 export APEX_BUDYNKI="$BUDYNKI" APEX_BUDYNKI_MIN_M2="${MAPA_APEX_BUDYNKI_MIN_M2:-40}"
 case "$BUDYNKI" in wyl|uproszczone|pelne) ;; *) echo "apex-build: MAPA_APEX_BUDYNKI=wyl|uproszczone|pelne, jest: $BUDYNKI" >&2; exit 2;; esac
-if [ "$BUDYNKI" != wyl ]; then layer building building polygon a/building; fi
-layer landcover landcover polygon a/natural=wood,wetland,grassland,scrub,heath a/landuse=forest,farmland,orchard,meadow,grass,village_green,recreation_ground,residential,industrial,retail,commercial,cemetery a/leisure=park,garden,pitch,playground
-layer water water polygon a/natural=water a/landuse=reservoir
-layer waterway waterway linestring w/waterway=river,stream,canal
-layer rail rail linestring w/railway=rail
-layer place place point n/place=city,town,village,suburb
+if [ "$BUDYNKI" != wyl ]; then bg layer building building polygon a/building; fi
+bg layer landcover landcover polygon a/natural=wood,wetland,grassland,scrub,heath a/landuse=forest,farmland,orchard,meadow,grass,village_green,recreation_ground,residential,industrial,retail,commercial,cemetery a/leisure=park,garden,pitch,playground
+bg layer water water polygon a/natural=water a/landuse=reservoir
+bg layer waterway waterway linestring w/waterway=river,stream,canal
+bg layer rail rail linestring w/railway=rail
+bg layer place place point n/place=city,town,village,suburb
 XLAYERS=()
 TLOFLAGS=()
 if [ "$TLO" = 1 ]; then
@@ -74,16 +82,18 @@ if [ "$TLO" = 1 ]; then
   TLOFLAGS=("--clip-bounding-box=$TLO_BBOX")
 fi
 if [ "$PRZ" = 1 ]; then
-  layer granica granica polygon r/admin_level=2,4
-  layer wybrzeze wybrzeze linestring w/natural=coastline
+  bg layer granica granica polygon r/admin_level=2,4
+  bg layer wybrzeze wybrzeze linestring w/natural=coastline
   XLAYERS+=(-L "{\"file\":\"$tmp/granica.jsonl\",\"layer\":\"granica\",\"minzoom\":0,\"maxzoom\":10}"
             -L "{\"file\":\"$tmp/wybrzeze.jsonl\",\"layer\":\"wybrzeze\",\"minzoom\":0,\"maxzoom\":10}")
 fi
 if fl "${MAPA_APEX_DRZEWA:-0}" || fl "${MAPA_APEX_SZPALERY:-0}"; then
   TF=(); fl "${MAPA_APEX_DRZEWA:-0}" && TF+=(n/natural=tree); fl "${MAPA_APEX_SZPALERY:-0}" && TF+=(w/natural=tree_row)
   APEX_SZPALERY=0; fl "${MAPA_APEX_SZPALERY:-0}" && APEX_SZPALERY=1
-  APEX_DRZEWA_PAS_M="${MAPA_APEX_DRZEWA_PAS_M:-0}" APEX_ROADS_JSONL="$tmp/roads.jsonl" APEX_SZPALERY=$APEX_SZPALERY \
-    layer tree tree point,linestring "${TF[@]}"
+  wait_all     # pas od dróg czyta roads.jsonl, więc drogi muszą być gotowe
+  ( APEX_DRZEWA_PAS_M="${MAPA_APEX_DRZEWA_PAS_M:-0}" APEX_ROADS_JSONL="$tmp/roads.jsonl" APEX_SZPALERY=$APEX_SZPALERY \
+      layer tree tree point,linestring "${TF[@]}" ) &
+  JOBS+=($!)
   XLAYERS+=(-L "{\"file\":\"$tmp/tree.jsonl\",\"layer\":\"tree\",\"minzoom\":15}")
 fi
 ZF=()
@@ -91,11 +101,11 @@ fl "${MAPA_APEX_ZNAKI_STOP:-0}" && ZF+=(n/highway=stop,give_way)
 fl "${MAPA_APEX_PRZEJAZDY_KOLEJOWE:-0}" && ZF+=(n/railway=level_crossing)
 fl "${MAPA_APEX_BRODY:-0}" && ZF+=(nw/ford=yes)
 if [ ${#ZF[@]} -gt 0 ]; then
-  layer znaki znaki point,linestring "${ZF[@]}"
+  bg layer znaki znaki point,linestring "${ZF[@]}"
   XLAYERS+=(-L "{\"file\":\"$tmp/znaki.jsonl\",\"layer\":\"znaki\",\"minzoom\":14}")
 fi
 if fl "${MAPA_APEX_PROMY:-0}"; then
-  layer ferry ferry linestring w/route=ferry
+  bg layer ferry ferry linestring w/route=ferry
   XLAYERS+=(-L "{\"file\":\"$tmp/ferry.jsonl\",\"layer\":\"ferry\",\"minzoom\":8}")
 fi
 # stacje paliw i parkingi (punkty i powierzchnie); parkingi pomijane, gdy profil wyłącza grupę „parkingi” (MAPA_POI_BEZ)
@@ -105,7 +115,8 @@ case ",${MAPA_POI_BEZ:-}," in *,parkingi,*) ;; *) POI_FILTRY+=(nwr/amenity=parki
 case ",${MAPA_POI_BEZ:-}," in *,swiatla,*) ;; *) POI_FILTRY+=(n/highway=traffic_signals);; esac
 fl "${MAPA_APEX_SZCZYTY:-0}" && POI_FILTRY+=(n/natural=peak)
 fl "${MAPA_APEX_ZRODLA:-0}" && POI_FILTRY+=(n/natural=spring)
-layer poi poi point,polygon "${POI_FILTRY[@]}"
+bg layer poi poi point,polygon "${POI_FILTRY[@]}"
+wait_all    # wszystkie warstwy gotowe, zanim je policzymy, uzupełnimy minzoom i zbudujemy kafle
 # UWAGA (29.11): tippecanoe NIE honoruje "minzoom" w -L (sprawdzone na próbce: warstwa z "minzoom":5 jest już w z0). Przy -Z6 nie było to widać
 # (wszystko startowało od z6), ale przy -Z0 (przegląd/tło) wszystkie warstwy OSM wchodziłyby od z0 i budowa stawała na kaflu z1.
 # Dlatego minzoom warstw wstrzykujemy do każdego obiektu ("tippecanoe":{"minzoom":N}); obiekty, które już go mają (place, water, poi-parkingi),
