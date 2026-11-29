@@ -94,5 +94,5 @@ Pokazuje wersję i wiek mapy, wolne miejsce i trwającą budowę. Zmiany wymagaj
 
 - `znacznik.py PLIK.osm.pbf` – z jakiego pliku i dnia są dane. Trafia do `manifest.json` mapy (klucz `osm`) i po imporcie grafu
   do `dane/graf-znacznik.json`; strona `/info.json` serwera mapy pokazuje oba i pole `dane_zgodne`.
-- `test_par.py --core KATALOG_core --narzedzie nt-trasa-json` – te same trasy A→B w GraphHopperze i w rdzeniu Apex, wynik
+- `par_tras.py --core KATALOG_core --narzedzie nt-trasa-json` – te same trasy A→B w GraphHopperze i w rdzeniu Apex, wynik
   `test-par.md` (różnice długości, czasu, przebiegu, czas liczenia). Tylko czyta. Budowa `nt-trasa-json`: opis na górze pliku.

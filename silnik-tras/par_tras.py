@@ -5,7 +5,7 @@ Pokazuje, gdzie oba liczenia dają inną trasę (długość, czas, przebieg) i i
 Tylko czyta: niczego nie zmienia w silniku ani w paczce.
 
 Użycie:
-  test_par.py --core KATALOG_core --narzedzie ŚCIEŻKA/nt-trasa-json [--silnik http://127.0.0.1:8988]
+  par_tras.py --core KATALOG_core --narzedzie ŚCIEŻKA/nt-trasa-json [--silnik http://127.0.0.1:8988]
               [--ile 50] [--ziarno 1] [--wynik KATALOG]
 
 nt-trasa-json buduje się z nt1100-firmware:

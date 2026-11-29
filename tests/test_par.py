@@ -1,4 +1,4 @@
-"""Znacznik danych OSM (znacznik.py) i test par silnik ↔ rdzeń Apex (test_par.py): części liczone bez sieci."""
+"""Znacznik danych OSM (znacznik.py) i test par silnik ↔ rdzeń Apex (par_tras.py): części liczone bez sieci."""
 import importlib.util
 import json
 import os
@@ -18,7 +18,7 @@ def _mod(nazwa):
 
 
 znacznik = _mod("znacznik")
-test_par = _mod("test_par")
+par_tras = _mod("par_tras")
 
 
 def _vi(n):
@@ -80,34 +80,34 @@ class Pary(unittest.TestCase):
     BBOX = [49.3, 17.9, 51.2, 20.1]
 
     def test_pary_powtarzalne_i_ze_stalymi(self):
-        a, b = test_par.pary(self.BBOX, 30, 1), test_par.pary(self.BBOX, 30, 1)
+        a, b = par_tras.pary(self.BBOX, 30, 1), par_tras.pary(self.BBOX, 30, 1)
         self.assertEqual(a, b)
         self.assertEqual(len(a), 30)
         self.assertTrue(a[0][0].startswith("Mikołów"))
-        self.assertNotEqual(a, test_par.pary(self.BBOX, 30, 2))
+        self.assertNotEqual(a, par_tras.pary(self.BBOX, 30, 2))
         for _, la, lo, lb, lob in a:
             self.assertTrue(49.3 <= la <= 51.2 and 49.3 <= lb <= 51.2 and 17.9 <= lo <= 20.1 and 17.9 <= lob <= 20.1)
 
     def test_stale_poza_obszarem_odpadaja(self):
-        self.assertTrue(all(p[0].startswith("los") for p in test_par.pary([53.0, 14.0, 54.0, 15.0], 5, 1)))
+        self.assertTrue(all(p[0].startswith("los") for p in par_tras.pary([53.0, 14.0, 54.0, 15.0], 5, 1)))
 
     def test_wspolny_przebieg(self):
         prosta = [[50.0, 19.0 + i * 0.001] for i in range(50)]
         obok = [[50.0002, 19.0 + i * 0.001] for i in range(50)]
         daleko = [[50.02, 19.0 + i * 0.001] for i in range(50)]
-        self.assertGreater(test_par.wspolne(obok, prosta), 0.95)
-        self.assertLess(test_par.wspolne(daleko, prosta), 0.05)
+        self.assertGreater(par_tras.wspolne(obok, prosta), 0.95)
+        self.assertLess(par_tras.wspolne(daleko, prosta), 0.05)
 
     def test_porownanie_i_raport(self):
         pts = [[50.0, 19.0], [50.0, 19.01]]
         g = {"ok": True, "km": 10.0, "min": 12.0, "ms": 50, "pts": pts, "manewry": [{"opis": "Skręć w lewo"}]}
         r = {"ok": True, "km": 12.0, "min": 12.5, "ms": 300, "pts": pts, "manewry": [{"opis": "Skręć w prawo"}]}
-        w = test_par.porownaj("Tychy → Katowice", (50.0, 19.0), (50.0, 19.01), g, r)
+        w = par_tras.porownaj("Tychy → Katowice", (50.0, 19.0), (50.0, 19.01), g, r)
         self.assertEqual(w["stan"], "różnica")
-        self.assertEqual(test_par.porownaj("x", (0, 0), (0, 0), g, dict(g))["stan"], "zgodne")
-        brak = test_par.porownaj("los 1", (0, 0), (0, 0), g, {"ok": False, "error": "brak drogi"})
+        self.assertEqual(par_tras.porownaj("x", (0, 0), (0, 0), g, dict(g))["stan"], "zgodne")
+        brak = par_tras.porownaj("los 1", (0, 0), (0, 0), g, {"ok": False, "error": "brak drogi"})
         self.assertEqual(brak["stan"], "tylko silnik")
-        tekst = test_par.raport([w, brak], {"silnik": None, "paczka": {"odcisk": "a"}})
+        tekst = par_tras.raport([w, brak], {"silnik": None, "paczka": {"odcisk": "a"}})
         self.assertIn("+20%", tekst)
         self.assertIn("Skręć w prawo", tekst)
         self.assertIn("brak drogi", tekst)
