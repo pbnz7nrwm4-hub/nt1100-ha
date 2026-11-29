@@ -845,6 +845,97 @@
    }
   },
   {
+   "id": "dod-brzeg",
+   "type": "line",
+   "source": "apex",
+   "source-layer": "wybrzeze",
+   "maxzoom": 11,
+   "paint": {
+    "line-color": "#5aa9e6",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     0,
+     0.8,
+     10,
+     2
+    ]
+   }
+  },
+  {
+   "id": "dod-granica-woj",
+   "type": "line",
+   "source": "apex",
+   "source-layer": "granica",
+   "minzoom": 4,
+   "maxzoom": 11,
+   "filter": [
+    "==",
+    [
+     "get",
+     "lvl"
+    ],
+    4
+   ],
+   "paint": {
+    "line-color": "#a78bb8",
+    "line-opacity": 0.8,
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     4,
+     0.6,
+     10,
+     1.4
+    ],
+    "line-dasharray": [
+     4,
+     2
+    ]
+   }
+  },
+  {
+   "id": "dod-granica-kraj",
+   "type": "line",
+   "source": "apex",
+   "source-layer": "granica",
+   "maxzoom": 11,
+   "filter": [
+    "==",
+    [
+     "get",
+     "lvl"
+    ],
+    2
+   ],
+   "paint": {
+    "line-color": "#a78bb8",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     0,
+     1,
+     10,
+     3
+    ]
+   }
+  },
+  {
    "id": "dod-promy",
    "type": "line",
    "source": "apex",
