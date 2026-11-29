@@ -493,7 +493,7 @@ def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=N
     if not start:
         raise ValueError("nie znam pozycji motocykla ani domu (ustaw dom w zakładce Nawigacja)")
     s = NAV.settings()
-    mid = [{"lat": p["lat"], "lon": p["lon"], "name": str(p.get("name") or "")[:40]} for p in (via or [])][:3]
+    mid = [{"lat": p["lat"], "lon": p["lon"], "name": str(p.get("name") or "")[:40]} for p in (via or [])][:8]
     v = variant or s["go_variant"]
     av = [a for a in avoid if a in graf.AVOID] if isinstance(avoid, list) else s["avoid"]
     routes, errors = NAV.plan([start] + mid + [{"lat": place["lat"], "lon": place["lon"], "name": place["name"]}], [v],
@@ -1561,7 +1561,7 @@ def screen_post(h, path, q, body):
                 # ekran 5": cel wybrany na ekranie (adres z karty, ulubione), te same ustawienia co offline
                 dest = {"lat": dlat, "lon": dlon, "name": str(j.get("dest_name") or "")[:40]}
             via = []
-            for p in (j.get("via") if isinstance(j.get("via"), list) else [])[:3]:
+            for p in (j.get("via") if isinstance(j.get("via"), list) else [])[:8]:
                 # ekran 5": punkty po drodze [lat, lon, "nazwa"]
                 if isinstance(p, list) and len(p) >= 2 and SRV.num(p[0]) is not None and SRV.num(p[1]) is not None:
                     via.append({"lat": SRV.num(p[0]), "lon": SRV.num(p[1]), "name": str(p[2]) if len(p) > 2 else ""})

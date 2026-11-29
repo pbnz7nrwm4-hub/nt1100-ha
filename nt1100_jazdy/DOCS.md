@@ -46,6 +46,10 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Zmiany w 1.7.9
+
+- Trasa z ekranu i z Apexa może mieć do **8 punktów po drodze** (było 3). Starsza wersja dodatku po cichu ucinała dalsze punkty, więc przed użyciem zaktualizuj dodatek.
+
 ## Zmiany w 1.7.8
 
 - Drugie źródło korków: **HERE** (darmowy plan Limited, bez karty). Klucz wpisujesz w Ustawieniach nawigacji (Połączenie → Klucz HERE).
