@@ -507,12 +507,34 @@ class Apex(unittest.TestCase):
             t = r.read()
             c.close()
             return r.status, t
+        # 1.4.16: dodatek (zastępczy) rejestruje skróty OSOBNYCH kluczy kolegów; klucz ekranu Adriana nie wychodzi do kolegi
+        zarejestrowane, odwolane = {}, []
+        class Dodatek(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(h):
+                dl = int(h.headers.get("Content-Length") or 0)
+                c = json.loads(h.rfile.read(dl) or b"{}")
+                if h.headers.get("X-Klucz") != "klucz-ekranu-test":
+                    h.send_response(401); h.end_headers(); return
+                if h.path == "/api/nav/kolega-dodaj":
+                    zarejestrowane[c["id"]] = c["hash"]
+                else:
+                    odwolane.append(c["id"])
+                b = b'{"ok": true}'
+                h.send_response(200); h.send_header("Content-Length", str(len(b))); h.end_headers(); h.wfile.write(b)
+        dod = ThreadingHTTPServer(("127.0.0.1", 0), Dodatek)
+        threading.Thread(target=dod.serve_forever, daemon=True).start()
+        self.addCleanup(dod.shutdown)
+        self.js("POST", "/api/apex/ustawienia", {"dodatekUrl": "http://127.0.0.1:%d" % dod.server_port}, G)
         # wymiana kodu w aplikacji: raz, z dowolnym zapisem kodu (małe litery, bez myślnika)
         s, t = pz("/m/join", cialo={"kod": "ZZZZ-ZZZZ"})
         self.assertEqual(s, 403)
         s, t = pz("/m/join", cialo={"kod": kod.lower().replace("-", " ")})
         o = json.loads(t)
-        self.assertEqual((s, o["ok"], o["m"], o["aa"], o["ak"]), (200, True, "https://stacja.example.ts.net", "https://dodatek.example", "klucz-ekranu-test"))
+        self.assertEqual((s, o["ok"], o["m"], o["aa"]), (200, True, "https://stacja.example.ts.net", "https://dodatek.example"))
+        self.assertNotEqual(o["ak"], "klucz-ekranu-test")                                    # osobny klucz kolegi, nie wspólny klucz ekranu
+        self.assertEqual(zarejestrowane, {kid: hashlib.sha256(o["ak"].encode()).hexdigest()})  # w dodatku tylko skrót, pod id kolegi
+        self.assertEqual([k["trasy"] for k in self.js("GET", "/api/apex/koledzy", naglowki=G)[1]["koledzy"] if k["id"] == kid], ["osobny"])
         klucz = o["mk"]
         self.assertEqual(pz("/m/join", cialo={"kod": kod})[0], 403)                # kod zużyty
         self.assertEqual(self.js("GET", "/api/apex/koledzy", naglowki=G)[1]["koledzy"][0]["stan"], "aktywny")
@@ -545,7 +567,9 @@ class Apex(unittest.TestCase):
         self.assertEqual(pawel["bajtow"], len(dane) + 100)
         # odwołanie działa od razu i tylko na tego kolegę
         self.assertEqual(self.js("POST", "/api/apex/koledzy-odwolaj", {"id": "nieistnieje"}, G)[0], 404)
-        self.assertEqual(self.js("POST", "/api/apex/koledzy-odwolaj", {"id": kid}, G)[0], 200)
+        s_, od = self.js("POST", "/api/apex/koledzy-odwolaj", {"id": kid}, G)
+        self.assertEqual((s_, od["ostrzezenie"]), (200, ""))
+        self.assertEqual(odwolane, [kid])                                          # odwołanie dotarło do dodatku
         self.assertEqual(pz("/m/map.zip", K)[0], 401)
         o2 = json.loads(pz("/m/join", cialo={"kod": d2["kod"]})[1])
         self.assertEqual(pz("/m/map.zip", {"X-Klucz-Map": o2["mk"]})[0], 200)
@@ -713,6 +737,67 @@ class JedenAdresAgenta(unittest.TestCase):
         self.assertNotIn('id="kas"', html)
         self.assertNotIn("agent_status_url", html)
         self.assertNotIn('on("#zas"', html)
+
+
+class KluczeTrasKolegow(unittest.TestCase):
+    """1.4.16: osobny klucz do tras dla każdego kolegi, rejestrowany w dodatku; brak dodatku = kod nie jest zużyty;
+    odwołanie czeka w kolejce, gdy dodatek nie odpowiada; stary kolega (wspólny klucz ekranu) jest oznaczony."""
+
+    def _dodatek(self, dziala):
+        zar, odw = {}, []
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(h):
+                c = json.loads(h.rfile.read(int(h.headers.get("Content-Length") or 0)) or b"{}")
+                if not dziala[0]:
+                    h.send_response(503); h.end_headers(); return
+                (zar.__setitem__(c["id"], c["hash"]) if h.path.endswith("dodaj") else odw.append(c["id"]))
+                b = b"{}"
+                h.send_response(200); h.send_header("Content-Length", "2"); h.end_headers(); h.wfile.write(b)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return srv, zar, odw
+
+    def test_przeplyw_dodatek_nie_odpowiada_i_kolejka(self):
+        dziala = [False]
+        srv, zar, odw = self._dodatek(dziala)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-kt-"))
+        u = a.ust(); u.update({"dodatekUrl": "http://127.0.0.1:%d" % srv.server_port, "dodatekUrlZew": "https://d.example", "dodatekKlucz": "kl"}); a.zapisz_ust(u)
+        kid, kod = a.kolega_dodaj("Ola")
+        with self.assertRaises(apex.BladApex) as e:
+            a.kolega_wymien_kod(kod)
+        self.assertEqual(e.exception.kod, 503)                                   # dodatek nie odpowiada
+        self.assertEqual(a.koledzy()[0]["stan"], "oczekuje")                     # kod NIE zużyty
+        dziala[0] = True
+        o = a.kolega_wymien_kod(kod)                                             # ten sam kod działa, gdy dodatek wróci
+        self.assertIn(kid, zar)
+        self.assertNotEqual(o["ak"], "kl")
+        # odwołanie przy niedziałającym dodatku: ostrzeżenie i kolejka, potem ponowienie
+        dziala[0] = False
+        imie, ostrz = a.kolega_odwolaj(kid)
+        self.assertEqual(imie, "Ola")
+        self.assertIn("dodatek jeszcze działa", ostrz)
+        self.assertEqual(a.koledzy()[0]["trasy"], "oczekuje")
+        dziala[0] = True
+        a.koledzy_ponow_odwolania()
+        self.assertEqual((odw, a.koledzy()[0]["trasy"]), ([kid], "-"))
+
+    def test_stary_kolega_ma_wspolny_klucz_i_brak_dodatku_nie_wydaje_klucza(self):
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-kt2-"))
+        # kolega sprzed 1.4.16: ma hash klucza do map, ale nie ma osobnego klucza do tras
+        a._zapisz_koledzy = None
+        import hashlib
+        _zapisz = apex._zapisz_json
+        _zapisz(a._koledzy_plik(), [{"id": "aaaa1111", "imie": "Paweł", "hash": hashlib.sha256(b"x").hexdigest(), "kod_hash": "", "kod_do": 0,
+                                     "utworzony": "t", "ostatnio": "", "bajtow": 0, "pobran": 0, "odwolany": False}], tajny=True)
+        self.assertEqual([(k["imie"], k["trasy"]) for k in a.koledzy()], [("Paweł", "wspólny")])
+        # bez adresu dodatku w sieci domowej kolega dostaje tylko klucz do map (żadnego klucza do tras, w tym wspólnego)
+        u = a.ust(); u.update({"dodatekUrlZew": "https://d.example", "dodatekKlucz": "kl"}); a.zapisz_ust(u)
+        kid, kod = a.kolega_dodaj("Ola")
+        o = a.kolega_wymien_kod(kod)
+        self.assertNotIn("ak", o)
+        self.assertNotIn("kl", json.dumps(o))
 
 
 if __name__ == "__main__":

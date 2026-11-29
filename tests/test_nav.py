@@ -807,6 +807,70 @@ class NavServerTest(unittest.TestCase):
             nv.search = old
             self.jpost(self.pu + "/api/nav/fav", {"fav": []})
 
+    def test_06d_klucz_kolegi_tylko_liczy_i_odwolanie(self):
+        """1.7.11: osobny klucz kolegi (wydany ze Stacji, odwoływany): liczy trasy (goto, loop), nic nie zapisuje we wspólnym stanie,
+        reszta 403, zarządzanie tylko kluczem ekranu, odwołanie od razu, limit zapytań."""
+        import hashlib
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "home": {"lat": 50.0, "lon": 19.9, "name": "Dom"}})
+        nv = srv.navapi.NAV
+        sha = lambda x: hashlib.sha256(x.encode()).hexdigest()
+        ak, kid = "klucz-kolegi-test-1", "ab12cd34ef"
+        A, K = {"X-Klucz": KEY}, {"X-Klucz": ak}
+        # bez klucza 401; klucz kolegi nie zarządza kluczami; klucz ekranu dodaje (skrót SHA-256, nie sam klucz)
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-dodaj", {"id": kid, "hash": sha(ak)})[0], 401)
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-dodaj", {"id": kid, "hash": sha(ak)}, K)[0], 401)       # jeszcze nie ma tego klucza
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-dodaj", {"id": "zle", "hash": sha(ak)}, A)[0], 400)
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-dodaj", {"id": kid, "hash": ak}, A)[0], 400)            # skrót, nie klucz
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-dodaj", {"id": kid, "hash": sha(ak), "imie": "Paweł"}, A)[0], 200)
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-dodaj", {"id": kid, "hash": sha(ak)}, A)[0], 409)
+        self.assertNotIn(ak, open(os.path.join(nv.dir, "klucze-kolegow.json")).read())                              # na dysku tylko skrót
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-odwolaj", {"id": kid}, K)[0], 403)                   # kolega nie odwołuje
+        # stan wspólny przed
+        przed = json.dumps({"i": nv.index(), "recent": nv.state.get("recent"), "hist": nv.state.get("current_history"),
+                            "screen": nv.state.get("screen"), "settings": nv.settings()}, sort_keys=True, default=str)
+        # goto: trasa w odpowiedzi, zapisano False, start tylko z żądania
+        code, j = self.jpost(self.iu + "/api/nav/goto", {"dest_lat": 50.02, "dest_lon": 19.93, "dest_name": "Cel", "variant": "szybko",
+                                                          "start_lat": 50.001, "start_lon": 19.901}, K)
+        self.assertEqual(code, 200, j)
+        self.assertIs(j["zapisano"], False)
+        self.assertGreater(len(j["route"]["pts"]), 1)
+        self.assertIsNone(j["route"].get("id"))
+        code, e = self.jpost(self.iu + "/api/nav/goto", {"dest_lat": 50.02, "dest_lon": 19.93}, K)                  # bez startu: nie bierzemy pozycji ani domu Adriana
+        self.assertEqual(code, 400)
+        code, j = self.jpost(self.iu + "/api/nav/loop", {"lat": 50.0, "lon": 19.9, "km": 40}, K)
+        self.assertEqual(code, 200, j)
+        self.assertTrue(j["ok"] and all(len(r["pts"]) > 1 for r in j["routes"]) and j["zapisano"] is False)
+        self.assertEqual(self.req(self.iu + "/api/nav/ping", headers=K)[0], 200)
+        po = json.dumps({"i": nv.index(), "recent": nv.state.get("recent"), "hist": nv.state.get("current_history"),
+                         "screen": nv.state.get("screen"), "settings": nv.settings()}, sort_keys=True, default=str)
+        self.assertEqual(przed, po)                                              # nic we wspólnym stanie (trasy, bieżąca, ostatnie, pozycja ekranu, ustawienia)
+        # reszta zabroniona
+        for metoda, sc, cialo in (("POST", "/api/nav/use", {"id": 1}), ("POST", "/api/nav/log", {}), ("POST", "/api/nav/kopia", {}),
+                                  ("POST", "/api/nav/reroute", {"id": 1}), ("POST", "/api/nav/dom", {}), ("GET", "/api/nav/mapa/manifest.json", None),
+                                  ("GET", "/api/nav/apex-para", None), ("GET", "/api/nav/kolegi", None), ("GET", "/api/nav/dziennik-ekranu", None)):
+            kod = self.jpost(self.iu + sc, cialo, K)[0] if metoda == "POST" else self.req(self.iu + sc, headers=K)[0]
+            self.assertEqual(kod, 403, sc)
+        # lista dla Stacji: bez skrótów
+        s_, tekst, _ = self.req(self.iu + "/api/nav/kolegi", headers=A)
+        self.assertEqual(s_, 200)
+        tekst = tekst.decode() if isinstance(tekst, bytes) else tekst
+        self.assertNotIn("hash", tekst)
+        self.assertEqual([(k["imie"], k["odwolany"]) for k in json.loads(tekst)["kolegi"] if k["id"] == kid], [("Paweł", False)])
+        # limit zapytań na klucz
+        stary = srv.navapi.KOLEGA_NA_MINUTE
+        srv.navapi.KOLEGA_NA_MINUTE = 2
+        srv.navapi._kolegi_okno.clear()
+        try:
+            self.assertEqual([self.req(self.iu + "/api/nav/ping", headers=K)[0] for _ in range(3)], [200, 200, 429])
+        finally:
+            srv.navapi.KOLEGA_NA_MINUTE = stary
+        # odwołanie ze Stacji działa od razu i tylko na tego kolegę; klucz ekranu dalej działa
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-odwolaj", {"id": "00000000"}, A)[0], 404)
+        self.assertEqual(self.jpost(self.iu + "/api/nav/kolega-odwolaj", {"id": kid}, A)[0], 200)
+        self.assertEqual(self.req(self.iu + "/api/nav/ping", headers=K)[0], 401)
+        self.assertEqual(self.jpost(self.iu + "/api/nav/goto", {"dest_lat": 50.02, "dest_lon": 19.93, "start_lat": 50.0, "start_lon": 19.9}, K)[0], 401)
+        self.assertEqual(self.req(self.iu + "/api/nav/ping", headers=A)[0], 200)
+
     def test_06c_screen_goto_via_start_and_levels(self):
         """1.5.50 (spójność z ekranem): punkty po drodze, wybrany start i siły unikania z ekranu – dodatek liczy to samo."""
         self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "home": {"lat": 50.0, "lon": 19.9, "name": "Dom"}})

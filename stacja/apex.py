@@ -232,6 +232,16 @@ class Apex:
                     stan = "oczekuje"
                 o = {x: k.get(x) for x in ("id", "imie", "utworzony", "ostatnio", "bajtow", "pobran", "odwolany")}
                 o["stan"] = stan
+                # klucz do tras online: „osobny” (od 1.4.16, tylko liczy), „wspólny” (stary: dostał wspólny klucz ekranu, trzeba go zmienić),
+                # „oczekuje” (odwołanie jeszcze nie dotarło do dodatku), „-” (nie wydano / odwołany)
+                if k.get("dodatek_odwolanie_oczekuje"):
+                    o["trasy"] = "oczekuje"
+                elif k.get("dodatek"):
+                    o["trasy"] = "osobny"
+                elif k.get("hash") and not k.get("odwolany") and not k.get("dodatek_odwolany"):
+                    o["trasy"] = "wspólny"
+                else:
+                    o["trasy"] = "-"
                 out.append(o)
             return out
 
@@ -267,27 +277,89 @@ class Apex:
                         and float(k.get("kod_do") or 0) >= teraz:
                     u = self.ust()
                     klucz = secrets.token_urlsafe(24)
+                    o = {"mk": klucz, "m": u.get("mapyUrlZew") or ""}
+                    if u.get("dodatekUrlZew") and u.get("dodatekKlucz") and u.get("dodatekUrl"):
+                        # 1.4.16: OSOBNY klucz do tras online dla tego kolegi (nie wspólny klucz ekranu): rejestrujemy jego skrót w dodatku,
+                        # a dodatek dla takiego klucza tylko liczy trasy. Gdy dodatek nie odpowiada, kod NIE jest zużyty.
+                        ak = secrets.token_urlsafe(24)
+                        self.dodatek_wywolaj("/api/nav/kolega-dodaj", {"id": k["id"], "hash": hashlib.sha256(ak.encode()).hexdigest(),
+                                                                       "imie": k.get("imie") or ""})
+                        k["dodatek"] = True
+                        o["aa"], o["ak"] = u["dodatekUrlZew"], ak
                     k["hash"] = hashlib.sha256(klucz.encode()).hexdigest()
                     k["kod_hash"] = ""
                     k["ostatnio"] = _teraz()
                     _zapisz_json(self._koledzy_plik(), lista, tajny=True)
-                    o = {"mk": klucz, "m": u.get("mapyUrlZew") or ""}
-                    if u.get("dodatekUrlZew") and u.get("dodatekKlucz"):
-                        o["aa"], o["ak"] = u["dodatekUrlZew"], u["dodatekKlucz"]
                     return o
             self.bledne_kody.append(teraz)
         raise BladApex("Zły, zużyty albo wygasły kod.", 403)
 
+    def dodatek_wywolaj(self, sciezka, cialo):
+        """POST do dodatku w sieci domowej (dodatekUrl) kluczem ekranu: zarządzanie kluczami kolegów. BladApex 503, gdy dodatek nie odpowiada."""
+        u = self.ust()
+        adres, klucz = (u.get("dodatekUrl") or "").rstrip("/"), u.get("dodatekKlucz") or ""
+        if not adres or not klucz:
+            raise BladApex("Adres i klucz dodatku nie są ustawione w sekcji Klucze.", 409)
+        r = urllib.request.Request(adres + sciezka, data=json.dumps(cialo).encode(), method="POST",
+                                   headers={"Content-Type": "application/json", "X-Klucz": klucz})
+        try:
+            with urllib.request.urlopen(r, timeout=10) as f:
+                return json.loads(f.read(65536) or b"{}")
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and sciezka.endswith("odwolaj"):
+                return {"ok": True}                        # dodatek nie zna tego klucza: i tak nie działa
+            raise BladApex("Dodatek odrzucił polecenie (HTTP %d)." % e.code, 503)
+        except (urllib.error.URLError, OSError, ValueError):
+            raise BladApex("Dodatek nie odpowiada (spróbuj za chwilę).", 503)
+
     def kolega_odwolaj(self, kid):
+        """Odwołuje kolegę w Stacji (klucz do map) i w dodatku (klucz do tras). Gdy dodatek nie odpowiada, odwołanie w nim zostaje
+        w kolejce (ponawia pętla co 30 min) i zwraca się ostrzeżenie. Zwraca (imię, ostrzeżenie albo "")."""
         with self.blokada_kolegow:
             lista = self._koledzy_czytaj()
             for k in lista:
                 if k.get("id") == kid:
                     k["odwolany"] = True
                     k["kod_hash"] = ""
+                    ostrz = ""
+                    if k.get("dodatek"):
+                        try:
+                            self.dodatek_wywolaj("/api/nav/kolega-odwolaj", {"id": kid})
+                            k["dodatek"] = False
+                            k["dodatek_odwolany"] = True
+                        except BladApex as e:
+                            k["dodatek_odwolanie_oczekuje"] = True
+                            ostrz = "Odwołano w Stacji, ale dodatek jeszcze działa dla tego klucza do tras: %s Ponowię sam; sprawdź stan na liście." % e
                     _zapisz_json(self._koledzy_plik(), lista, tajny=True)
-                    return k.get("imie") or ""
+                    return (k.get("imie") or ""), ostrz
         raise BladApex("Nie ma takiego kolegi.", 404)
+
+    def petla_kolegow(self, odstep=60):
+        """Co minutę ponawia odwołania kluczy do tras, które nie dotarły do dodatku (odwołanie ma zadziałać szybko)."""
+        while True:
+            time.sleep(odstep)
+            try:
+                self.koledzy_ponow_odwolania()
+            except Exception:       # noqa: BLE001 – pętla ma żyć
+                pass
+
+    def koledzy_ponow_odwolania(self):
+        """Odwołania, które nie dotarły do dodatku (jedna próba dla każdego)."""
+        with self.blokada_kolegow:
+            lista = self._koledzy_czytaj()
+            zmiana = False
+            for k in lista:
+                if k.get("dodatek_odwolanie_oczekuje"):
+                    try:
+                        self.dodatek_wywolaj("/api/nav/kolega-odwolaj", {"id": k["id"]})
+                    except BladApex:
+                        continue
+                    k["dodatek_odwolanie_oczekuje"] = False
+                    k["dodatek"] = False
+                    k["dodatek_odwolany"] = True
+                    zmiana = True
+            if zmiana:
+                _zapisz_json(self._koledzy_plik(), lista, tajny=True)
 
     def kolega_znajdz(self, klucz):
         """Id aktywnego kolegi o tym kluczu (porównanie stałoczasowe po skrócie) albo None."""
@@ -1463,8 +1535,8 @@ def _gui(h, metoda, path, q):
         kid, kod = A.kolega_dodaj(_cialo(h).get("imie"))
         return _json(h, 200, {"ok": True, "id": kid, "kod": kod})
     if metoda == "POST" and r == "/koledzy-odwolaj":
-        imie = A.kolega_odwolaj(str(_cialo(h).get("id") or ""))
-        return _json(h, 200, {"ok": True, "imie": imie})
+        imie, ostrz = A.kolega_odwolaj(str(_cialo(h).get("id") or ""))
+        return _json(h, 200, {"ok": True, "imie": imie, "ostrzezenie": ostrz})
     if metoda == "GET" and r == "/uwagi":
         return _json(h, 200, {"uwagi": A.uwagi()})
     if metoda == "GET" and r == "/uslugi":
