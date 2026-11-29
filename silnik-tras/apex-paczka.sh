@@ -64,9 +64,11 @@ OBSZAR=()
 if [ -n "$BBOX" ]; then OBSZAR=(--bbox "$BBOX"); elif [ -n "${APEX_PBF:-}" ]; then OBSZAR=(--pbf "$SRC"); fi
 python3 "$BIN/apex-dodatki.py" "$TMP/paczka" --poi "$POI" --miejsca "$WWW/miejsca.json" \
   --region "${MAPA_APEX_NAZWA:-}" ${OBSZAR[@]+"${OBSZAR[@]}"}
+# profil budowy (agent map na Macu: APEX_PROFIL=plik JSON „co zawiera mapa”): do paczki jako profil.json; brak = bez pliku
+[ -n "${APEX_PROFIL:-}" ] && [ -s "$APEX_PROFIL" ] && cp "$APEX_PROFIL" "$TMP/paczka/profil.json"
 echo "$(date '+%F %T') apex: zip"
 ( cd "$TMP/paczka" && DODATKI=""
-  for f in poi.json ciekawe.json; do [ -s "$f" ] && DODATKI="$DODATKI $f"; done
+  for f in poi.json ciekawe.json profil.json; do [ -s "$f" ] && DODATKI="$DODATKI $f"; done
   zip -0 -q -r "$TMP/map.zip" manifest.json map.pmtiles style.json style-moto-day.json style-moto-night.json style-car-day.json style-car-night.json glyphs core $DODATKI )
 BYTES=$(wc -c < "$TMP/map.zip" | tr -d " ")
 SHA=$(if command -v sha256sum >/dev/null; then sha256sum "$TMP/map.zip"; else shasum -a 256 "$TMP/map.zip"; fi | cut -d' ' -f1)
