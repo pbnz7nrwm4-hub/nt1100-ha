@@ -748,7 +748,7 @@ class Apex:
 KATALOG_URL = "https://raw.githubusercontent.com/pbnz7nrwm4-hub/apex-pobieranie/main/katalog.json"
 MAPY_REGIONY = ["slask", "polska"]
 # (pole formularza agenta, nazwa, grupa, czy agent już je obsługuje). Pola „nowe” to propozycja nazw dla buildera Maca
-# (wybór Adriana 29.11); agent zapisuje tylko znane, nowe zaczną działać, gdy builder je przyjmie.
+# (wybór Adriana 29.11); builder Maca przyjmuje je od PR 151 / lokalne-ai 41.
 MAPY_WARSTWY = [
     ("poi_jedzenie", "Jedzenie (restauracje, kawiarnie, fast food)", "Miejsca", True),
     ("poi_noclegi", "Noclegi (hotele, pensjonaty)", "Miejsca", True),
@@ -767,25 +767,25 @@ MAPY_WARSTWY = [
     ("ciekawe_przyroda", "Przyroda", "Ciekawe", True),
     ("ciekawe_zabytki", "Zabytki", "Ciekawe", True),
     ("ciekawe_przelecze", "Przełęcze", "Ciekawe", True),
-    ("drzewa", "Drzewa (punkty)", "Przyroda", False),
-    ("szpalery", "Szpalery drzew", "Przyroda", False),
-    ("szczyty", "Szczyty", "Przyroda", False),
-    ("zrodla", "Źródła", "Przyroda", False),
-    ("znaki_stop", "Znaki STOP i ustąp pierwszeństwa", "Drogi", False),
-    ("przejazdy_kolejowe", "Przejazdy kolejowe", "Drogi", False),
-    ("szlabany", "Szlabany, bramy i słupki (trasowanie)", "Drogi", False),
-    ("tunele", "Tunele", "Drogi", False),
-    ("brody", "Brody", "Drogi", False),
-    ("promy", "Promy", "Drogi", False),
-    ("limity", "Ograniczenia prędkości", "Drogi", False),
-    ("pasy", "Pasy ruchu i pasy skrętu", "Drogi", False),
-    ("gruntowe", "Drogi gruntowe i szuter", "Drogi", False),
-    ("poi_bary", "Puby, bary i lodziarnie", "Miejsca", False),
-    ("poi_postoj", "Toalety i woda pitna", "Miejsca", False),
-    ("poi_uslugi", "Apteki, szpitale i bankomaty", "Miejsca", False),
-    ("poi_kemping", "Pola namiotowe", "Miejsca", False),
-    ("ciekawe_atrakcje", "Atrakcje i ruiny", "Ciekawe", False),
-    ("ciekawe_krzyze", "Krzyże i kapliczki przydrożne", "Ciekawe", False),
+    ("drzewa", "Drzewa (punkty)", "Przyroda", True),
+    ("szpalery", "Szpalery drzew", "Przyroda", True),
+    ("szczyty", "Szczyty", "Przyroda", True),
+    ("zrodla", "Źródła", "Przyroda", True),
+    ("znaki_stop", "Znaki STOP i ustąp pierwszeństwa", "Drogi", True),
+    ("przejazdy_kolejowe", "Przejazdy kolejowe", "Drogi", True),
+    ("szlabany", "Szlabany, bramy i słupki (trasowanie)", "Drogi", True),
+    ("tunele", "Tunele", "Drogi", True),
+    ("brody", "Brody", "Drogi", True),
+    ("promy", "Promy", "Drogi", True),
+    ("limity", "Ograniczenia prędkości", "Drogi", True),
+    ("pasy", "Pasy ruchu i pasy skrętu", "Drogi", True),
+    ("gruntowe", "Drogi gruntowe i szuter", "Drogi", True),
+    ("poi_bary", "Puby, bary i lodziarnie", "Miejsca", True),
+    ("poi_postoj", "Toalety i woda pitna", "Miejsca", True),
+    ("poi_uslugi", "Apteki, szpitale i bankomaty", "Miejsca", True),
+    ("poi_kemping", "Pola namiotowe", "Miejsca", True),
+    ("ciekawe_atrakcje", "Atrakcje i ruiny", "Ciekawe", True),
+    ("ciekawe_krzyze", "Krzyże i kapliczki przydrożne", "Ciekawe", True),
 ]
 
 

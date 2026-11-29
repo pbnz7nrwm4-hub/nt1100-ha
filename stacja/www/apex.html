@@ -221,10 +221,10 @@ function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="n
  const reg=`<div class="row2">${b.regiony.map(r=>`<button type="button" class="${r===BMR?"b-main":"b-out"}" data-bmr="${r}">${r==="slask"?"Śląsk":"Polska"}</button>`).join("")}</div>`;
  const bud=`<div class="row2"><span class="note">Budynki</span>${[["wyl","bez"],["uproszczone","uproszczone"],["pelne","pełne"]].map(([v,t])=>`<label class="note"><input type="radio" name="bmb" value="${v}" ${BMW.budynki===v?"checked":""}> ${t}</label>`).join("")}</div>`;
  let grp="",lst="";for(const w of b.warstwy){if(w[2]!==grp){grp=w[2];lst+=`<div class="note" style="margin-top:6px;font-weight:700">${esc(grp)}</div>`}
-  lst+=`<label class="row2" style="min-height:40px"><input type="checkbox" data-bmw="${w[0]}" ${BMW.pola.has(w[0])?"checked":""}> <span>${esc(w[1])}</span>${w[3]?"":'<span class="note">(czeka na Maca)</span>'}</label>`}
+  lst+=`<label class="row2" style="min-height:40px"><input type="checkbox" data-bmw="${w[0]}" ${BMW.pola.has(w[0])?"checked":""}> <span>${esc(w[1])}</span></label>`}
  const pub=g.status==="gotowa_do_publikacji"&&g.region===BMR;
  return st+reg+bud+`<div style="columns:2 260px">${lst}</div>
- <p class="note">„(czeka na Maca)”: Stacja wysyła te pola, ale builder ich jeszcze nie zna – zadziałają po jego aktualizacji.</p>
+ <p class="note">Domyślnie zaznaczony jest Twój wybór z 29.11. „Zapisz zawartość” wysyła go do Maca; zmiana działa przy następnym „Zbuduj”.</p>
  <div class="row2"><button type="button" class="b-out" id="bmzap">Zapisz zawartość</button><button type="button" class="b-main" id="bmbud">Zbuduj ${BMR==="slask"?"Śląsk":"Polskę"}</button>
  <button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów":"Wstrzymaj"}</button><button type="button" class="b-link" id="bmods">Sprawdź wersje</button></div>
  ${pub?(BMP?`<p class="msg">Opublikować ${esc(pk.nazwa||BMR)} dla wszystkich (GitHub + katalog)? Tego nie cofa się jednym kliknięciem.</p><div class="row2"><button type="button" class="b-rec" id="bmpubtak">Tak, opublikuj</button><button type="button" class="b-out" id="bmpubnie">Anuluj</button></div>`:`<button type="button" class="b-main" id="bmpub">Opublikuj</button>`):'<p class="note">„Opublikuj” pojawi się, gdy paczka tego regionu będzie gotowa.</p>'}`}
