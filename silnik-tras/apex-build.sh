@@ -29,6 +29,13 @@ layer waterway waterway linestring w/waterway=river,stream,canal
 layer rail rail linestring w/railway=rail
 layer place place point n/place=city,town,village,suburb
 layer poi poi point n/amenity=fuel
+# raport budowy: liczba obiektów w każdej warstwie (APEX_RAPORT_KAFLE = plik JSON; brak = bez raportu)
+if [ -n "${APEX_RAPORT_KAFLE:-}" ]; then
+  { printf '{'; sep=""
+    for n in roads building landcover water waterway rail place poi; do
+      printf '%s"%s":%s' "$sep" "$n" "$(wc -l < "$tmp/$n.jsonl" | tr -d ' ')"; sep=","
+    done; printf '}\n'; } > "$APEX_RAPORT_KAFLE"
+fi
 tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z6 -z15 --drop-densest-as-needed --extend-zooms-if-still-dropping \
   -L "{\"file\":\"$tmp/water.jsonl\",\"layer\":\"water\",\"minzoom\":6}" \
   -L "{\"file\":\"$tmp/landcover.jsonl\",\"layer\":\"landcover\",\"minzoom\":8}" \

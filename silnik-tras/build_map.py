@@ -206,6 +206,9 @@ POI_TAGS = (
     (("shop", "motorcycle_repair"), P_MOTO_SHOP), (("tourism", "picnic_site"), P_PICNIC),
     (("amenity", "parking"), P_PARKING),
 )
+_APEX = bool(os.environ.get("MAPA_APEX_POI"))   # dodatki tylko dla paczki Apex; mapa na ekran (kontener 100) zostaje bez zmian
+if _APEX:   # 29.11: lody, bary i puby jako podtypy jedzenia w poi.json (restauracje, fast food, kawiarnie już są)
+    POI_TAGS += ((("amenity", "ice_cream"), P_RESTAURANT), (("amenity", "bar"), P_RESTAURANT), (("amenity", "pub"), P_RESTAURANT))
 # Paczki (strona serwera map → pakiety.json → MAPA_POI_BEZ): grupy punktów pominięte w tej budowie.
 # Puste = komplet jak dotąd. Mniej punktów nie zmienia formatu mapy, ekran czyta ją tak samo.
 POI_GRUPA = {P_RESTAURANT: "jedzenie", P_CAFE: "jedzenie", P_HOTEL: "noclegi", P_VIEWPOINT: "widoki", P_PASS: "widoki",
@@ -1446,8 +1449,14 @@ def poi_kind(tags):
 POI_SUBTYPES = ("restaurant", "fast_food", "cafe", "ice_cream", "bar", "pub")
 
 
-def poi_extra(tags):
-    """Adres i podtyp miejsca dla aplikacji Apex (poi.json): {"addr": "Ulica 5, Miasto", "sub": "fast_food"} albo None."""
+APEX_MARKA = os.environ.get("MAPA_APEX_MARKA", "1") != "0"                # marka stacji (profil: paliwo_marka)
+APEX_OPLATA = os.environ.get("MAPA_APEX_PARKING_OPLATA", "1") != "0"      # płatny/bezpłatny parking (profil: parkingi_platne)
+POI_PRIORYTET = {P_FUEL: 0, P_RESTAURANT: 1, P_CAFE: 1, P_PARKING: 2}     # przy przekroczeniu limitu zostają pierwsze: stacje, jedzenie, parkingi, reszta
+
+
+def poi_extra(tags, kind=None):
+    """Dane miejsca dla aplikacji Apex (poi.json): {"addr": "Ulica 5, Miasto", "sub": "fast_food", "brand": "Orlen", "fee": "yes", "k": 10} albo None.
+    k = rodzaj punktu (jak w mapie, np. 10 stacja, 19 parking). Parking trafia do poi.json tylko z informacją o opłacie (są ich setki tysięcy)."""
     street = (tags.get("addr:street") or tags.get("addr:place") or "").strip()
     number = (tags.get("addr:housenumber") or "").strip()
     city = (tags.get("addr:city") or "").strip()
@@ -1459,16 +1468,46 @@ def poi_extra(tags):
         out["addr"] = addr[:140]
     if sub:
         out["sub"] = sub
+    if APEX_MARKA and kind == P_FUEL:
+        brand = (tags.get("brand") or tags.get("operator") or "").strip()
+        if brand:
+            out["brand"] = brand[:40]
+    if APEX_OPLATA and kind == P_PARKING and tags.get("fee") in ("yes", "no"):
+        out["fee"] = tags["fee"]
+    if out and kind is not None:
+        out["k"] = kind
     return out or None
 
 
 def write_poi_extras(extras, path):
-    """poi.json: tablica rekordów {latE6, lonE6, addr?, sub?}, klucz = współrzędne punktu jak w mapie (×1e6)."""
+    """poi.json: tablica rekordów {latE6, lonE6, addr?, sub?, brand?, fee?, k?}, klucz = współrzędne punktu jak w mapie (×1e6).
+    Limity aplikacji (MAPA_APEX_POI_MAKS wpisów, MAPA_APEX_POI_MAKS_MB): przy przekroczeniu zostają najważniejsze (stacje, jedzenie,
+    parkingi, reszta; w grupie z adresem przed bez), a liczby trafiają do <path>.raport.json (nie ma cichego ucięcia)."""
+    maks = int(os.environ.get("MAPA_APEX_POI_MAKS", "300000"))
+    maks_b = int(float(os.environ.get("MAPA_APEX_POI_MAKS_MB", "24")) * 1e6)
     rows = [dict(latE6=k[0], lonE6=k[1], **v) for k, v in sorted(extras.items())]
+    liczby = {}
+    for r in rows:
+        liczby[str(r.get("k", "?"))] = liczby.get(str(r.get("k", "?")), 0) + 1
+    razem = len(rows)
+    zostaje, bajty, ucieto = [], 2, 0
+    for r in sorted(rows, key=lambda r: (POI_PRIORYTET.get(r.get("k"), 3), 0 if r.get("addr") else 1, r["latE6"], r["lonE6"])):
+        b = len(json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) + 1
+        if len(zostaje) >= maks or bajty + b > maks_b:
+            ucieto += 1
+            continue
+        zostaje.append(r)
+        bajty += b
+    zostaje.sort(key=lambda r: (r["latE6"], r["lonE6"]))
     with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump(zostaje, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(path + ".tmp", path)
-    return len(rows)
+    with open(path + ".raport.json", "w", encoding="utf-8") as f:
+        json.dump({"wpisow": len(zostaje), "bajty": bajty, "wedlug_rodzaju": liczby, "znalezionych": razem, "ucietych": ucieto,
+                   "limit_wpisow": maks, "limit_bajtow": maks_b,
+                   "ostrzezenie": ("poi.json przekroczył limit aplikacji: ucięto %d z %d wpisów (zostały najważniejsze)" % (ucieto, razem)) if ucieto else ""},
+                  f, ensure_ascii=False)
+    return len(zostaje)
 
 
 def add_poi_index(src, work, out, towns):
@@ -1509,7 +1548,7 @@ def add_poi_index(src, work, out, towns):
             pt = feature_point(f.get("geometry") or {})
             if not pt:
                 continue
-            extra = poi_extra(tags)
+            extra = poi_extra(tags, kind)
             if extra:
                 extras[(int(round(pt[0] * 1e6)), int(round(pt[1] * 1e6)))] = extra
             if not name:

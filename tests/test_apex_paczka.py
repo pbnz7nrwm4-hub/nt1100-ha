@@ -45,6 +45,80 @@ class PoiExtra(unittest.TestCase):
         self.assertEqual({"latE6": 50123456, "lonE6": 19000001, "sub": "cafe"}, rows[1])
 
 
+class PoiRozszerzenia(unittest.TestCase):
+    """29.11 (kroki 3–5 profilu): marka stacji, opłata za parking, rodzaj, podtypy lody/bary/puby, limit poi.json i raport."""
+
+    def test_marka_stacji_i_rodzaj(self):
+        e = build_map.poi_extra({"amenity": "fuel", "brand": "Orlen", "addr:city": "Tychy"}, build_map.P_FUEL)
+        self.assertEqual({"addr": "Tychy", "brand": "Orlen", "k": 10}, e)
+        self.assertEqual({"brand": "BP", "k": 10}, build_map.poi_extra({"amenity": "fuel", "operator": "BP"}, build_map.P_FUEL))
+        self.assertIsNone(build_map.poi_extra({"amenity": "fuel"}, build_map.P_FUEL))   # bez danych nic nie trafia do poi.json
+
+    def test_parking_tylko_z_informacja_o_oplacie(self):
+        self.assertEqual({"fee": "yes", "k": 19}, build_map.poi_extra({"amenity": "parking", "fee": "yes"}, build_map.P_PARKING))
+        self.assertEqual({"fee": "no", "k": 19}, build_map.poi_extra({"amenity": "parking", "fee": "no"}, build_map.P_PARKING))
+        self.assertIsNone(build_map.poi_extra({"amenity": "parking"}, build_map.P_PARKING))
+        self.assertIsNone(build_map.poi_extra({"amenity": "parking", "fee": "donation"}, build_map.P_PARKING))
+
+    def test_podtypy_lody_bar_pub(self):
+        for a in ("ice_cream", "bar", "pub"):
+            self.assertEqual({"sub": a, "k": 11}, build_map.poi_extra({"amenity": a}, build_map.P_RESTAURANT))
+
+    def test_dodatkowe_tagi_tylko_dla_paczki_apex(self):
+        import subprocess
+        kod = "import build_map as b; print(('amenity','pub') in [kv for kv, _ in b.POI_TAGS])"
+        bez = subprocess.run([sys.executable, "-c", kod], cwd=SILNIK, capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "MAPA_APEX_POI"})
+        z = subprocess.run([sys.executable, "-c", kod], cwd=SILNIK, capture_output=True, text=True, env=dict(os.environ, MAPA_APEX_POI="/tmp/x.json"))
+        self.assertEqual(("False", "True"), (bez.stdout.strip(), z.stdout.strip()), bez.stderr + z.stderr)
+
+    def test_limit_zostawia_najwazniejsze_i_raportuje(self):
+        zapas = (build_map.os.environ.get("MAPA_APEX_POI_MAKS"), build_map.os.environ.get("MAPA_APEX_POI_MAKS_MB"))
+        os.environ["MAPA_APEX_POI_MAKS"] = "3"
+        try:
+            ex = {(1, 1): {"k": 19, "fee": "yes"}, (2, 2): {"k": 11, "sub": "cafe"}, (3, 3): {"k": 10, "brand": "Orlen"},
+                  (4, 4): {"k": 17, "addr": "A"}, (5, 5): {"k": 11, "addr": "B 1"}}
+            with tempfile.TemporaryDirectory() as d:
+                p = os.path.join(d, "poi.json")
+                n = build_map.write_poi_extras(ex, p)
+                rows = json.loads(Path(p).read_text(encoding="utf-8"))
+                rap = json.loads(Path(p + ".raport.json").read_text(encoding="utf-8"))
+        finally:
+            for k, v in zip(("MAPA_APEX_POI_MAKS", "MAPA_APEX_POI_MAKS_MB"), zapas):
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.assertEqual(3, n)
+        self.assertEqual({(10, 11, 11)}, {tuple(sorted(r["k"] for r in rows))})   # stacja i dwa „jedzenia”; parking i moto odpadły
+        self.assertEqual((5, 2, 3), (rap["znalezionych"], rap["ucietych"], rap["wpisow"]))
+        self.assertIn("ucięto 2 z 5", rap["ostrzezenie"])
+        self.assertEqual(2, rap["wedlug_rodzaju"]["11"])
+
+    def test_bez_przekroczenia_brak_ostrzezenia(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "poi.json")
+            build_map.write_poi_extras({(1, 1): {"k": 10}}, p)
+            rap = json.loads(Path(p + ".raport.json").read_text(encoding="utf-8"))
+        self.assertEqual(("", 0), (rap["ostrzezenie"], rap["ucietych"]))
+
+
+class CiekaweGrupyILimit(unittest.TestCase):
+    M = [{"n": "Zamek", "g": "zamki", "lat": 50, "lon": 19, "o": "x" * 50}, {"n": "Muzeum", "g": "muzea", "lat": 50, "lon": 19, "o": "x" * 10},
+         {"n": "Skała", "g": "przyroda", "lat": 50, "lon": 19, "o": "x" * 30}]
+
+    def test_filtr_grup(self):
+        self.assertEqual(["Zamek", "Skała"], [r["n"] for r in dodatki.ciekawe(self.M, None, {"zamki", "przyroda"})])
+        self.assertEqual([], dodatki.ciekawe(self.M, None, set()))        # „-” w profilu = bez ciekawych
+        self.assertEqual(3, len(dodatki.ciekawe(self.M, None, None)))     # bez --grupy wszystkie
+
+    def test_limit_zostawia_najdluzsze_opisy_i_liczy_ucietych(self):
+        rows = dodatki.ciekawe(self.M)
+        zostaje, ucieto = dodatki.ogranicz(rows, 2)
+        self.assertEqual(1, ucieto)
+        self.assertEqual({"Zamek", "Skała"}, {r["n"] for r in zostaje})
+        self.assertEqual((rows, 0), dodatki.ogranicz(rows, 10))
+
+
 class Ciekawe(unittest.TestCase):
     def test_format_dla_apex(self):
         rows = dodatki.ciekawe([{"n": "Zamek w Pszczynie", "g": "zamki", "lat": 49.9781, "lon": 18.9402,

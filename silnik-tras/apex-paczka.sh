@@ -31,6 +31,7 @@ for z in "Regular" "Bold"; do
       || { rm -f "$f"; echo "apex: brak glifow $z $r (pobieranie nieudane)"; exit 1; }
   done
 done
+T0=$(date +%s)
 TMP=$(mktemp -d "$KAT/dane/apex-XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 SRC="$PBF"
@@ -42,7 +43,9 @@ if [ -n "$BBOX" ]; then
   SRC="$TMP/region.osm.pbf"
 fi
 echo "$(date '+%F %T') apex: kafle i style"
-"$BIN/apex-build.sh" "$SRC" "$TMP/paczka" "$GLYPHS"
+T1=$(date +%s)
+APEX_RAPORT_KAFLE="$TMP/kafle.json" "$BIN/apex-build.sh" "$SRC" "$TMP/paczka" "$GLYPHS"
+T2=$(date +%s)
 POI="$KAT/dane/apex-poi.json"
 if [ -n "$BBOX" ] || [ -n "${APEX_PBF:-}" ]; then
   echo "$(date '+%F %T') apex: core z wycinka (build_map.py)"
@@ -52,9 +55,11 @@ if [ -n "$BBOX" ] || [ -n "${APEX_PBF:-}" ]; then
   POI="$TMP/poi-region.json"   # adresy miejsc tylko z wycinka (nie z całej Polski)
   MAPA_APEX_POI="$POI" python3 "$BIN/build_map.py" "$SRC" "$TMP/paczka/core"
   rm -f "$TMP/paczka/dem"
+  T3=$(date +%s)
 else
   echo "$(date '+%F %T') apex: core z mapy ekranu"
   cp -R "$WWW/mapa/." "$TMP/paczka/core/"
+  T3=$(date +%s)
 fi
 for f in a_index.nta manifest.json; do [ -s "$TMP/paczka/core/$f" ] || { echo "apex: core bez $f"; exit 1; }; done
 ls "$TMP/paczka/core"/c_*.ntt >/dev/null 2>&1 || { echo "apex: core bez kwadratów c_*.ntt"; exit 1; }
@@ -62,8 +67,11 @@ echo "$(date '+%F %T') apex: adresy miejsc, ciekawe miejsca, opis paczki"
 # ciekawe miejsca przycięte do obszaru paczki (wycinek: prostokąt APEX_BBOX albo nagłówek APEX_PBF); cała mapa = bez przycinania
 OBSZAR=()
 if [ -n "$BBOX" ]; then OBSZAR=(--bbox "$BBOX"); elif [ -n "${APEX_PBF:-}" ]; then OBSZAR=(--pbf "$SRC"); fi
+# grupy ciekawych miejsc z profilu (MAPA_APEX_CIEKAWE_GRUPY: lista po przecinku, „-” = bez ciekawych, brak = wszystkie)
+[ -n "${MAPA_APEX_CIEKAWE_GRUPY:-}" ] && OBSZAR+=(--grupy "$MAPA_APEX_CIEKAWE_GRUPY")
 python3 "$BIN/apex-dodatki.py" "$TMP/paczka" --poi "$POI" --miejsca "$WWW/miejsca.json" \
-  --region "${MAPA_APEX_NAZWA:-}" ${OBSZAR[@]+"${OBSZAR[@]}"}
+  --region "${MAPA_APEX_NAZWA:-}" --kafle "$TMP/kafle.json" --raport "$TMP/raport.json" \
+  --czasy "{\"kafle\":$((T2-T1)),\"core\":$((T3-T2))}" ${OBSZAR[@]+"${OBSZAR[@]}"}
 # profil budowy (agent map na Macu: APEX_PROFIL=plik JSON „co zawiera mapa”): do paczki jako profil.json; brak = bez pliku
 [ -n "${APEX_PROFIL:-}" ] && [ -s "$APEX_PROFIL" ] && cp "$APEX_PROFIL" "$TMP/paczka/profil.json"
 echo "$(date '+%F %T') apex: zip"
@@ -78,4 +86,14 @@ mv "$TMP/map.zip" "$WWW/apex/map.zip.nowy"
 mv "$TMP/manifest.json" "$WWW/apex/manifest.json.nowy"
 mv "$WWW/apex/map.zip.nowy" "$WWW/apex/map.zip"
 mv "$WWW/apex/manifest.json.nowy" "$WWW/apex/manifest.json"
+# raport budowy obok paczki (nie wchodzi do zip): liczby, rozmiary, czasy, ostrzeżenia
+python3 - "$TMP/raport.json" "$WWW/apex/raport.json" "$BYTES" "$(( $(date +%s) - T0 ))" <<'PY' || true
+import json, sys
+try:
+    r = json.load(open(sys.argv[1]))
+except (OSError, ValueError):
+    r = {}
+r["rozmiar_paczki"] = int(sys.argv[3]); r.setdefault("czasy_s", {})["razem"] = int(sys.argv[4])
+json.dump(r, open(sys.argv[2], "w"), ensure_ascii=False, indent=1)
+PY
 echo "$(date '+%F %T') apex: gotowe ($BYTES B, $SHA)"
