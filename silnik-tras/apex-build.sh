@@ -30,7 +30,13 @@ fl() { [ "${1:-0}" = 1 ]; }
 # duże jeziora, główne miasta. Dane z tego samego pbf co reszta (bez dodatkowych pobrań). Linie tylko do z10 (dalej nie są potrzebne).
 PRZ=0; fl "${MAPA_APEX_PRZEGLAD:-1}" && PRZ=1
 export APEX_PRZEGLAD=$PRZ
-ZMIN=6; WLMIN=6; [ "$PRZ" = 1 ] && { ZMIN=0; WLMIN=0; }
+# Tło Europy Środkowej z0–z8 (29.11, profil map „tlo_europa”, MAPA_APEX_TLO_EUROPA=1; brak/0 = bez zmian): morze, linia brzegowa, granice państw,
+# jeziora, rzeki, duże miasta i główne drogi w prostokącie Polska ±5° (MAPA_APEX_TLO_BBOX=W,S,E,N), z Natural Earth 1:10m (domena publiczna, tag v5.1.2).
+# Pliki pobierane raz do APEX_NE_KAT (domyślnie ~/.cache/apex-natural-earth); morze do z8 (APEX_MORZE_MAXZOOM), dalej brzeg z OSM.
+TLO=0; fl "${MAPA_APEX_TLO_EUROPA:-0}" && TLO=1
+TLO_BBOX="${MAPA_APEX_TLO_BBOX:-8.85,43.75,29.35,59.84}"
+export APEX_TLO=$TLO
+ZMIN=6; WLMIN=6; { [ "$PRZ" = 1 ] || [ "$TLO" = 1 ]; } && { ZMIN=0; WLMIN=0; }
 ATR=()
 fl "${MAPA_APEX_TUNELE:-0}" && ATR+=(tunele)
 fl "${MAPA_APEX_LIMITY:-0}" && ATR+=(limity)
@@ -50,6 +56,23 @@ layer waterway waterway linestring w/waterway=river,stream,canal
 layer rail rail linestring w/railway=rail
 layer place place point n/place=city,town,village,suburb
 XLAYERS=()
+TLOFLAGS=()
+if [ "$TLO" = 1 ]; then
+  [[ "$TLO_BBOX" =~ ^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$ ]] || { echo "apex-build: MAPA_APEX_TLO_BBOX ma mieć postać W,S,E,N, jest: $TLO_BBOX" >&2; exit 2; }
+  NE="${APEX_NE_KAT:-$HOME/.cache/apex-natural-earth}"; mkdir -p "$NE"
+  for f in ne_10m_ocean ne_10m_coastline ne_10m_admin_0_boundary_lines_land ne_10m_lakes ne_10m_lakes_europe ne_10m_rivers_europe ne_10m_populated_places ne_10m_roads; do
+    [ -s "$NE/$f.geojson" ] && continue
+    curl -L --fail -sS --retry 3 -o "$NE/$f.geojson.tmp" "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/$f.geojson" \
+      || { rm -f "$NE/$f.geojson.tmp"; echo "apex-build: nie pobrano $f (Natural Earth)" >&2; exit 1; }
+    mv "$NE/$f.geojson.tmp" "$NE/$f.geojson"
+  done
+  mkdir "$tmp/ne"
+  python3 "$here/apex-ne-prep.py" "$NE" "$tmp/ne" "$TLO_BBOX"
+  for n in morze brzeg granica jezioro rzeka miasto droga; do
+    XLAYERS+=(-L "{\"file\":\"$tmp/ne/tlo_$n.jsonl\",\"layer\":\"tlo_$n\"}")
+  done
+  TLOFLAGS=("--clip-bounding-box=$TLO_BBOX")
+fi
 if [ "$PRZ" = 1 ]; then
   layer granica granica polygon r/admin_level=2,4
   layer wybrzeze wybrzeze linestring w/natural=coastline
@@ -96,7 +119,7 @@ if [ "$BUDYNKI" != wyl ]; then
   bmz=14; [ "$BUDYNKI" = uproszczone ] && bmz=15
   BLAYER=(-L "{\"file\":\"$tmp/building.jsonl\",\"layer\":\"building\",\"minzoom\":$bmz}")
 fi
-tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z$ZMIN -z15 --drop-densest-as-needed --extend-zooms-if-still-dropping \
+tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z$ZMIN -z15 ${TLOFLAGS[@]+"${TLOFLAGS[@]}"} --drop-densest-as-needed --extend-zooms-if-still-dropping \
   -L "{\"file\":\"$tmp/water.jsonl\",\"layer\":\"water\",\"minzoom\":$WLMIN}" \
   -L "{\"file\":\"$tmp/landcover.jsonl\",\"layer\":\"landcover\",\"minzoom\":8}" \
   -L "{\"file\":\"$tmp/waterway.jsonl\",\"layer\":\"waterway\",\"minzoom\":10}" \

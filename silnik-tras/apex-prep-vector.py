@@ -19,6 +19,7 @@ Schemat (źródło warstw w stylach Apex):
   Kafle przeglądowe do z5 (APEX_PRZEGLAD=1, 29.11; wyłączane MAPA_APEX_PRZEGLAD=0):
   granica(lvl)                linie granicy państwa (lvl 2, od z0) i województw (lvl 4, od z4); pierścienie obszarów boundary=administrative
   wybrzeze()                  linia brzegowa (natural=coastline), od z0
+  APEX_TLO=1 (tło Europy)      granica lvl 2 i wybrzeze dopiero od z9 (do z8 rysuje je Natural Earth)
   water, place                z jawnym minzoom: duże jeziora (>= 20 km²) od z4, stolica i miasta >= 500 tys. od z3, pozostałe miasta od z5
 Tylko standardowa biblioteka."""
 import json, math, os, sys
@@ -138,6 +139,7 @@ def main(kind, src, dst):
     siatka = siatka_drog(os.environ["APEX_ROADS_JSONL"]) if (kind == "tree" and pas_m > 0 and os.environ.get("APEX_ROADS_JSONL")) else None
     min_m2 = num(os.environ.get("APEX_BUDYNKI_MIN_M2"), 40.0)
     przeglad = os.environ.get("APEX_PRZEGLAD") == "1"
+    tlo = os.environ.get("APEX_TLO") == "1"     # tło Europy z Natural Earth do z8 (apex-ne-prep.py): granicę państwa i brzeg z OSM pokazujemy dopiero od z9, bez podwójnych linii
     for f in lines(src):
         p = f.get("properties") or {}; g = f.get("geometry") or {}
         props = None
@@ -172,9 +174,11 @@ def main(kind, src, dst):
                 linie = [ring for poly in polys for ring in poly if len(ring) >= 2]
                 if linie:
                     out.write(json.dumps({"type": "Feature", "properties": {"lvl": lvl}, "geometry": {"type": "MultiLineString", "coordinates": linie},
-                                          "tippecanoe": {"minzoom": 0 if lvl == 2 else 4}})+"\n"); n += 1
+                                          "tippecanoe": {"minzoom": (9 if tlo else 0) if lvl == 2 else 4}})+"\n"); n += 1
         elif kind == "wybrzeze" and g.get("type") == "LineString" and p.get("natural") == "coastline":
             props = {}
+            if tlo:
+                out.write(json.dumps({"type": "Feature", "properties": props, "geometry": g, "tippecanoe": {"minzoom": 9}})+"\n"); n += 1; props = None
         elif kind == "waterway" and g.get("type") == "LineString":
             props = {"class": p.get("waterway") or "stream"}
         elif kind == "rail" and g.get("type") == "LineString":
