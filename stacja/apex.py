@@ -1224,6 +1224,8 @@ class _MapyH(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if A is None or path not in ("/m/manifest.json", "/m/map.zip"):
             return _json(self, 404, {"blad": "nie ma"})
+        if not A.ust().get("mapyUrlZew"):      # 1.4.13: bez „Adresu map dla kolegów” mapy nie wychodzą z domu (idą z GitHuba); publiczny serwer robi tylko /m/join
+            return _json(self, 404, {"blad": "mapy nie są wystawiane z tej Stacji"})
         kid = A.kolega_znajdz(self.headers.get("X-Klucz-Map") or "")
         if not kid:
             return _json(self, 401, {"blad": "zły, odwołany albo brak klucza do map"})
