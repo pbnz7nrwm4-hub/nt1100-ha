@@ -140,3 +140,6 @@ Aplikacja aktualizuje się z publicznej strony apex-pobieranie, więc serwowanie
 W „Mapa dla kolegów” Stacja prowadzi do strony agenta map (adres w „Klucze”, nie w repozytorium) i pokazuje podgląd jego stanu z `status.json`
 (adres w „Klucze”; wyświetla pola proste bez zgadywania ich znaczenia). Sterowanie (zbuduj, wstrzymaj, opublikuj po potwierdzeniu) zostaje
 w aplikacji agenta; Stacja niczego nie duplikuje. Przyciski wołające API agenta z poziomu Stacji dojdą, gdy będzie opisane to API (klucz/PIN).
+
+## 1.4.4: adresy poza domem w kodzie QR
+Strona `/apex` → Klucze → „Poza domem”: adres dodatku z internetu (ten sam tunel Cloudflare, którym skrzynka wysyła jazdy z trasy) i opcjonalnie adres Stacji z internetu (tylko `https://`, bez ścieżki). Kod QR dostaje wtedy `aa=` i `ua=` (kontrakt Apex: `apex://stacja?u&k&ua&a&ak&aa`); Apex sam wybiera adres domowy albo zewnętrzny.

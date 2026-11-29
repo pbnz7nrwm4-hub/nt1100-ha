@@ -776,7 +776,7 @@ def _gui(h, metoda, path, q):
         return _json(h, 200, {"zalogowany": True, "pin_ustawiony": True, "wersje": A.lista(),
                               "apk_aktywne": bool(u.get("apkAktywne")), "places_ustawiony": bool(u.get("googlePlacesKey")),
                               "places_limit": int(u.get("placesLimitDobowy") or 200), "kopie": A.kopie(),
-                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "dodatek_url": u.get("dodatekUrl") or "",
+                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "dodatek_url": u.get("dodatekUrl") or "", "dodatek_url_zew": u.get("dodatekUrlZew") or "", "stacja_url_zew": u.get("stacjaUrlZew") or "",
                               "dodatek_klucz_ustawiony": bool(u.get("dodatekKlucz")), "agent_status_url": u.get("agentStatusUrl") or "",
                               "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
@@ -883,6 +883,13 @@ def _gui(h, metoda, path, q):
             if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
                 raise BladApex("Adres dodatku HA: http://adres:port (bez ścieżki i hasła).")
             u["dodatekUrl"] = a
+        # Adresy z internetu (np. tunel Cloudflare) do kodu QR dla jazdy poza domem: tylko https, bez ścieżki.
+        for pole, nazwa in (("dodatekUrlZew", "Adres dodatku z internetu"), ("stacjaUrlZew", "Adres Stacji z internetu")):
+            if pole in d:
+                a = str(d[pole]).strip().rstrip("/")
+                if a and not re.fullmatch(r"https://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
+                    raise BladApex(nazwa + ": https://adres (bez ścieżki i hasła).")
+                u[pole] = a
         if "dodatekKlucz" in d:
             k = re.sub(r"\s+", "", str(d["dodatekKlucz"]))
             if len(k) > 200:
