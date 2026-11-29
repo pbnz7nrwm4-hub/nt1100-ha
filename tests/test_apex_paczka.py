@@ -126,7 +126,7 @@ class PolaProfilu(unittest.TestCase):
                          poi(MAPA_APEX_POI="/tmp/x", MAPA_APEX_POI_DODATKOWE="postoj,uslugi,kemping"))
 
     def test_szlaban_oznacza_krawedz_grafu(self):
-        self.assertEqual(64, build_map.G_BARRIER)
+        self.assertEqual(128, build_map.G_BARRIER)
 
     def test_ciekawe_z_osm(self):
         with tempfile.TemporaryDirectory() as d:
