@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import apex  # 1.2.0: serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu)
 
-WERSJA = "1.4.9"
+WERSJA = "1.4.10"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 BUDOWY = os.path.join(KAT, "budowy")
 DZIENNIKI = os.path.join(KAT, "dzienniki")
@@ -683,7 +683,7 @@ def main():
     apex.otworz(KAT)
     komunikat("Stacja uruchomiona.")
     try:
-        apex.uruchom_mapy()     # 1.4.9: osobny serwer tylko do map dla kolegów (127.0.0.1:8991, wystawia go Funnel)
+        apex.uruchom_mapy()     # 1.4.9: osobny serwer tylko do map dla kolegów (127.0.0.1:8992, wystawia go Funnel)
     except OSError as e:
         komunikat("Serwer map dla kolegów nie wystartował: %s" % e)
     if os.environ.get("STACJA_PETLA", "1") == "1":

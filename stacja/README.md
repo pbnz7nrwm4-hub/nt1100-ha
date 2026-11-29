@@ -146,8 +146,8 @@ Strona `/apex` → Klucze → „Poza domem”: adres dodatku z internetu (ten s
 Stacja sama pobiera z dodatku (1.7.6+) adres spoza domu i klucz TomTom: po zapisaniu adresu i klucza ekranu dodatku albo przyciskiem „Pobierz z dodatku” (`POST /api/apex/z-dodatku`).
 
 ## Koledzy: kod zaproszenia i mapy przez publiczny adres (1.4.9)
-Osobny, malutki serwer tylko do map: `STACJA_MAPY_PORT` (domyślnie 8991, 0 = wyłączony), nasłuch `STACJA_MAPY_ADRES` (domyślnie 127.0.0.1).
-Tailscale Funnel ma wskazywać na ten port (`tailscale funnel --bg 8991`), nigdy na port Stacji (8990).
+Osobny, malutki serwer tylko do map: `STACJA_MAPY_PORT` (domyślnie 8992, 0 = wyłączony; 8991 zajmuje Caddy z HTTPS Stacji), nasłuch `STACJA_MAPY_ADRES` (domyślnie 127.0.0.1).
+Tailscale Funnel ma wskazywać na ten port (`tailscale funnel --bg 8992`), nigdy na port Stacji (8990) ani Caddy (8991: HTTPS Stacji dla tabletu w sieci domowej, przekazuje /api/nav/apex/* do 8990).
 - `POST /m/join` `{"kod": "K7M2-9QXA"}` → `{"ok", "mk", "m", "aa", "ak"}`: kod z karty „Koledzy” (7 dni, jedno użycie) zamienia się na własny klucz do map (`mk`), publiczny adres map (`m`) oraz adres i klucz ekranu dodatku (`aa`, `ak`). Po 10 błędnych kodach w 10 minut: 429.
 - `GET /m/manifest.json`, `GET /m/map.zip` (Range) z nagłówkiem `X-Klucz-Map: <mk>`; zły, odwołany albo brak = 401.
 - Strona `/apex` → „Koledzy”: nowy kod, lista (stan, ostatnio, pobrania, MB), „Odwołaj”. Ustawienie adresu: „Wersje i klucze” → Adres map dla kolegów (`mapyUrlZew`).
