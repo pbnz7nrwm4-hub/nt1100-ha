@@ -1476,6 +1476,32 @@ def screen_post(h, path, q, body):
                     % (a["mode"], a["now"]["km"], a["now"]["min"], a["now"]["delay_min"], a["new"]["km"], a["new"]["min"],
                        a["new"]["delay_min"], a["calc_s"]))
             return h.send(200, out) or True
+        if path == "/api/nav/loop":
+            # 1.7.10 (Apex, Adrian 29.11: „najpierw dodatek, potem offline” także dla pętli): pętla od pozycji na czas
+            # albo dystans, kilka charakterów naraz (lekko / kręto / bardzo), te same ustawienia unikania co zwykła trasa.
+            lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
+            if lat is None or lon is None:
+                return h.send(400, {"ok": False, "error": "brak pozycji"}) or True
+            km, mins = SRV.num(j.get("km")), SRV.num(j.get("min"))
+            if bool(km) == bool(mins):
+                return h.send(400, {"ok": False, "error": "podaj dystans albo czas"}) or True
+            if km is not None and not 10 <= km <= 600:
+                return h.send(400, {"ok": False, "error": "dystans pętli 10–600 km"}) or True
+            if mins is not None and not 30 <= mins <= 480:
+                return h.send(400, {"ok": False, "error": "czas pętli 30 min – 8 h"}) or True
+            names = [x for x, _ in nav.VARIANTS]
+            variants = [v for v in (j.get("variants") or []) if v in names][:3] or ["lekko", "kreto", "bardzo"]
+            av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.settings()["avoid"]
+            heading = SRV.num(j.get("heading"))
+            routes, errors = NAV.plan([{"lat": lat, "lon": lon, "name": "Pętla"}], variants, av, "Pętla", km, heading,
+                                      with_weather=False, round_trip_min=mins, levels=nav.Nav.avoid_levels(j.get("avoid_lvl")))
+            out = []
+            for r in routes:
+                rid = NAV.store_route(r, False)
+                out.append({"id": rid, "variant": r.get("variant"), "km": round(r["dist_m"] / 1000, 1),
+                            "min": int(r["time_s"] / 60)})
+            SRV.log("pętla z ekranu: %s, %d tras, błędy: %s" % (("%d km" % km) if km else ("%d min" % mins), len(out), errors or "brak"))
+            return h.send(200, {"ok": bool(out), "routes": out, "error": "" if out else "silnik tras nie policzył pętli"}) or True
         if path == "/api/nav/wx":
             # 1.5.50 (decyzja Adriana 10.11: pogoda dla KAŻDEJ trasy ekranu): trasa policzona na ekranie nie ma
             # prognozy – ekran wysyła jej punkty z czasem przejazdu („lat,lon,sekundy;…”), dodatek odsyła prognozę

@@ -46,6 +46,10 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Zmiany w 1.7.10
+
+- Apex liczy **pętlę** najpierw w dodatku (czas albo dystans, kierunek, kilka charakterów naraz: lekko, kręto, bardzo kręto, z ustawieniami unikania dróg); telefon liczy sam dopiero, gdy dodatku nie ma. Nowy adres `POST /api/nav/loop` (klucz ekranu).
+
 ## Zmiany w 1.7.9
 
 - Trasa z ekranu i z Apexa może mieć do **8 punktów po drodze** (było 3). Starsza wersja dodatku po cichu ucinała dalsze punkty, więc przed użyciem zaktualizuj dodatek.
