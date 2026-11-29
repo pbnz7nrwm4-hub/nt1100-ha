@@ -23,6 +23,7 @@ import shutil
 import struct
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
 import urllib.request
 import zipfile
@@ -38,6 +39,7 @@ EKIPA_URL = os.environ.get("STACJA_EKIPA_URL", "http://127.0.0.1:8765")  # serwi
 PLACES_URL = os.environ.get("STACJA_PLACES_URL", "https://places.googleapis.com/v1/places:searchNearby")
 MAX_KOPIA = 2 << 20
 KOPII = 10
+KOD_WAZNY_S = 7 * 86400
 RE_KLUCZ_USTAWIEN = re.compile(r"[A-Za-z0-9_.\-]{1,60}")
 RE_UWAGA = re.compile(r"[0-9]{10}-[0-9a-f]{8}")
 
@@ -174,6 +176,8 @@ class Apex:
             pass
         self.blokada = threading.Lock()
         self.blokada_mapy = threading.Lock()
+        self.blokada_kolegow = threading.Lock()
+        self.bledne_kody = []     # znaczniki czasu błędnych kodów zaproszeń (ochrona przed zgadywaniem)
         self.pobieranie = {}      # stan ostatniego pobierania mapy z katalogu (pamięć)
         self.sesje = {}        # token -> wygasa
         self.proby = {}        # ip -> (liczba błędów, do kiedy zablokowane)
@@ -203,6 +207,111 @@ class Apex:
 
     def klucz_app(self):
         return self.ust().get("kluczApp") or ""
+
+    # ---- koledzy: osobny klucz do map na osobę (tylko pobieranie map przez publiczny adres, bez dostępu do reszty Stacji)
+    def _koledzy_plik(self):
+        return os.path.join(self.kat, "koledzy.json")
+
+    def _koledzy_czytaj(self):
+        d = _wczytaj_json(self._koledzy_plik(), [])
+        return d if isinstance(d, list) else []
+
+    def koledzy(self):
+        """Lista dla strony: bez skrótów kluczy i kodów. stan: oczekuje (kod jeszcze nie użyty), aktywny, wygasł, odwołany."""
+        teraz = time.time()
+        with self.blokada_kolegow:
+            out = []
+            for k in self._koledzy_czytaj():
+                if k.get("odwolany"):
+                    stan = "odwołany"
+                elif k.get("hash"):
+                    stan = "aktywny"
+                elif float(k.get("kod_do") or 0) < teraz:
+                    stan = "wygasł"
+                else:
+                    stan = "oczekuje"
+                o = {x: k.get(x) for x in ("id", "imie", "utworzony", "ostatnio", "bajtow", "pobran", "odwolany")}
+                o["stan"] = stan
+                out.append(o)
+            return out
+
+    def kolega_dodaj(self, imie):
+        """Nowy kolega: krótki kod zaproszenia (7 dni, jedno użycie). Klucz do map powstaje dopiero przy użyciu kodu w aplikacji."""
+        imie = re.sub(r"\s+", " ", str(imie or "")).strip()
+        if not 1 <= len(imie) <= 40 or re.search(r"[\x00-\x1f<>]", imie):
+            raise BladApex("Imię: 1–40 znaków, bez znaków sterujących.")
+        znaki = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"        # bez 0/O, 1/I/L (kod przepisywany z wiadomości)
+        kod = "".join(secrets.choice(znaki) for _ in range(8))
+        with self.blokada_kolegow:
+            lista = self._koledzy_czytaj()
+            if sum(1 for k in lista if not k.get("odwolany")) >= 50:
+                raise BladApex("Za dużo aktywnych kolegów (50). Odwołaj kogoś.")
+            kid = secrets.token_hex(4)
+            lista.append({"id": kid, "imie": imie, "kod_hash": hashlib.sha256(kod.encode()).hexdigest(), "kod_do": time.time() + KOD_WAZNY_S,
+                          "hash": "", "utworzony": _teraz(), "ostatnio": "", "bajtow": 0, "pobran": 0, "odwolany": False})
+            _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+        return kid, kod[:4] + "-" + kod[4:]
+
+    def kolega_wymien_kod(self, kod):
+        """Kod zaproszenia -> {"m", "mk", "a", "ak", "aa"} dla aplikacji (raz). Za wiele błędów w krótkim czasie = BladApex 429."""
+        teraz = time.time()
+        kod = re.sub(r"[\s-]", "", str(kod or "")).upper()
+        with self.blokada_kolegow:
+            self.bledne_kody = [t for t in self.bledne_kody if teraz - t < 600]
+            if len(self.bledne_kody) >= 10:
+                raise BladApex("Za dużo błędnych kodów. Spróbuj za kilka minut.", 429)
+            h = hashlib.sha256(kod.encode()).hexdigest()
+            lista = self._koledzy_czytaj()
+            for k in lista:
+                if k.get("kod_hash") and hmac.compare_digest(k["kod_hash"], h) and not k.get("hash") and not k.get("odwolany") \
+                        and float(k.get("kod_do") or 0) >= teraz:
+                    u = self.ust()
+                    klucz = secrets.token_urlsafe(24)
+                    k["hash"] = hashlib.sha256(klucz.encode()).hexdigest()
+                    k["kod_hash"] = ""
+                    k["ostatnio"] = _teraz()
+                    _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+                    o = {"mk": klucz, "m": u.get("mapyUrlZew") or ""}
+                    if u.get("dodatekUrlZew") and u.get("dodatekKlucz"):
+                        o["aa"], o["ak"] = u["dodatekUrlZew"], u["dodatekKlucz"]
+                    return o
+            self.bledne_kody.append(teraz)
+        raise BladApex("Zły, zużyty albo wygasły kod.", 403)
+
+    def kolega_odwolaj(self, kid):
+        with self.blokada_kolegow:
+            lista = self._koledzy_czytaj()
+            for k in lista:
+                if k.get("id") == kid:
+                    k["odwolany"] = True
+                    k["kod_hash"] = ""
+                    _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+                    return k.get("imie") or ""
+        raise BladApex("Nie ma takiego kolegi.", 404)
+
+    def kolega_znajdz(self, klucz):
+        """Id aktywnego kolegi o tym kluczu (porównanie stałoczasowe po skrócie) albo None."""
+        if not klucz or len(klucz) > 200:
+            return None
+        h = hashlib.sha256(klucz.encode()).hexdigest()
+        znaleziony = None
+        with self.blokada_kolegow:
+            for k in self._koledzy_czytaj():
+                if hmac.compare_digest(str(k.get("hash") or ""), h) and not k.get("odwolany"):
+                    znaleziony = k.get("id")
+        return znaleziony
+
+    def kolega_odnotuj(self, kid, bajty, pobranie):
+        with self.blokada_kolegow:
+            lista = self._koledzy_czytaj()
+            for k in lista:
+                if k.get("id") == kid:
+                    k["ostatnio"] = _teraz()
+                    k["bajtow"] = int(k.get("bajtow") or 0) + int(bajty)
+                    if pobranie:
+                        k["pobran"] = int(k.get("pobran") or 0) + 1
+                    _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+                    return
 
     # ---- PIN i sesje
     @staticmethod
@@ -1066,6 +1175,87 @@ def _plik(h, sciezka, typ, meta_bajty, nazwa=None):
         pass
 
 
+class _Licznik:
+    """Nakładka na wfile: zlicza bajty wysłane koledze."""
+    def __init__(self, w):
+        self.w, self.n, self.naglowki = w, 0, True
+
+    def write(self, b):
+        if self.naglowki:      # pierwszy zapis = nagłówki odpowiedzi, nie dane mapy
+            self.naglowki = False
+        else:
+            self.n += len(b)
+        return self.w.write(b)
+
+    def flush(self):
+        return self.w.flush()
+
+
+class _MapyH(BaseHTTPRequestHandler):
+    """Osobny, malutki serwer tylko do pobierania map przez publiczny adres (Tailscale Funnel wskazuje na ten port, nie na Stację).
+    Dwa adresy, nagłówek X-Klucz-Map = klucz kolegi (odwołalny); nic więcej ze Stacji tędy nie wychodzi."""
+    server_version = "ApexMapy"
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *a):
+        pass
+
+    def do_HEAD(self):
+        self.send_response(405)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_POST(self):
+        if A is None or urlsplit(self.path).path != "/m/join":
+            return _json(self, 404, {"blad": "nie ma"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            d = json.loads(self.rfile.read(min(n, 2048)) or b"{}")
+            if not isinstance(d, dict):
+                raise ValueError
+        except (ValueError, OSError):
+            return _json(self, 400, {"blad": "zle dane"})
+        try:
+            return _json(self, 200, dict(A.kolega_wymien_kod(d.get("kod")), ok=True))
+        except BladApex as e:
+            return _json(self, e.kod, {"ok": False, "blad": str(e)})
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if A is None or path not in ("/m/manifest.json", "/m/map.zip"):
+            return _json(self, 404, {"blad": "nie ma"})
+        kid = A.kolega_znajdz(self.headers.get("X-Klucz-Map") or "")
+        if not kid:
+            return _json(self, 401, {"blad": "zły, odwołany albo brak klucza do map"})
+        o = A.mapa_oferta()
+        if not o:
+            return _json(self, 404, {"blad": "brak mapy na Stacji"})
+        if path == "/m/manifest.json":
+            o = dict(o, url="/m/map.zip")
+            A.kolega_odnotuj(kid, 0, False)
+            return _json(self, 200, o)
+        orig = self.wfile
+        lic = _Licznik(orig)
+        self.wfile = lic
+        # pobranie liczymy od pierwszego bajtu (bez Range albo bytes=0-)
+        r = (self.headers.get("Range") or "").replace(" ", "")
+        try:
+            _plik(self, os.path.join(A.mapa_kat, "map.zip"), "application/zip", o["bytes"])
+        finally:
+            self.wfile = orig
+            A.kolega_odnotuj(kid, lic.n, r in ("", "bytes=0-"))
+
+
+def uruchom_mapy(port=None, adres=None):
+    """Serwer map dla kolegów. Domyślnie tylko 127.0.0.1:8991 (Funnel łączy się lokalnie); STACJA_MAPY_PORT=0 wyłącza."""
+    port = int(os.environ.get("STACJA_MAPY_PORT", "8991")) if port is None else port
+    if not port:
+        return None
+    srv = ThreadingHTTPServer((adres or os.environ.get("STACJA_MAPY_ADRES", "127.0.0.1"), port), _MapyH)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
 def obsluz(h, metoda):
     """Wywoływane przez serwer Stacji dla ścieżek /api/nav/apex/… i /api/apex/…; zwraca True, gdy obsłużono."""
     u = urlsplit(h.path)
@@ -1248,7 +1438,7 @@ def _gui(h, metoda, path, q):
         return _json(h, 200, {"zalogowany": True, "pin_ustawiony": True, "wersje": A.lista(),
                               "apk_aktywne": bool(u.get("apkAktywne")), "places_ustawiony": bool(u.get("googlePlacesKey")),
                               "places_limit": int(u.get("placesLimitDobowy") or 200), "kopie": A.kopie(),
-                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "dodatek_url": u.get("dodatekUrl") or "", "dodatek_url_zew": u.get("dodatekUrlZew") or "", "stacja_url_zew": u.get("stacjaUrlZew") or "",
+                              "ekipa_ustawiona": bool(u.get("ekipaAdmin")), "mapa_url": u.get("mapaUrl") or "", "agent_map_url": u.get("agentMapUrl") or "", "dodatek_url": u.get("dodatekUrl") or "", "dodatek_url_zew": u.get("dodatekUrlZew") or "", "stacja_url_zew": u.get("stacjaUrlZew") or "", "mapy_url_zew": u.get("mapyUrlZew") or "",
                               "dodatek_klucz_ustawiony": bool(u.get("dodatekKlucz")), "agent_status_url": u.get("agentStatusUrl") or "",
                               "biezaca": b["versionCode"] if b else None, "tomtom_ustawiony": bool(u.get("tomtomKey")), "here_ustawiony": bool(u.get("hereKey")),
                               "klucz_app_ustawiony": bool(u.get("kluczApp")), "kontakt": A.kontakt,
@@ -1259,6 +1449,14 @@ def _gui(h, metoda, path, q):
                               "ekipaAdmin": u.get("ekipaAdmin") or "",
                               "googlePlacesKey": u.get("googlePlacesKey") or "",
                               "dodatekKlucz": u.get("dodatekKlucz") or ""})
+    if metoda == "GET" and r == "/koledzy":
+        return _json(h, 200, {"koledzy": A.koledzy(), "adres_map": A.ust().get("mapyUrlZew") or ""})
+    if metoda == "POST" and r == "/koledzy-dodaj":
+        kid, kod = A.kolega_dodaj(_cialo(h).get("imie"))
+        return _json(h, 200, {"ok": True, "id": kid, "kod": kod})
+    if metoda == "POST" and r == "/koledzy-odwolaj":
+        imie = A.kolega_odwolaj(str(_cialo(h).get("id") or ""))
+        return _json(h, 200, {"ok": True, "imie": imie})
     if metoda == "GET" and r == "/uwagi":
         return _json(h, 200, {"uwagi": A.uwagi()})
     if metoda == "GET" and r == "/uslugi":
@@ -1386,7 +1584,8 @@ def _gui(h, metoda, path, q):
                 raise BladApex("Adres dodatku HA: http://adres:port (bez ścieżki i hasła).")
             u["dodatekUrl"] = a
         # Adresy z internetu (np. tunel Cloudflare) do kodu QR dla jazdy poza domem: tylko https, bez ścieżki.
-        for pole, nazwa in (("dodatekUrlZew", "Adres dodatku z internetu"), ("stacjaUrlZew", "Adres Stacji z internetu")):
+        for pole, nazwa in (("dodatekUrlZew", "Adres dodatku z internetu"), ("stacjaUrlZew", "Adres Stacji z internetu"),
+                            ("mapyUrlZew", "Adres map z internetu (Funnel)")):
             if pole in d:
                 a = str(d[pole]).strip().rstrip("/")
                 if a and not re.fullmatch(r"https://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
