@@ -479,6 +479,9 @@ def route_summary(r, with_pts=True, full=False):
     return out
 
 
+PREVIEW_IDS = []
+
+
 def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=None, levels=None, preview=False, legs=None,
          blocks=None):
     """Cel z tekstu/linku (albo gotowy punkt dest = {lat, lon, name}, np. adres wybrany na ekranie
@@ -513,6 +516,13 @@ def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=N
     if not routes:
         raise ValueError(errors.get(v) or "silnik tras nie odpowiedział")
     rid = NAV.store_route(routes[0], not preview)
+    if preview:
+        # podglądy wariantów nie zapełniają listy tras: trzymamy ostatnie 40
+        PREVIEW_IDS.append(rid)
+        while len(PREVIEW_IDS) > 40:
+            old = PREVIEW_IDS.pop(0)
+            if NAV.index().get("current") != old:
+                NAV.delete_route(old)
     if not preview:
         NAV.note_current(rid)
         add_recent(place)
