@@ -59,8 +59,11 @@ fi
 for f in a_index.nta manifest.json; do [ -s "$TMP/paczka/core/$f" ] || { echo "apex: core bez $f"; exit 1; }; done
 ls "$TMP/paczka/core"/c_*.ntt >/dev/null 2>&1 || { echo "apex: core bez kwadratów c_*.ntt"; exit 1; }
 echo "$(date '+%F %T') apex: adresy miejsc, ciekawe miejsca, opis paczki"
+# ciekawe miejsca przycięte do obszaru paczki (wycinek: prostokąt APEX_BBOX albo nagłówek APEX_PBF); cała mapa = bez przycinania
+OBSZAR=()
+if [ -n "$BBOX" ]; then OBSZAR=(--bbox "$BBOX"); elif [ -n "${APEX_PBF:-}" ]; then OBSZAR=(--pbf "$SRC"); fi
 python3 "$BIN/apex-dodatki.py" "$TMP/paczka" --poi "$POI" --miejsca "$WWW/miejsca.json" \
-  --region "${MAPA_APEX_NAZWA:-}"
+  --region "${MAPA_APEX_NAZWA:-}" ${OBSZAR[@]+"${OBSZAR[@]}"}
 echo "$(date '+%F %T') apex: zip"
 ( cd "$TMP/paczka" && DODATKI=""
   for f in poi.json ciekawe.json; do [ -s "$f" ] && DODATKI="$DODATKI $f"; done

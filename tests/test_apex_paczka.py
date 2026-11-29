@@ -55,6 +55,27 @@ class Ciekawe(unittest.TestCase):
         self.assertEqual("https://pl.wikipedia.org/wiki/Zamek_w_Pszczynie", rows[0]["w"])
 
 
+class CiekaweWRegionie(unittest.TestCase):
+    MIEJSCA = [{"n": "Zamek w Pszczynie", "lat": 49.9781, "lon": 18.9402},    # Śląsk
+               {"n": "Wawel", "lat": 50.0540, "lon": 19.9354},               # Kraków, poza Śląskiem
+               {"n": "Malbork", "lat": 54.0393, "lon": 19.0276}]             # Pomorze
+
+    def test_przycina_do_obszaru(self):
+        ślask = dodatki.parse_bbox("49.3,17.9,51.2,20.1")
+        self.assertEqual(["Zamek w Pszczynie", "Wawel"], [r["n"] for r in dodatki.ciekawe(self.MIEJSCA, ślask)])
+        self.assertEqual(3, len(dodatki.ciekawe(self.MIEJSCA)))   # bez obszaru: wszystko (np. cała Polska)
+
+    def test_zly_prostokat_nie_przycina(self):
+        for zly in ("", "a,b,c,d", "51,17,49,20", "1,2,3"):
+            self.assertIsNone(dodatki.parse_bbox(zly))
+
+    def test_krawedz_wlicza_sie(self):
+        self.assertEqual(1, len(dodatki.ciekawe([{"n": "Granica", "lat": 51.2, "lon": 20.1}], dodatki.parse_bbox("49.3,17.9,51.2,20.1"))))
+
+    def test_brak_pliku_pbf_nie_przycina(self):
+        self.assertIsNone(dodatki.bbox_z_pbf("/nie/ma/takiego.osm.pbf"))
+
+
 class Publikacja(unittest.TestCase):
     def test_maly_plik_bez_podzialu(self):
         with tempfile.TemporaryDirectory() as d:
