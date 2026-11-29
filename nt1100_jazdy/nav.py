@@ -761,9 +761,13 @@ class Nav:
             out.append(r)
         return {"routes": sorted(out, key=lambda r: (-r.get("created", 0), -r["id"])), "current": idx.get("current")}
 
-    def store_route(self, route, make_current=True):
-        """Zapisuje trasę (json + ntr) i oznacza jako bieżącą dla ekranu."""
+    def store_route(self, route, make_current=True, zapisana=None):
+        """Zapisuje trasę (json + ntr) i oznacza jako bieżącą dla ekranu.
+        1.7.12: zapisana=True tylko dla trasy zapisanej z planera (/api/nav/send); wynik liczenia (tablet, podgląd, test) ma false.
+        zapisana=None zostawia to, co trasa już ma (ponowne zapisanie tej samej trasy po objeździe nie zmienia pola)."""
         with self.lock:
+            if zapisana is not None:
+                route["zapisana"] = bool(zapisana)
             idx = self.index()
             rid = route.get("id") or idx["next_id"]
             idx["next_id"] = max(idx["next_id"], rid + 1)
@@ -776,7 +780,8 @@ class Nav:
             entry = {"id": rid, "name": route.get("name"), "km": round(route["dist_m"] / 1000, 1),
                      "min": int(route.get("time_s", 0) / 60), "variant": route.get("variant"),
                      "created": route["created"], "version": route["version"], "source": route.get("source"),
-                     "curvy": route.get("curvy"), "waypoints": len(route.get("waypoints") or [])}
+                     "curvy": route.get("curvy"), "waypoints": len(route.get("waypoints") or []),
+                     "zapisana": bool(route.get("zapisana"))}
             idx["routes"] = [r for r in idx["routes"] if r["id"] != rid] + [entry]
             if make_current:
                 idx["current"] = rid
@@ -1454,6 +1459,7 @@ class Nav:
         new = routes[0]
         new["id"] = rid
         new["created"] = route.get("created")
+        new["zapisana"] = bool(route.get("zapisana"))
         new["parent_version"] = route.get("version")
         new["weather"] = route.get("weather") or []
         self.store_route(new, make_current=(self.index().get("current") == rid))
@@ -1685,6 +1691,7 @@ class Nav:
                                        wps, None, route.get("variant"), True)
                 new["id"] = cur
                 new["created"] = route.get("created")
+                new["zapisana"] = bool(route.get("zapisana"))
                 new["parent_version"] = route.get("version")
                 new["avoid"] = route.get("avoid")
                 new["points"] = route.get("points")
