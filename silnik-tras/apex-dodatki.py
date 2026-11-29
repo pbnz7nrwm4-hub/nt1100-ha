@@ -62,6 +62,9 @@ def ciekawe(miejsca, bbox=None, grupy=None):
             continue
         row = {"n": name[:150], "lat": round(lat, 5), "lon": round(lon, 5), "k": str(m.get("g") or ""),
                "t": str(m.get("o") or "")[:200]}
+        foto = str(m.get("z") or "").strip()
+        if foto.startswith("https://"):
+            row["z"] = foto[:300]   # miniatura z Wikipedii/Commons (Apex dociąga ją online)
         title = str(m.get("t") or "").strip()
         if title:
             row["w"] = "https://pl.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
