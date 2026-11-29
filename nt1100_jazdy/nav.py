@@ -131,6 +131,63 @@ def http_json(url, data=None, headers=None, timeout=25):
         return json.loads(r.read())
 
 
+
+# ---------------------------------------------------------------- korki z dwóch źródeł (1.7.8)
+
+HERE_CAT = {"accident": 1, "roadClosure": 8, "construction": 9, "plannedEvent": 9, "laneRestriction": 7,
+            "disabledVehicle": 14, "congestion": 6}
+HERE_MAG = {"critical": 4, "major": 3, "minor": 2, "lowImpact": 1}
+
+
+def parse_here(res, pts, cum, i, a, j):
+    """Zdarzenia HERE na odcinku trasy pts[a..j] w tym samym kształcie co z TomToma (idx, km, delay_s, closed…)."""
+    out = []
+    for r in (res or {}).get("results") or []:
+        d = r.get("incidentDetails") or {}
+        closed = bool(d.get("roadClosed")) or d.get("type") == "roadClosure"
+        cat = 8 if closed else HERE_CAT.get(d.get("type"))
+        if cat is None:
+            continue
+        mag = HERE_MAG.get(d.get("criticality"), 0)
+        if not closed and mag < 2:
+            continue
+        loc = r.get("location") or {}
+        shape = [(p.get("lat"), p.get("lng")) for link in (loc.get("shape") or {}).get("links") or []
+                 for p in link.get("points") or [] if isinstance(p.get("lat"), (int, float)) and isinstance(p.get("lng"), (int, float))]
+        if not shape:
+            continue
+        best = None
+        for p in shape[:40]:
+            k, dist = nearest_index(pts, p, a, j - a + 1)
+            if best is None or dist < best[1]:
+                best = (k, dist)
+        if best[1] > 60:
+            continue
+        k = best[0]
+        text = ((d.get("description") or {}).get("value") or "")[:40]
+        out.append({"idx": k, "km": round((cum[k] - cum[i]) / 1000, 1), "delay_s": 0,
+                    "len_m": int(loc.get("length") or 0), "text": text, "cat": cat, "closed": closed, "src": "here"})
+    return out
+
+
+def merge_incidents(results):
+    """Łączy listy zdarzeń z kilku źródeł: to samo miejsce (do 250 m, ten sam rodzaj zamknięte/otwarte) raz,
+    z większym opóźnieniem i dłuższym odcinkiem. Zwraca (zdarzenia, suma opóźnień)."""
+    merged = []
+    for incidents, _ in results:
+        for x in incidents:
+            same = next((m for m in merged if abs(m["km"] - x["km"]) < 0.25 and bool(m.get("closed")) == bool(x.get("closed"))), None)
+            if same is None:
+                merged.append(dict(x))
+                continue
+            if x.get("delay_s", 0) > same.get("delay_s", 0):
+                same["delay_s"] = x["delay_s"]
+            same["len_m"] = max(same.get("len_m", 0), x.get("len_m", 0))
+            if not same.get("text"):
+                same["text"] = x.get("text") or ""
+            same["src"] = "oba"
+    return merged, sum(m.get("delay_s", 0) for m in merged)
+
 # ---------------------------------------------------------------- ceny paliw (1.5.23)
 
 FUEL_PB95 = ("REGULAR_UNLEADED", "SP95", "SP95_E10")
@@ -659,6 +716,8 @@ class Nav:
             "engine_url": (s.get("engine_url") or "").rstrip("/"),
             "map_url": (s.get("map_url") or "").rstrip("/"),
             "tomtom_key": s.get("tomtom_key") or "",
+            # 1.7.8: drugie źródło korków (HERE, darmowy plan Limited); zdarzenia pytane w obu naraz i łączone
+            "here_key": s.get("here_key") or "",
             # 1.5.23: ceny paliw (Google Places) i kalendarz na ekran 5"
             "google_key": s.get("google_key") or "",
             "calendar_entity": s.get("calendar_entity") or "",
@@ -1439,7 +1498,7 @@ class Nav:
         if mode == "korek":
             # 1.5.50 (e2, pasek „szybsza trasa” na ekranie): ta sama trasa tym samym wariantem, ale z ominięciem
             # odcinka z korkami albo zamknięciem (od pierwszego do końca ostatniego), jak objazd korka w jeździe autem
-            if not self.settings()["tomtom_key"]:
+            if not self.has_traffic():
                 raise RuntimeError("brak informacji o korkach")
             try:
                 cur_tr = self.incidents_along(pts, cum, i, min(now_m, 150000))
@@ -1466,7 +1525,7 @@ class Nav:
         times = route.get("times") or []
         now_s = (route.get("time_s", 0) - times[i]) if len(times) == len(pts) else route.get("time_s", 0) * now_m / max(1, route["dist_m"])
         new_tr = None
-        if self.settings()["tomtom_key"]:
+        if self.has_traffic():
             try:
                 cur_tr = cur_tr or self.incidents_along(pts, cum, i, min(now_m, 150000))
                 new_tr = self.incidents_along(new["pts"], new["cum"], 0, 150000)
@@ -1844,8 +1903,7 @@ class Nav:
     def traffic(self, rid, lat, lon):
         """Korki na najbliższych 50 km trasy (TomTom Incident Details, 1 zapytanie).
         Zwraca {delay_s, incidents:[{idx, km, delay_s, text}]} albo None bez klucza."""
-        s = self.settings()
-        if not s["tomtom_key"]:
+        if not self.has_traffic():
             return None
         route = self.route(rid)
         if not route:
@@ -1886,7 +1944,68 @@ class Nav:
         return {"delay_s": total, "incidents": (closed + [x for x in incidents if not x.get("closed")])[:10],
                 "closed": len(closed), "t": int(time.time())}
 
+    def has_traffic(self):
+        s = self.settings()
+        return bool(s["tomtom_key"] or s["here_key"])
+
+    def count_traffic(self, source):
+        """Licznik zapytań o korki w bieżącym miesiącu (TomTom / HERE) – Stacja pokazuje go w Stanie usług."""
+        month = time.strftime("%Y-%m", time.gmtime())
+        with self.lock:
+            u = dict(self.state.get("traffic_usage") or {})
+            if u.get("month") != month:
+                u = {"month": month}
+            u[source] = int(u.get(source) or 0) + 1
+        self.save_state(traffic_usage=u)
+
+    def traffic_usage(self):
+        u = dict(self.state.get("traffic_usage") or {})
+        if u.get("month") != time.strftime("%Y-%m", time.gmtime()):
+            return {"month": time.strftime("%Y-%m", time.gmtime()), "tomtom": 0, "here": 0}
+        return {"month": u["month"], "tomtom": int(u.get("tomtom") or 0), "here": int(u.get("here") or 0)}
+
     def _incidents_chunk(self, s, pts, cum, i, a, j):
+        """Oba źródła naraz (równolegle); wynik łączony, jedno zdarzenie na miejsce. Gdy jedno nie odpowie, zostaje drugie."""
+        jobs = []
+        if s["tomtom_key"]:
+            jobs.append(("tomtom", self._tomtom_chunk))
+        if s["here_key"]:
+            jobs.append(("here", self._here_chunk))
+        if not jobs:
+            return [], 0
+        results, errors = [], []
+
+        def run(name, fn):
+            try:
+                self.count_traffic(name)
+            except OSError as e:   # licznik nie może zablokować korków
+                log("korki: licznik:", e)
+            try:
+                results.append(fn(s, pts, cum, i, a, j))
+            except Exception as e:   # noqa: BLE001 – drugie źródło zostaje
+                errors.append("%s: %s" % (name, e))
+        threads = [threading.Thread(target=run, args=job, daemon=True) for job in jobs]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        if not results:
+            raise RuntimeError("; ".join(errors) or "korki: brak odpowiedzi")
+        for e in errors:
+            log("korki:", e)
+        return merge_incidents(results)
+
+    def _here_chunk(self, s, pts, cum, i, a, j):
+        """HERE Traffic v7 (zdarzenia z kształtem). HERE nie podaje opóźnienia w sekundach – zostaje 0, waga z criticality."""
+        seg = pts[a:j + 1]
+        lats = [p[0] for p in seg]
+        lons = [p[1] for p in seg]
+        box = "%.4f,%.4f,%.4f,%.4f" % (min(lons) - 0.01, min(lats) - 0.01, max(lons) + 0.01, max(lats) + 0.01)
+        q = urllib.parse.urlencode({"in": "bbox:" + box, "locationReferencing": "shape", "lang": "pl-PL", "apiKey": s["here_key"]})
+        res = http_json("https://data.traffic.hereapi.com/v7/incidents?" + q, timeout=15)
+        return parse_here(res, pts, cum, i, a, j), 0
+
+    def _tomtom_chunk(self, s, pts, cum, i, a, j):
         seg = pts[a:j + 1]
         lats = [p[0] for p in seg]
         lons = [p[1] for p in seg]

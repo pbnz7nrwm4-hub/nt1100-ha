@@ -240,7 +240,7 @@ def drive_check(now=None):
         return "poza trasa"
     tr = NAV.traffic(rid, pos["lat"], pos["lon"])
     if tr is None:
-        drive_set(status="brak klucza TomTom (Ustawienia nawigacji)")
+        drive_set(status="brak klucza TomTom ani HERE (Ustawienia nawigacji)")
         return "brak klucza"
     big = [x for x in tr["incidents"] if x["delay_s"] >= 60]
     delay = sum(x["delay_s"] for x in big)
@@ -302,7 +302,7 @@ def nav_settings_apply(j):
     if not isinstance(j, dict):
         return "zle dane nawigacji"
     cur = dict(SRV.settings().get("nav") or {})
-    for k in ("engine_url", "map_url", "tomtom_key", "google_key", "default_variant"):
+    for k in ("engine_url", "map_url", "tomtom_key", "here_key", "google_key", "default_variant"):
         if k in j:
             v = str(j[k] or "").strip()
             if k.endswith("_url") and v and not re.fullmatch(r"https?://[^\s/]+(:\d+)?(/[^\s]*)?", v):
@@ -628,8 +628,10 @@ def page_get(h, path, q):
                        avoid_all=nav.AVOID, curvy_default=nav.CURVY_DEFAULT,
                        curvy_levels_default=nav.CURVY_LEVELS_DEFAULT)
             lst["settings"]["tomtom_key"] = bool(lst["settings"]["tomtom_key"])
+            lst["settings"]["here_key"] = bool(lst["settings"].get("here_key"))
             lst["settings"]["google_key"] = bool(lst["settings"]["google_key"])
             lst["settings"]["google_usage"] = NAV.google_usage()
+            lst["settings"]["traffic_usage"] = NAV.traffic_usage()
             lst["drive"] = drive()
             lst["phone_entity"] = phone_entity()
             return h.send(200, lst) or True
@@ -740,8 +742,10 @@ def page_get(h, path, q):
         if path == "/api/nav/settings":
             s = NAV.settings()
             s["tomtom_key"] = bool(s["tomtom_key"])
+            s["here_key"] = bool(s.get("here_key"))
             s["google_key"] = bool(s["google_key"])
             s["google_usage"] = NAV.google_usage()
+            s["traffic_usage"] = NAV.traffic_usage()
             return h.send(200, s) or True
         if path == "/api/nav/map":
             return h.send(200, NAV.map_status()) or True
@@ -864,8 +868,10 @@ def page_post(h, path, q, body):
                 return h.send(400, {"error": err}) or True
             s = NAV.settings()
             s["tomtom_key"] = bool(s["tomtom_key"])
+            s["here_key"] = bool(s.get("here_key"))
             s["google_key"] = bool(s["google_key"])
             s["google_usage"] = NAV.google_usage()
+            s["traffic_usage"] = NAV.traffic_usage()
             return h.send(200, s) or True
         if path == "/api/nav/fuel_prices":
             return fuel_prices_reply(h, j)  # 1.5.34: ceny stacji też w panelu
@@ -1261,7 +1267,9 @@ def screen_get(h, path, q):
             return h.send(403, {"ok": False, "error": "tylko z sieci domowej"}) or True
         remote = (SRV.options().get("adres_spoza_domu") or "").strip().rstrip("/")
         return h.send(200, {"ok": True, "adres_spoza_domu": remote,
-                            "tomtom_key": NAV.settings().get("tomtom_key") or ""}) or True
+                            "tomtom_key": NAV.settings().get("tomtom_key") or "",
+                            "here_key": NAV.settings().get("here_key") or "",
+                            "zuzycie": NAV.traffic_usage()}) or True
     if path == "/api/nav/dziennik-ekranu":
         # 1.6.1: odczyt kopii dzienników z karty ekranu (ogon pliku) – bez wyjmowania karty
         name = str(q.get("plik") or "")
@@ -1303,7 +1311,7 @@ def screen_get(h, path, q):
                    "settings": dict({k: s[k] for k in ("lean_popup_deg", "traffic_min", "offroute_m", "free_km")},
                                     # w samochodzie bez „wyniku zakrętu” (pochył auta nic nie znaczy)
                                     vehicle=s["vehicle"], **({"lean_popup_deg": 90} if s["vehicle"] == "auto" else {})),
-                   "traffic": bool(s["tomtom_key"]),
+                   "traffic": bool(s["tomtom_key"] or s.get("here_key")),
                    "fw": (screen_firmware_offer(screen_kind(q)) or {}).get("version") or "",
                    # ekran 5": dom (brama, garaż) i trasy do wyboru na postoju
                    "home": screen_home(), "routes": screen_routes(idx),
@@ -1320,7 +1328,7 @@ def screen_get(h, path, q):
                     wx = weather_here(lat, lon)
                     if wx:
                         out["wx_here"] = wx
-            if route and lat is not None and s["tomtom_key"] and q.get("traffic") == "1":
+            if route and lat is not None and (s["tomtom_key"] or s.get("here_key")) and q.get("traffic") == "1":
                 try:
                     out["traffic_now"] = NAV.traffic(route["id"], lat, lon)
                 except Exception as e:

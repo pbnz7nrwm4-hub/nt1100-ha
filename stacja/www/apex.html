@@ -103,7 +103,7 @@ function render(){const d=D;let h="";
  <section class="card"><h2>Stan</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
  <span>Ostatnie połączenie tabletu</span><span>${kontakt}</span>
  <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?"ustawiony":"<b style='color:var(--bad)'>NIE ustawiony – tablet dostaje 401</b>"}</span>
- <span>Klucz TomTom</span><span>${d.tomtom_ustawiony?"ustawiony":"brak (korki wyłączone)"}</span></div>
+ <span>Klucz TomTom</span><span>${d.tomtom_ustawiony?"ustawiony":"brak (korki wyłączone)"}</span><span>Klucz HERE</span><span>${d.here_ustawiony?"ustawiony":"brak (tylko TomTom)"}</span></div>
  <p class="note">Tablet pobiera: <span class="mono">/api/nav/apex/app/manifest.json</span>, <span class="mono">…/app/apex.apk</span>, <span class="mono">…/config</span>; wysyła <span class="mono">…/log</span>. Dostęp tylko z sieci domowej.</p></section>
  <section class="card"><h2>Klucz do wpisania w Apex</h2>${kluczKarta()}</section>
  ${d.apk_aktywne?` <section class="card"><h2>Wersje</h2>
@@ -125,6 +125,7 @@ function render(){const d=D;let h="";
  <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}<a href="/apex/podglad" class="b-link" style="display:block">Podgląd mapy w przeglądarce →</a></section>
  <section class="card"><h2>Klucze</h2>
  <div><div class="note">Klucz TomTom (korki, zamknięcia; trzymany tylko tu, nie w repo ani w APK)</div><div class="row2"><input type="${SEK?"text":"password"}" id="ktt" autocomplete="off" placeholder="${d.tomtom_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.tomtomKey):""}"><button type="button" class="b-out" id="pokt">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zt">Zapisz</button></div></div>
+ <div><div class="note">Klucz HERE (drugie źródło korków, darmowy plan Limited; zwykle pobierany z dodatku przyciskiem „Pobierz z dodatku”)</div><div class="row2"><input type="${SEK?"text":"password"}" id="khe" autocomplete="off" placeholder="${d.here_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.hereKey||""):""}"><button type="button" class="b-main" id="zhe">Zapisz</button></div></div>
  <div><div class="note">Klucz administratora Ekipy (EKIPA_ADMIN z pliku env serwisu Ekipy; do czytania uwag)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kek" autocomplete="off" placeholder="${d.ekipa_ustawiona?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.ekipaAdmin):""}"><button type="button" class="b-main" id="zek">Zapisz</button></div></div>
  <div><div class="note">Klucz Google Places (ceny paliw; trzymany tylko tu) i limit zapytań na dobę</div><div class="row2"><input type="${SEK?"text":"password"}" id="kgp" autocomplete="off" placeholder="${d.places_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.googlePlacesKey):""}"><input type="text" id="kgl" inputmode="numeric" value="${d.places_limit}" style="max-width:90px" title="limit na dobę"><button type="button" class="b-main" id="zgp">Zapisz</button></div>
  ${d.places_ustawiony?`<div class="row2" style="margin-top:8px"><input type="text" id="pla" value="50.2649" style="max-width:110px"><input type="text" id="plo" value="19.0238" style="max-width:110px"><button type="button" class="b-out" id="ptest">Test: ceny paliw w pobliżu</button></div><div id="pwyn">${PAL?palWynik():""}</div>`:""}</div>
@@ -150,9 +151,9 @@ function render(){const d=D;let h="";
  on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
  on("#zdoz",async()=>{try{await api("/api/apex/ustawienia",{dodatekUrlZew:$("#kduz").value,stacjaUrlZew:$("#ksuz").value});msg("Adresy poza domem zapisane – kod QR je zawiera.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
  on("#zdo",async()=>{try{const b={dodatekUrl:$("#kdu").value};if($("#kdk").value)b.dodatekKlucz=$("#kdk").value;await api("/api/apex/ustawienia",b);
-  let dop="";try{const z=await api("/api/apex/z-dodatku",{});dop=" Z dodatku pobrano: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":""].filter(Boolean).join(", ")||"nic (uzupełnij w dodatku)")+"."}catch(x){dop=" Pobranie z dodatku: "+x.message}
+  let dop="";try{const z=await api("/api/apex/z-dodatku",{});dop=" Z dodatku pobrano: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":""].filter(Boolean).join(", ")||"nic (uzupełnij w dodatku)")+"."}catch(x){dop=" Pobranie z dodatku: "+x.message}
   msg("Dane dodatku zapisane – kod QR je zawiera."+dop,true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
- on("#zdod",async()=>{try{const z=await api("/api/apex/z-dodatku",{});msg("Pobrano z dodatku: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":""].filter(Boolean).join(", ")||"nic – uzupełnij adres_spoza_domu i TomTom w dodatku"),true)}catch(e){msg("NIE pobrano: "+e.message)}odswiez()});
+ on("#zdod",async()=>{try{const z=await api("/api/apex/z-dodatku",{});msg("Pobrano z dodatku: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":""].filter(Boolean).join(", ")||"nic – uzupełnij adres_spoza_domu i TomTom w dodatku"),true)}catch(e){msg("NIE pobrano: "+e.message)}odswiez()});
  on("#zam",()=>akcja("/api/apex/ustawienia",{agentMapUrl:$("#kam").value},"Adres agenta map zapisany."));
  on("#zas",async()=>{try{await api("/api/apex/ustawienia",{agentStatusUrl:$("#kas").value});AGS=null;msg("Adres statusu agenta zapisany.",true)}catch(e){msg(e.message)}odswiez()});
  on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany."));
@@ -161,6 +162,7 @@ function render(){const d=D;let h="";
  on("#bwg",wgraj);on("#wyl",()=>{SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
  on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony."));
  on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany."));
+ on("#zhe",()=>akcja("/api/apex/ustawienia",{hereKey:$("#khe").value},"Klucz HERE zapisany."));
  on("#zk",()=>akcja("/api/apex/ustawienia",{kluczApp:$("#kap").value},"Klucz aplikacji zapisany."));
  on("#gk",async()=>{if(!confirm("Wygenerować nowy klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz nowego w Apex."))return;await akcja("/api/apex/ustawienia",{kluczApp:"generuj"},"Nowy klucz aplikacji wygenerowany – pokaż go i wpisz na tablecie.");REV=true;await pokaz()});
  on("#kpok",async()=>{try{SEK=await api("/api/apex/sekrety");REV=true;render()}catch(e){msg(e.message);render()}});
@@ -178,8 +180,14 @@ function render(){const d=D;let h="";
 async function ladujUslugi(){USL={};try{USL=await api("/api/apex/uslugi")}catch(e){USL={blad:e.message}}if(TAB==="apex")render()}
 async function ladujUst(){UST=[];try{UST=Object.entries((await api("/api/apex/ustawienia-app")).ustawienia)}catch(e){}if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
 async function zapiszUst(){const o={};for(const [k,v] of UST){if(k.trim())o[k.trim()]=v}try{await api("/api/apex/ustawienia-app",{ustawienia:o});msg("Ustawienia aplikacji zapisane – tablet pobierze je przy następnym połączeniu.",true)}catch(e){msg(e.message)}ladujUst();odswiez()}
+// Zużycie korków w tym miesiącu: aplikacja (ostatnio zgłoszona) + dodatek; darmowe limity TomTom 2500 zdarzeń / 20 000 tras, HERE Limited 1000 dziennie.
+function korkiWiersze(u){const k=u.korki;if(!k)return "";const a=k.app||{},d=k.dodatek;const n=x=>(x||0).toLocaleString("pl-PL");
+ const tt=`zdarzenia ${n((a["TOMTOM.INCIDENTS"]||0)+(d?d.tomtom:0))} / 2 500 · czas ${n(a["TOMTOM.ROUTING"])} / 20 000`;
+ const he=`zdarzenia ${n((a["HERE.INCIDENTS"]||0)+(d?d.here:0))} · czas ${n(a["HERE.ROUTING"])} (limit 1 000 dziennie)`;
+ const sk=`aplikacja${k.app_kiedy?" (zgłoszone "+esc(String(k.app_kiedy).slice(0,16).replace("T"," "))+")":" (jeszcze nie zgłosiła)"}${d?" + dodatek":" (dodatek nie odpowiada)"}`;
+ return `<span>TomTom w tym miesiącu</span><span>${u.tomtom?tt:"brak klucza"}</span><span>HERE w tym miesiącu</span><span>${u.here?he:"brak klucza"}</span><span>Źródło liczników</span><span>${sk}</span>`}
 function uslugiKarta(){const u=USL;if(!u||u.ekipa===undefined)return '<p class="note">Sprawdzam…</p>';const z=(ok,t)=>`<span>${t}</span><span style="color:${ok===null?"var(--mut)":ok?"var(--ok)":"var(--bad)"}">${ok===null?"nie ustawiono":ok?"działa":"nie odpowiada"}</span>`;
- return `<div class="kv">${z(u.ekipa,"Serwis Ekipy")}${z(u.mapa,"Silnik map")}<span>Google Places dziś</span><span>${u.places_dzis} zapytań</span></div><button type="button" class="b-link" id="uslodsw" onclick="USL=null;ladujUslugi()">Odśwież</button>`}
+ return `<div class="kv">${z(u.ekipa,"Serwis Ekipy")}${z(u.mapa,"Silnik map")}<span>Google Places dziś</span><span>${u.places_dzis} zapytań</span>${korkiWiersze(u)}</div><button type="button" class="b-link" id="uslodsw" onclick="USL=null;ladujUslugi()">Odśwież</button>`}
 function ustawieniaKarta(){if(UST===null)return '<p class="note">Ładuję…</p>';return `<p class="note">Pola trafiają do tabletu w odpowiedzi …/config (pole „ustawienia”). Nazwy ustala aplikacja.</p>${UST.map((p,i)=>`<div class="row2"><input type="text" data-uk="${i}" value="${esc(p[0])}" placeholder="nazwa" style="max-width:200px"><input type="text" data-uv="${i}" value="${esc(p[1])}" placeholder="wartość"><button type="button" class="b-link" data-udel="${i}" style="color:var(--bad)">Usuń</button></div>`).join("")}<div class="row2"><button type="button" class="b-out" id="usz">+ Dodaj pole</button><button type="button" class="b-main" id="usw">Zapisz ustawienia</button></div>`}
 function palWynik(){const p=PAL;if(!p)return"";if(p.tryb==="czekaj")return '<p class="note">Pytam Google…</p>';if(p.blad)return `<p class="msg">${esc(p.blad)}</p>`;
  const z=p.stacje.filter(x=>x.ceny.length);return `<p class="msg ${z.length?"ok":""}">${p.stacje.length} stacji, z cenami: ${z.length}. Zapytań dziś: ${p.zapytan_dzis}/${p.limit}.${z.length?"":" Brak cen w tym rejonie – paliwo przez Google nie będzie działać w Polsce."}</p>${z.slice(0,5).map(x=>`<div class="note"><b>${esc(x.nazwa)}</b>: ${x.ceny.map(c=>esc(c.typ)+" "+c.cena+" "+esc(c.waluta||"")).join(", ")}</div>`).join("")}`}

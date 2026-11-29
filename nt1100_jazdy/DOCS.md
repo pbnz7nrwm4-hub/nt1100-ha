@@ -46,6 +46,13 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Zmiany w 1.7.8
+
+- Drugie źródło korków: **HERE** (darmowy plan Limited, bez karty). Klucz wpisujesz w Ustawieniach nawigacji (Połączenie → Klucz HERE).
+  Zdarzenia i zamknięcia dróg są pytane w TomTom i HERE naraz, a wynik jest łączony (jedno zdarzenie na miejsce). Gdy jedno źródło
+  nie odpowie, zostaje drugie. „Szybciej” i objazd korka w aucie działają też z samym kluczem HERE.
+- Licznik zapytań o korki z dodatku w tym miesiącu (TomTom, HERE) w Ustawieniach nawigacji. Stacja Apex pobiera z dodatku klucz HERE i licznik.
+
 ## Zmiany w 1.7.7
 - Numer podniesiony, bo trasa `GET /api/nav/apex-para` (adres spoza domu i klucz TomTom dla Stacji, tylko LAN) weszła do dodatku po zbudowaniu pierwszej wersji 1.7.6; HA nie widział jej jako nowej, więc Stacja pisała „Dodatek za stary”. Treść jak 1.7.6 + ta trasa.
 

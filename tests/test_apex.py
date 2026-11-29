@@ -9,8 +9,10 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -83,7 +85,9 @@ class Obca(BaseHTTPRequestHandler):
         if self.path == "/api/nav/apex-para":
             if self.headers.get("X-Klucz") != "klucz123":
                 return self.odp(401, b"{}")
-            return self.odp(200, b'{"ok":true,"adres_spoza_domu":"https://dodatek.example/","tomtom_key":"tt-z-dodatku"}')
+            return self.odp(200, json.dumps({"ok": True, "adres_spoza_domu": "https://dodatek.example/", "tomtom_key": "tt-z-dodatku",
+                                             "here_key": "here-z-dodatku", "zuzycie": {"month": time.strftime("%Y-%m", time.gmtime()),
+                                                                                       "tomtom": 7, "here": 3}}).encode())
         if self.path == "/apex/manifest.json":
             return self.odp(200, b'{"bytes":123456789,"sha256":"' + b"a" * 64 + b'","built":"2026-11-28T03:00:00Z"}')
         self.odp(404, b"{}")
@@ -332,6 +336,18 @@ class Apex(unittest.TestCase):
             s_, z = self.js("POST", "/api/apex/z-dodatku", {}, G)
             self.assertEqual((s_, z.get("dodatek_url_zew"), z.get("tomtom")), (200, "https://dodatek.example", True))
             self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["tomtomKey"], "tt-z-dodatku")
+            # 1.4.6: klucz HERE z dodatku, liczniki korków (aplikacja przy /config + dodatek) w Stanie usług
+            self.assertTrue(z.get("here"))
+            self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["hereKey"], "here-z-dodatku")
+            m = time.strftime("%Y-%m", time.gmtime())
+            zz = urllib.parse.quote(json.dumps({"c": {"TOMTOM.INCIDENTS": m + "/12", "HERE.ROUTING": m + "/4", "ZLE": "x/1", "HERE.DAY": "zle"}}))
+            self.js("POST", "/api/apex/ustawienia", {"kluczApp": "klucz-aplikacji-123"}, G)
+            c = self.js("GET", "/api/nav/apex/config?z=" + zz, naglowki={"X-Klucz": "klucz-aplikacji-123"})[1]
+            self.assertEqual(c["hereKey"], "here-z-dodatku")
+            k = self.js("GET", "/api/apex/uslugi", naglowki=G)[1]["korki"]
+            self.assertEqual(k["app"], {"TOMTOM.INCIDENTS": 12, "HERE.ROUTING": 4})
+            self.assertEqual(k["dodatek"], {"tomtom": 7, "here": 3})
+            self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"hereKey": "a b"}, G)[0], 400)
             self.assertEqual(self.js("POST", "/api/apex/z-dodatku", {})[0] in (401, 403), True)
             # adresy poza domem do QR: tylko https bez ścieżki, widoczne w stanie
             self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"dodatekUrlZew": "http://x.example"}, G)[0], 400)

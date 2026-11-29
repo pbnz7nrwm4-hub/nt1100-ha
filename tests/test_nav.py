@@ -1580,5 +1580,43 @@ class NavServerTest(unittest.TestCase):
         finally:
             srv.ha_call = orig
 
+
+class TrafficTwoSourcesTest(unittest.TestCase):
+    """1.7.8: korki z TomTom i HERE naraz, łączone; licznik zapytań."""
+    pts = [(50.0 + k * 0.001, 19.0) for k in range(200)]
+
+    def test_parse_here_i_laczenie(self):
+        cum = nav.cum_dist(self.pts)
+        res = {"results": [
+            {"location": {"length": 300, "shape": {"links": [{"points": [{"lat": 50.050, "lng": 19.0}, {"lat": 50.052, "lng": 19.0}]}]}},
+             "incidentDetails": {"type": "roadClosure", "roadClosed": True, "criticality": "major", "description": {"value": "Zamknięte"}}},
+            {"location": {"shape": {"links": [{"points": [{"lat": 50.10, "lng": 19.0}]}]}},
+             "incidentDetails": {"type": "congestion", "criticality": "lowImpact"}},
+            {"location": {"shape": {"links": [{"points": [{"lat": 50.10, "lng": 19.5}]}]}},
+             "incidentDetails": {"type": "accident", "criticality": "critical"}}]}
+        got = nav.parse_here(res, self.pts, cum, 0, 0, len(self.pts) - 1)
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0]["closed"])
+        self.assertEqual(got[0]["idx"], 50)
+        tomtom = [{"idx": 51, "km": round(cum[51] / 1000, 1), "delay_s": 240, "len_m": 100, "text": "", "cat": 8, "closed": True}]
+        merged, total = nav.merge_incidents([(tomtom, 240), (got, 0)])
+        self.assertEqual((len(merged), total, merged[0]["src"], merged[0]["text"]), (1, 240, "oba", "Zamknięte"))
+
+    def test_jedno_zrodlo_padnie(self):
+        n = nav.Nav.__new__(nav.Nav)
+        n.lock = threading.Lock()
+        n.state = {}
+        n.state_path = os.path.join(tempfile.mkdtemp(prefix="korki-"), "stan.json")
+        n.settings = lambda: {"tomtom_key": "t", "here_key": "h"}
+        n._tomtom_chunk = lambda *a: (_ for _ in ()).throw(RuntimeError("HTTP 403"))
+        n._here_chunk = lambda *a: ([{"idx": 3, "km": 0.3, "delay_s": 0, "closed": False}], 0)
+        inc, total = n._incidents_chunk(n.settings(), self.pts, nav.cum_dist(self.pts), 0, 0, 10)
+        self.assertEqual((len(inc), total), (1, 0))
+        u = n.traffic_usage()
+        self.assertEqual((u["tomtom"], u["here"]), (1, 1))
+        n._here_chunk = lambda *a: (_ for _ in ()).throw(RuntimeError("HTTP 429"))
+        with self.assertRaises(RuntimeError):
+            n._incidents_chunk(n.settings(), self.pts, nav.cum_dist(self.pts), 0, 0, 10)
+
 if __name__ == "__main__":
     unittest.main()
