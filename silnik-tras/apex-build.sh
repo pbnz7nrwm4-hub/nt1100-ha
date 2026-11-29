@@ -106,6 +106,17 @@ case ",${MAPA_POI_BEZ:-}," in *,swiatla,*) ;; *) POI_FILTRY+=(n/highway=traffic_
 fl "${MAPA_APEX_SZCZYTY:-0}" && POI_FILTRY+=(n/natural=peak)
 fl "${MAPA_APEX_ZRODLA:-0}" && POI_FILTRY+=(n/natural=spring)
 layer poi poi point,polygon "${POI_FILTRY[@]}"
+# UWAGA (29.11): tippecanoe NIE honoruje "minzoom" w -L (sprawdzone na próbce: warstwa z "minzoom":5 jest już w z0). Przy -Z6 nie było to widać
+# (wszystko startowało od z6), ale przy -Z0 (przegląd/tło) wszystkie warstwy OSM wchodziłyby od z0 i budowa stawała na kaflu z1.
+# Dlatego minzoom warstw wstrzykujemy do każdego obiektu ("tippecanoe":{"minzoom":N}); obiekty, które już go mają (place, water, poi-parkingi),
+# zostają bez zmian. Drogi i tereny od z6 jak dotąd (styl ich nie ukrywa), pozostałe od zoomu, który mają w stylach.
+if [ "$ZMIN" = 0 ]; then
+  minz() { local f="$tmp/$1.jsonl"; [ -s "$f" ] || return 0
+    sed '/"tippecanoe"/! s/}$/, "tippecanoe": {"minzoom": '"$2"'}}/' "$f" > "$f.mz" && mv "$f.mz" "$f"; }
+  bmz0=14; [ "$BUDYNKI" = uproszczone ] && bmz0=15
+  minz roads 6; minz landcover 6; minz building "$bmz0"; minz waterway 10; minz rail 9; minz poi 12
+  minz tree 15; minz znaki 14; minz ferry 8
+fi
 # raport budowy: liczba obiektów w każdej warstwie (APEX_RAPORT_KAFLE = plik JSON; brak = bez raportu)
 if [ -n "${APEX_RAPORT_KAFLE:-}" ]; then
   { printf '{'; sep=""
