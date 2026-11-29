@@ -662,5 +662,30 @@ class MapaNaStacji(unittest.TestCase):
         self.assertEqual([], [f for f in os.listdir(a.mapa_kat) if f.startswith("map.zip")])
 
 
+class ZakladkaKoledzy(unittest.TestCase):
+    """1.4.11: render() wracał z gałęzi „Koledzy” przed podpięciem przycisków (Nowy kod, Kopiuj, Odwołaj), więc nic nie działało;
+    stary QR „Kod dla kolegi” (wspólny klucz dodatku) usunięty z karty Klucze."""
+    HTML = open(os.path.join(HERE, "..", "stacja", "www", "apex.html"), encoding="utf-8").read()
+
+    def test_galaz_koledzy_podpina_przyciski_przed_return(self):
+        i = self.HTML.index('if(TAB==="koledzy"){')
+        wiersz = self.HTML[i:self.HTML.index("\n", i)]
+        self.assertIn("wiazKoledzy();return", wiersz)
+
+    def test_przyciski_sa_w_wiazKoledzy_a_nie_w_ogonie_render(self):
+        a = self.HTML.index("function wiazKoledzy(){")
+        b = self.HTML.index("function widokKoledzow(){")
+        fn = self.HTML[a:b]
+        for fragment in ('on("#kolgen"', 'on("#kolkop"', 'on("#kolzamknij"', "[data-kodw]", "/api/apex/koledzy-dodaj", "/api/apex/koledzy-odwolaj"):
+            self.assertIn(fragment, fn, fragment)
+            self.assertEqual(1, self.HTML.count(fragment), fragment)        # podpięte tylko tu, nie też w ogonie render()
+
+    def test_stary_qr_dla_kolegi_usuniety(self):
+        for fragment in ("trescQRKolegi", 'id="qrk"', "Kod dla kolegi"):
+            self.assertNotIn(fragment, self.HTML, fragment)
+        self.assertIn("zakładka „Koledzy”", self.HTML)
+        self.assertIn('id="qr"', self.HTML)            # QR kluczy Stacji dla własnego tabletu zostaje
+
+
 if __name__ == "__main__":
     unittest.main()
