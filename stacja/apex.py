@@ -465,6 +465,10 @@ class Apex:
         if hk and len(hk) <= 200 and not re.search(r"\s", hk):
             u["hereKey"] = hk
             wynik["here"] = True
+        gk = str(d.get("google_key") or "").strip()
+        if gk and len(gk) <= 200 and not re.search(r"\s", gk):
+            u["googlePlacesKey"] = gk
+            wynik["google"] = True
         self.zapisz_ust(u)
         return wynik
 

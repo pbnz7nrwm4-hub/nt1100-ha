@@ -151,9 +151,9 @@ function render(){const d=D;let h="";
  on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
  on("#zdoz",async()=>{try{await api("/api/apex/ustawienia",{dodatekUrlZew:$("#kduz").value,stacjaUrlZew:$("#ksuz").value});msg("Adresy poza domem zapisane – kod QR je zawiera.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
  on("#zdo",async()=>{try{const b={dodatekUrl:$("#kdu").value};if($("#kdk").value)b.dodatekKlucz=$("#kdk").value;await api("/api/apex/ustawienia",b);
-  let dop="";try{const z=await api("/api/apex/z-dodatku",{});dop=" Z dodatku pobrano: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":""].filter(Boolean).join(", ")||"nic (uzupełnij w dodatku)")+"."}catch(x){dop=" Pobranie z dodatku: "+x.message}
+  let dop="";try{const z=await api("/api/apex/z-dodatku",{});dop=" Z dodatku pobrano: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":"",z.google?"klucz Google Places":""].filter(Boolean).join(", ")||"nic (uzupełnij w dodatku)")+"."}catch(x){dop=" Pobranie z dodatku: "+x.message}
   msg("Dane dodatku zapisane – kod QR je zawiera."+dop,true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
- on("#zdod",async()=>{try{const z=await api("/api/apex/z-dodatku",{});msg("Pobrano z dodatku: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":""].filter(Boolean).join(", ")||"nic – uzupełnij adres_spoza_domu i TomTom w dodatku"),true)}catch(e){msg("NIE pobrano: "+e.message)}odswiez()});
+ on("#zdod",async()=>{try{const z=await api("/api/apex/z-dodatku",{});msg("Pobrano z dodatku: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":"",z.google?"klucz Google Places":""].filter(Boolean).join(", ")||"nic – uzupełnij adres_spoza_domu i TomTom w dodatku"),true)}catch(e){msg("NIE pobrano: "+e.message)}odswiez()});
  on("#zam",()=>akcja("/api/apex/ustawienia",{agentMapUrl:$("#kam").value},"Adres agenta map zapisany."));
  on("#zas",async()=>{try{await api("/api/apex/ustawienia",{agentStatusUrl:$("#kas").value});AGS=null;msg("Adres statusu agenta zapisany.",true)}catch(e){msg(e.message)}odswiez()});
  on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany."));

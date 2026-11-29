@@ -1269,6 +1269,7 @@ def screen_get(h, path, q):
         return h.send(200, {"ok": True, "adres_spoza_domu": remote,
                             "tomtom_key": NAV.settings().get("tomtom_key") or "",
                             "here_key": NAV.settings().get("here_key") or "",
+                            "google_key": NAV.settings().get("google_key") or "",
                             "zuzycie": NAV.traffic_usage()}) or True
     if path == "/api/nav/dziennik-ekranu":
         # 1.6.1: odczyt kopii dzienników z karty ekranu (ogon pliku) – bez wyjmowania karty

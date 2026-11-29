@@ -86,7 +86,7 @@ class Obca(BaseHTTPRequestHandler):
             if self.headers.get("X-Klucz") != "klucz123":
                 return self.odp(401, b"{}")
             return self.odp(200, json.dumps({"ok": True, "adres_spoza_domu": "https://dodatek.example/", "tomtom_key": "tt-z-dodatku",
-                                             "here_key": "here-z-dodatku", "zuzycie": {"month": time.strftime("%Y-%m", time.gmtime()),
+                                             "here_key": "here-z-dodatku", "google_key": "gp-z-dodatku", "zuzycie": {"month": time.strftime("%Y-%m", time.gmtime()),
                                                                                        "tomtom": 7, "here": 3}}).encode())
         if self.path == "/apex/manifest.json":
             return self.odp(200, b'{"bytes":123456789,"sha256":"' + b"a" * 64 + b'","built":"2026-11-28T03:00:00Z"}')
@@ -337,7 +337,8 @@ class Apex(unittest.TestCase):
             self.assertEqual((s_, z.get("dodatek_url_zew"), z.get("tomtom")), (200, "https://dodatek.example", True))
             self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["tomtomKey"], "tt-z-dodatku")
             # 1.4.6: klucz HERE z dodatku, liczniki korków (aplikacja przy /config + dodatek) w Stanie usług
-            self.assertTrue(z.get("here"))
+            self.assertTrue(z.get("here") and z.get("google"))
+            self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["googlePlacesKey"], "gp-z-dodatku")
             self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["hereKey"], "here-z-dodatku")
             m = time.strftime("%Y-%m", time.gmtime())
             zz = urllib.parse.quote(json.dumps({"c": {"TOMTOM.INCIDENTS": m + "/12", "HERE.ROUTING": m + "/4", "ZLE": "x/1", "HERE.DAY": "zle"}}))
