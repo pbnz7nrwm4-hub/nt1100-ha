@@ -623,6 +623,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/apex":
             with open(os.path.join(WWW, "apex.html"), "rb") as f:
                 return self.wyslij(200, f.read(), "text/html; charset=utf-8")
+        if path == "/apex/podglad":   # podgląd mapy Apex w przeglądarce (kafle z paczki na Stacji)
+            with open(os.path.join(WWW, "podglad.html"), "rb") as f:
+                return self.wyslij(200, f.read(), "text/html; charset=utf-8")
         if path in ("/", "/index.html"):
             with open(os.path.join(WWW, "index.html"), "rb") as f:
                 return self.wyslij(200, f.read(), "text/html; charset=utf-8")

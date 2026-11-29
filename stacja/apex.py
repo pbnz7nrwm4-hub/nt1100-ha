@@ -587,6 +587,56 @@ class Apex:
                     pola.append([str(k)[:40], "" if v is None else str(v)[:200]])
         return {"ustawiony": True, "ok": True, "pola": pola}
 
+    # ---- podgląd mapy w przeglądarce (1.4.6): kafle PMTiles czytane zakresami wprost z map.zip (paczka jest „zip -0”)
+    def _paczka(self):
+        import zipfile
+        zp = os.path.join(self.mapa_kat, "map.zip")
+        try:
+            st = os.stat(zp)
+        except OSError:
+            raise BladApex("Brak paczki mapy na Stacji.", 404)
+        klucz = (st.st_mtime_ns, st.st_size)
+        if getattr(self, "_pacz", None) and self._pacz[0] == klucz:
+            return self._pacz[1]
+        with zipfile.ZipFile(zp) as z:
+            wpisy = {i.filename: i for i in z.infolist()}
+            try:
+                man = json.loads(z.read("manifest.json"))
+            except (KeyError, ValueError):
+                raise BladApex("Paczka mapy bez manifest.json.", 409)
+        kafle = wpisy.get(str(man.get("tiles") or ""))
+        if not kafle or kafle.compress_type != 0:
+            raise BladApex("Kafle w paczce są skompresowane albo ich brak; podgląd wymaga paczki „zip -0”.", 409)
+        with open(zp, "rb") as f:
+            f.seek(kafle.header_offset)
+            nag = f.read(30)
+            if nag[:4] != b"PK\x03\x04":
+                raise BladApex("Uszkodzony nagłówek w map.zip.", 409)
+            n, e = struct.unpack("<HH", nag[26:30])
+        d = {"zip": zp, "man": man, "wpisy": wpisy, "kafle_od": kafle.header_offset + 30 + n + e, "kafle_dl": kafle.file_size}
+        self._pacz = (klucz, d)
+        return d
+
+    def podglad_plik(self, nazwa):
+        """Mały plik z paczki (styl, czcionki, ikony) – tylko z białej listy nazw."""
+        import zipfile
+        if not re.fullmatch(r"(style[\w.\-]*\.json|glyphs/[\w .,\-]+/\d+-\d+\.pbf|sprite[\w@.\-]*\.(?:json|png))", nazwa):
+            raise BladApex("nie ma", 404)
+        d = self._paczka()
+        i = d["wpisy"].get(nazwa)
+        if not i or i.file_size > (8 << 20):
+            raise BladApex("nie ma", 404)
+        with zipfile.ZipFile(d["zip"]) as z:
+            return z.read(nazwa)
+
+    def podglad_styl(self, tryb, noc):
+        d = self._paczka()
+        man = d["man"]
+        nazwa = "style-%s-%s.json" % ("car" if tryb == "car" else "moto", "night" if noc else "day")
+        if nazwa not in d["wpisy"]:
+            nazwa = str(man.get("style") or "")
+        return self.podglad_plik(nazwa), {x: man.get(x) for x in ("region", "built", "release")}
+
     # ---- budowa map przez agenta Maca (1.4.6): profil, Zbuduj, Opublikuj ze strony Stacji
     def _agent_baza(self):
         a = (self.ust().get("agentMapUrl") or "").rstrip("/")
@@ -887,6 +937,75 @@ def _app(h, metoda, path, q):
     return _json(h, 404, {"blad": "nie ma"})
 
 
+def _podglad(h, r, q):
+    if r == "map.pmtiles":
+        d = A._paczka()
+        return _plik_kawalek(h, d["zip"], d["kafle_od"], d["kafle_dl"])
+    if r == "styl.json":
+        # adresy kafli i czcionek wstawia przeglądarka (__TILES__, __GLYPHS__), bo zna swój adres Stacji
+        t, info = A.podglad_styl(q.get("tryb", ["moto"])[0], q.get("noc", ["0"])[0] == "1")
+        h.send_response(200)
+        h.send_header("Content-Type", "application/json; charset=utf-8")
+        h.send_header("Content-Length", str(len(t)))
+        h.send_header("Cache-Control", "no-store")
+        h.send_header("X-Paczka", json.dumps(info, ensure_ascii=True)[:300])
+        h.end_headers()
+        h.wfile.write(t)
+        return
+    if r == "info.json":
+        d = A._paczka()
+        return _json(h, 200, {"man": {x: d["man"].get(x) for x in ("region", "built", "release", "version")},
+                              "kafle_bajty": d["kafle_dl"], "style": sorted(x for x in d["wpisy"] if re.fullmatch(r"style[\w.\-]*\.json", x))})
+    dane = A.podglad_plik(r)
+    typ = "image/png" if r.endswith(".png") else "application/json" if r.endswith(".json") else "application/x-protobuf"
+    h.send_response(200)
+    h.send_header("Content-Type", typ)
+    h.send_header("Content-Length", str(len(dane)))
+    h.send_header("Cache-Control", "max-age=3600")
+    h.end_headers()
+    h.wfile.write(dane)
+
+
+def _plik_kawalek(h, sciezka, od0, rozm):
+    """Fragment pliku (kafle wewnątrz map.zip) z obsługą Range, jak _plik."""
+    od, do, kod = 0, rozm - 1, 200
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", (h.headers.get("Range") or "").strip())
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            od = int(m.group(1))
+            do = min(int(m.group(2)) if m.group(2) else rozm - 1, rozm - 1)
+        else:
+            od, do = max(0, rozm - int(m.group(2))), rozm - 1
+        if od >= rozm or od > do:
+            h.send_response(416)
+            h.send_header("Content-Range", "bytes */%d" % rozm)
+            h.send_header("Content-Length", "0")
+            h.end_headers()
+            return
+        kod = 206
+    dl = do - od + 1
+    h.send_response(kod)
+    h.send_header("Content-Type", "application/octet-stream")
+    h.send_header("Content-Length", str(dl))
+    h.send_header("Accept-Ranges", "bytes")
+    h.send_header("Cache-Control", "no-store")
+    if kod == 206:
+        h.send_header("Content-Range", "bytes %d-%d/%d" % (od, do, rozm))
+    h.end_headers()
+    try:
+        with open(sciezka, "rb") as f:
+            f.seek(od0 + od)
+            zostalo = dl
+            while zostalo:
+                b = f.read(min(256 << 10, zostalo))
+                if not b:
+                    break
+                h.wfile.write(b)
+                zostalo -= len(b)
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+
+
 def _wsp(q):
     try:
         lat, lon = float(q.get("lat", [""])[0]), float(q.get("lon", [""])[0])
@@ -918,6 +1037,9 @@ def _gui(h, metoda, path, q):
         pin = str(_cialo(h).get("pin") or "")
         A.ustaw_pin(pin)
         return _json(h, 200, {"ok": True, "sesja": A.zaloguj(pin, ip)})
+    # podgląd mapy: dane mapy nie są tajne, sieć domowa wystarcza (MapLibre pobiera kafle bez nagłówka sesji)
+    if metoda == "GET" and r.startswith("/podglad/"):
+        return _podglad(h, r[len("/podglad/"):], q)
     if not A.sesja_ok(h):
         return _json(h, 401, {"blad": "zaloguj się PIN-em"})
     if metoda == "GET" and r == "/stan":

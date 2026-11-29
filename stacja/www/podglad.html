@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stacja – podgląd mapy Apex</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+<style>
+:root{--bg:#F4F5F7;--card:#FFFFFF;--line:#DDE1E7;--ink:#15191F;--mut:#4A5260;--acc:#1D5FD1;--bad:#B3261E}
+@media(prefers-color-scheme:dark){:root{--bg:#111418;--card:#1B1F25;--line:#2C323B;--ink:#EEF1F5;--mut:#9AA3B0;--acc:#7EA8F5;--bad:#F2B8B5}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex}
+#map{flex:1;min-width:0}
+aside{width:320px;max-width:85vw;background:var(--card);border-left:1px solid var(--line);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:18px;margin:0}.note{font-size:13px;color:var(--mut);margin:0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{font:600 14px inherit;min-height:44px;border-radius:10px;padding:0 14px;border:2px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+label{display:flex;gap:8px;align-items:center;min-height:36px;font-size:14px}
+.msg{color:var(--bad);font-size:14px}
+a{color:var(--acc)}
+@media(max-width:700px){body{flex-direction:column}aside{width:auto;max-width:none;max-height:42vh;border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside>
+ <h1>Podgląd mapy Apex</h1>
+ <p class="note" id="info">Wczytuję paczkę ze Stacji…</p>
+ <div class="row"><button id="dz" class="on">Dzień</button><button id="nc">Noc</button><button id="moto" class="on">Motocykl</button><button id="auto">Samochód</button><button id="d3">Widok 3D</button></div>
+ <p class="note">Ten sam styl i kafle co w Apex. Aplikacja dorysowuje sama tylko drzewa (pokazane tu tak samo), trasę i swoje znaczniki.</p>
+ <h2 class="note" style="font-weight:700">Warstwy paczki</h2>
+ <div id="warstwy"></div>
+ <a href="/apex">← Wróć do Apex na Stacji</a>
+</aside>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let NOC=false,TRYB="moto",map=null,UKRYTE=new Set();
+try{UKRYTE=new Set(JSON.parse(localStorage.getItem("podgladUkryte")||"[]"))}catch(e){}
+const proto=new pmtiles.Protocol();maplibregl.addProtocol("pmtiles",proto.tile);
+// Drzewo jak w aplikacji (addTrees): pionowy znaczek z punktów warstwy „tree”, od zbliżenia 15,5.
+function drzewo(){const c=document.createElement("canvas");c.width=c.height=80;const g=c.getContext("2d");
+ g.fillStyle="#6b4a2b";g.fillRect(36,50,8,26);g.fillStyle="#2f7d3a";g.beginPath();g.arc(40,34,26,0,7);g.fill();
+ g.fillStyle="#3f9a4b";g.beginPath();g.arc(32,28,12,0,7);g.fill();return g.getImageData(0,0,80,80)}
+async function wczytaj(){
+ const r=await fetch("/api/apex/podglad/styl.json?tryb="+TRYB+"&noc="+(NOC?1:0));
+ if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.blad||("błąd "+r.status))}
+ let t=await r.text();
+ t=t.split("__TILES__").join("pmtiles://"+location.origin+"/api/apex/podglad/map.pmtiles").split("__GLYPHS__").join(location.origin+"/api/apex/podglad/glyphs");
+ const st=JSON.parse(t);let inf={};try{inf=JSON.parse(r.headers.get("X-Paczka")||"{}")}catch(e){}
+ $("#info").textContent="Paczka: "+(inf.region||"?")+" · zbudowana "+(inf.built||"?");return st}
+function warstwy(){const st=map.getStyle();const grupy={};
+ for(const l of st.layers){const k=l["source-layer"]||(l.type==="background"?"tło":l.id);(grupy[k]=grupy[k]||[]).push(l.id)}
+ $("#warstwy").innerHTML=Object.keys(grupy).sort().map(k=>`<label><input type="checkbox" data-g="${esc(k)}" ${UKRYTE.has(k)?"":"checked"}> ${esc(k)} <span class="note">(${grupy[k].length})</span></label>`).join("");
+ document.querySelectorAll("[data-g]").forEach(x=>x.onchange=()=>{const k=x.dataset.g;x.checked?UKRYTE.delete(k):UKRYTE.add(k);
+  try{localStorage.setItem("podgladUkryte",JSON.stringify([...UKRYTE]))}catch(e){}stosuj(grupy)});stosuj(grupy)}
+function stosuj(grupy){for(const k in grupy)for(const id of grupy[k])map.setLayoutProperty(id,"visibility",UKRYTE.has(k)?"none":"visible")}
+function dodajDrzewa(){const src=Object.keys(map.getStyle().sources).find(s=>(map.getSource(s)||{}).type==="vector");if(!src||map.getLayer("apex-trees"))return;
+ if(!map.hasImage("apex-tree"))map.addImage("apex-tree",drzewo());
+ map.addLayer({id:"apex-trees",type:"symbol",source:src,"source-layer":"tree",minzoom:15.5,
+  layout:{"icon-image":"apex-tree","icon-allow-overlap":true,"icon-ignore-placement":true,"icon-pitch-alignment":"viewport","icon-rotation-alignment":"viewport","icon-anchor":"bottom",
+  "icon-size":["interpolate",["linear"],["zoom"],15.5,0.25,17,0.4,19,0.65]}})}
+async function start(){try{const st=await wczytaj();
+ if(!map){map=new maplibregl.Map({container:"map",style:st,center:[19.02,50.26],zoom:13,hash:true,maxPitch:70});map.addControl(new maplibregl.NavigationControl());map.on("style.load",()=>{dodajDrzewa();warstwy()})}
+ else map.setStyle(st)}catch(e){$("#info").innerHTML='<span class="msg">'+esc(e.message)+"</span>"}}
+const prz=(a,b,f)=>{$(a).onclick=()=>{$(a).classList.add("on");$(b).classList.remove("on");f();start()}};
+prz("#dz","#nc",()=>NOC=false);prz("#nc","#dz",()=>NOC=true);prz("#moto","#auto",()=>TRYB="moto");prz("#auto","#moto",()=>TRYB="car");
+$("#d3").onclick=()=>{const on=$("#d3").classList.toggle("on");map&&map.easeTo({pitch:on?60:0})};
+start();
+</script>
+</body>
+</html>
