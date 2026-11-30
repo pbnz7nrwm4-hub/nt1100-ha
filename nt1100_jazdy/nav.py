@@ -1134,6 +1134,24 @@ class Nav:
                     out[k] = v
         return out or None
 
+    _EV = {"t": 0.0, "v": frozenset()}
+
+    def engine_ev(self):
+        """Nazwy encoded values grafu silnika (z /info, pamiętane 10 min; pusty zbiór, gdy silnik nie odpowiada). Pozwala używać w modelu tylko tego,
+        co graf ma: np. `urban_density` pojawia się dopiero po pełnym imporcie z nowym config.yml (miesięczna aktualizacja)."""
+        now = time.time()
+        if now - self._EV["t"] < 600:
+            return self._EV["v"]
+        url = self.settings()["engine_url"]
+        ev = frozenset()
+        if url:
+            try:
+                ev = frozenset((http_json(url + "/info", timeout=4).get("encoded_values") or {}).keys())
+            except Exception:
+                ev = frozenset()
+        self._EV["t"], self._EV["v"] = (now if ev or not url else now - 540), ev     # puste: ponów za ok. minutę
+        return ev
+
     def gh_custom_model(self, variant, avoid, levels=None):
         lv = levels or {}
 
@@ -1192,7 +1210,14 @@ class Nav:
         else:
             # dluzej 0 = jak najkrócej (70), 100 = długość prawie bez znaczenia (5)
             di = int(round(70 - 0.65 * self.settings()["curvy"][variant]["dluzej"]))
-        return {"priority": pr, "distance_influence": di}
+        out = {"priority": pr, "distance_influence": di}
+        # 1.7.17: prędkości motocykla w zabudowie (GraphHopper 10 nie zna reguł dla Polski: ta sama prędkość w mieście i poza nim). Tylko gdy graf ma
+        # `urban_density` (po imporcie z config.yml z 1.7.17) i tylko w trybie motocykla; limit_to jedynie obniża, więc zgodne z LM.
+        ev = self.engine_ev() if hasattr(self, "engine_ev") else ()
+        if self.settings().get("vehicle") != "auto" and "urban_density" in ev:
+            out["speed"] = [{"if": "urban_density == CITY", "limit_to": "40"},
+                            {"else_if": "urban_density == RESIDENTIAL", "limit_to": "55"}]
+        return out
 
     def engine_profile(self):
         """Profil silnika dla bieżącego pojazdu: „auto” (osobny model: bez kar motocykla za ulice mieszkalne),
