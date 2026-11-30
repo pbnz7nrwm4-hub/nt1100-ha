@@ -1492,6 +1492,34 @@ class NavServerTest(unittest.TestCase):
             api.phone_position, api.NAV.traffic, srv.send_notification, srv.options = orig
             self.jpost(self.pu + "/api/nav/settings", {"vehicle": "moto"})
 
+    def test_15b_car_drive_closed_road_detour(self):
+        # zamknięcie drogi bez opóźnienia (delay_s 0) też uruchamia objazd (wcześniej: „bez korków na trasie”)
+        api = srv.navapi
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "vehicle": "auto"})
+        pts = [{"lat": 50.0, "lon": 19.9, "name": "Dom"}, {"lat": 50.009, "lon": 19.914, "name": "Praca"}]
+        code, j = self.jpost(self.pu + "/api/nav/plan", {"points": pts, "variants": ["szybko"], "weather": False})
+        code, s = self.jpost(self.pu + "/api/nav/send", {"token": j["token"], "variant": "szybko", "current": False})
+        rid = s["id"]
+        route = api.NAV.route(rid)
+        start = route["pts"][1]
+        mid = len(route["pts"]) // 2
+        sent = []
+        orig = (api.phone_position, api.NAV.traffic, srv.send_notification, srv.options)
+        api.phone_position = lambda: {"lat": start[0], "lon": start[1], "age_s": 30, "entity": "device_tracker.x"}
+        api.NAV.traffic = lambda r, lat, lon: ({"delay_s": 0, "closed": 1, "incidents": [{"idx": mid, "km": 0.4, "delay_s": 0, "len_m": 150, "text": "zamknięta", "closed": True}]}
+                                               if r == rid else {"delay_s": 0, "incidents": []})
+        srv.send_notification = lambda title, msg, tag="", url=None, link_text="": sent.append((title, msg, url))
+        srv.options = lambda: {"klucz": KEY, "adres_spoza_domu": self.iu}
+        try:
+            code, d = self.jpost(self.pu + "/api/nav/drive", {"id": rid})
+            self.assertEqual(code, 200, d)
+            self.assertEqual(api.drive_check(), "objazd")
+            self.assertIn("Zamknięta droga", sent[0][0])
+        finally:
+            api.phone_position, api.NAV.traffic, srv.send_notification, srv.options = orig
+            self.jpost(self.pu + "/api/nav/drive", {"stop": True})
+            self.jpost(self.pu + "/api/nav/settings", {"vehicle": "moto"})
+
     def test_16_gpx_for_osmand_has_turns(self):
         pts = [(50.0 + i * 0.001, 19.9) for i in range(10)]
         route = {"name": "A & B", "pts": pts, "times": list(range(0, 100, 10)), "waypoints": [],
