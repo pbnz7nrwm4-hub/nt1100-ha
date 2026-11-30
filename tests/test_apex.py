@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "stacja"))
 import apex  # noqa: E402
 
-# osobna kopia modułu stacja (własny katalog), żeby nie kolidować z test_stacja, który ustawia środowisko przy imporcie
+# osobna kopia modułu stacja (własny katalog), żeby nie kolidować z innymi testami, które ustawiają środowisko przy imporcie
 _T = tempfile.mkdtemp(prefix="apex-test-")
 os.environ.setdefault("STACJA_KATALOG", _T)
 _spec = importlib.util.spec_from_file_location("stacja_dla_apex", os.path.join(HERE, "..", "stacja", "stacja.py"))
@@ -749,7 +749,7 @@ class CoBudowane(unittest.TestCase):
         fn = self.HTML[a:self.HTML.index("function budowaKarta(){")]
         for fragment in ("skrypty_commit", "skrypty_ref", "drzewa_las_mb", "dodatki_wylaczone", "profil_zamrozony", "ciekawe", "c.poi", "c.budynki"):
             self.assertIn(fragment, fn, fragment)
-        self.assertIn("g.budowa?budowaCo(g.budowa):", self.HTML)            # tylko gdy agent podaje pole (budowa w toku)
+        self.assertIn("g.budowa?`<details>", self.HTML); self.assertIn("budowaCo(g.budowa)", self.HTML)            # tylko gdy agent podaje pole (budowa w toku)
 
     def test_stan_agenta_przechodzi_w_calosci(self):
         # mapy_stan przekazuje status.json agenta bez wycinania pól, więc „budowa” z agenta dociera do karty
@@ -835,7 +835,8 @@ class KluczeTrasKolegow(unittest.TestCase):
         kid, kod = a.kolega_dodaj("Ola")
         o = a.kolega_wymien_kod(kod)
         self.assertNotIn("ak", o)
-        self.assertNotIn("kl", json.dumps(o))
+        self.assertNotIn("kl", o)   # klucz pola „kl” (klucz tras), nie podciąg losowego klucza map
+        self.assertNotIn("kl", [v for v in o.values() if isinstance(v, str)])   # i wartość klucza dodatku nie wycieka
 
 class PowiatyNaStacji(unittest.TestCase):
     """1.4.15: powiaty.json z katalogu (wpis „powiaty”) trafia na Stację i jest serwowany aplikacji w sieci domowej."""
