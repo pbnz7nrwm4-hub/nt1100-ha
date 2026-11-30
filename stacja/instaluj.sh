@@ -1,8 +1,7 @@
 #!/bin/bash
-# Stacja ekranu w kontenerze (Debian) – instalacja i aktualizacje. Jako root w kontenerze:
+# Stacja (serwer aplikacji Apex) w kontenerze (Debian) – instalacja i aktualizacje. Jako root w kontenerze:
 #   bash instaluj.sh [port_www]          (domyślnie 8990)
-# Ponowne uruchomienie niczego nie psuje: zostawia dane, archiwum budów i klucz.
-# Klucz do repozytorium budów (tylko do odczytu) wpisuje się osobno poleceniem: stacja-klucz
+# Ponowne uruchomienie niczego nie psuje: zostawia dane i ustawienia.
 set -euo pipefail
 PORT="${1:-8990}"
 REPO=https://github.com/pbnz7nrwm4-hub/nt1100-ha
@@ -25,7 +24,6 @@ apt-get update -qq
 apt-get install -y -qq python3 python3-venv git curl ca-certificates tzdata >/dev/null
 
 id stacja >/dev/null 2>&1 || useradd --system --home "$DANE" --shell /usr/sbin/nologin stacja
-usermod -aG dialout stacja
 mkdir -p "$DANE" /etc/stacja
 chown -R stacja:stacja "$DANE"
 chmod 750 "$DANE"
@@ -39,17 +37,13 @@ else
   gitz clone -q --depth 1 --branch main "$REPO" "$KOD"
 fi
 
-# esptool w osobnym środowisku (bez mieszania z pakietami systemu)
+# Środowisko Pythona usługi (tylko biblioteka standardowa; esptool po zamknięciu projektu Tab5 nie jest już potrzebny)
 [ -x "$KOD-venv/bin/python" ] || python3 -m venv "$KOD-venv"
-"$KOD-venv/bin/pip" install -q --upgrade pip >/dev/null
-"$KOD-venv/bin/pip" install -q "esptool>=4.8,<6" >/dev/null
 
 umask 027
 cat > "$ENV" <<EOT
 STACJA_KATALOG=$DANE
 STACJA_PORT_WWW=$PORT
-STACJA_ESPTOOL=$KOD-venv/bin/python -m esptool
-STACJA_KLUCZ=/etc/stacja/github_token
 TZ=Europe/Warsaw
 EOT
 chown root:stacja "$ENV"
@@ -57,13 +51,12 @@ umask 022
 
 cat > /etc/systemd/system/stacja.service <<EOT
 [Unit]
-Description=Stacja ekranu (wgrywanie, demo, dzienniki)
+Description=Stacja (serwer aplikacji Apex)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=stacja
-SupplementaryGroups=dialout
 EnvironmentFile=$ENV
 ExecStart=$KOD-venv/bin/python -u $KOD/stacja/stacja.py
 Restart=always
@@ -77,23 +70,6 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 EOT
-
-# Wpisanie klucza bez pokazywania go na ekranie i bez zapisu w historii powłoki.
-cat > /usr/local/sbin/stacja-klucz <<'EOT'
-#!/bin/bash
-set -euo pipefail
-read -rsp "Wklej klucz GitHub (tylko do odczytu, repo z firmware) i naciśnij Enter: " K; echo
-[ -n "$K" ] || { echo "Pusty – nic nie zmieniam."; exit 1; }
-umask 027
-printf '%s' "$K" > /etc/stacja/github_token
-chown root:stacja /etc/stacja/github_token
-chmod 640 /etc/stacja/github_token
-systemctl restart stacja
-echo "Zapisane. Stacja sprawdzi budowy za kilka sekund."
-EOT
-chmod 750 /usr/local/sbin/stacja-klucz
-# pct enter daje PATH bez /usr/local (tylko /sbin:/bin:/usr/sbin:/usr/bin) – skrót w /usr/sbin
-ln -sf /usr/local/sbin/stacja-klucz /usr/local/bin/stacja-klucz; ln -sf /usr/local/sbin/stacja-klucz /usr/sbin/stacja-klucz
 
 # Wybór źródła kodu: stacja-zrodlo <adres repozytorium> [adres certyfikatu CA]; bez argumentów wraca do GitHuba.
 cat > /usr/local/sbin/stacja-zrodlo <<'EOT'
@@ -151,7 +127,7 @@ EOT
 chmod 755 /usr/local/sbin/stacja-aktualizuj
 cat > /etc/systemd/system/stacja-aktualizacja.service <<EOT
 [Unit]
-Description=Stacja ekranu – aktualizacja z repozytorium
+Description=Stacja – aktualizacja z repozytorium
 
 [Service]
 Type=oneshot
@@ -160,7 +136,7 @@ EOT
 # Przycisk „Zaktualizuj teraz” na stronie: Stacja zapisuje plik-znacznik, a ta jednostka uruchamia aktualizację.
 cat > /etc/systemd/system/stacja-aktualizacja.path <<EOT
 [Unit]
-Description=Stacja ekranu – aktualizacja na prośbę ze strony
+Description=Stacja – aktualizacja na prośbę ze strony
 
 [Path]
 PathExists=$DANE/aktualizuj
@@ -171,7 +147,7 @@ WantedBy=multi-user.target
 EOT
 cat > /etc/systemd/system/stacja-aktualizacja.timer <<EOT
 [Unit]
-Description=Stacja ekranu – sprawdzanie aktualizacji co godzinę
+Description=Stacja – sprawdzanie aktualizacji co godzinę
 
 [Timer]
 # 1.0.8: zegar kalendarzowy zamiast „godzinę po ostatnim uruchomieniu” – nie zależy od historii jednostki,
@@ -205,5 +181,3 @@ for j in stacja-aktualizacja.timer stacja-aktualizacja.path; do
 done
 sleep 2
 systemctl is-active --quiet stacja && echo "Stacja działa: http://$(hostname -I | awk '{print $1}'):$PORT" || { journalctl -u stacja -n 30 --no-pager; exit 1; }
-[ -s /etc/stacja/github_token ] || echo "Brak klucza do budów. Wpisz go poleceniem: stacja-klucz"
-ls /dev/ttyACM* /dev/serial/by-id/* 2>/dev/null || echo "Ekranu nie widać w kontenerze (USB do ustawienia na Proxmoxie)."
