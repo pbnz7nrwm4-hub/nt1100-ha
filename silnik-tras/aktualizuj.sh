@@ -76,6 +76,11 @@ aktualizuj_skrypty() {
       zmiany="$zmiany $plik"
     fi
   done
+  # 1.7.17: zdrowie.sh (cron co minutę) osobno od listy plików powyżej
+  if [ -s "$tmp/zdrowie.sh" ] && ! cmp -s "$tmp/zdrowie.sh" "$KAT/bin/zdrowie.sh"; then
+    cp "$tmp/zdrowie.sh" "$KAT/bin/zdrowie.sh.nowy" && mv "$KAT/bin/zdrowie.sh.nowy" "$KAT/bin/zdrowie.sh" && chmod +x "$KAT/bin/zdrowie.sh"
+    zmiany="$zmiany zdrowie.sh"
+  fi
   chmod +x "$KAT/bin/aktualizuj.sh" "$KAT/bin/kafelki.sh"
   rm -rf "$tmp"
   [ -z "$zmiany" ] && return 0
