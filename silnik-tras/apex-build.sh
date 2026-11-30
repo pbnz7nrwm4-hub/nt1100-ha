@@ -95,6 +95,7 @@ if fl "${MAPA_APEX_DRZEWA:-0}" || fl "${MAPA_APEX_SZPALERY:-0}"; then
       layer tree tree point,linestring "${TF[@]}" ) &
   JOBS+=($!)
   XLAYERS+=(-L "{\"file\":\"$tmp/tree.jsonl\",\"layer\":\"tree\",\"minzoom\":15}")
+  TREE_WARSTWA=1
 fi
 ZF=()
 fl "${MAPA_APEX_ZNAKI_STOP:-0}" && ZF+=(n/highway=stop,give_way)
@@ -117,6 +118,14 @@ fl "${MAPA_APEX_SZCZYTY:-0}" && POI_FILTRY+=(n/natural=peak)
 fl "${MAPA_APEX_ZRODLA:-0}" && POI_FILTRY+=(n/natural=spring)
 bg layer poi poi point,polygon "${POI_FILTRY[@]}"
 wait_all    # wszystkie warstwy gotowe, zanim je policzymy, uzupełnimy minzoom i zbudujemy kafle
+# Drzewa rozsypane w lasach (30.11, profil „drzewa_las_mb”, MAPA_APEX_DRZEWA_LAS_MB = budżet rozmiaru w MB; 0/brak = wyłączone): punkty w wielokątach landcover
+# class=wood (apex-prep-vector.py las), dołączane do warstwy tree (od z15). Odstęp liczony z budżetu i bajtów na drzewo (MAPA_APEX_LAS_B_NA_DRZEWO, domyślnie 4,6, zmierzone na próbce Beskidów 30.11).
+LASMB="${MAPA_APEX_DRZEWA_LAS_MB:-0}"; case "$LASMB" in ''|*[!0-9]*) LASMB=0;; esac
+if [ "$LASMB" -gt 0 ]; then
+  APEX_LAS_MB="$LASMB" APEX_LAS_B_NA_DRZEWO="${MAPA_APEX_LAS_B_NA_DRZEWO:-4.6}" python3 "$prep" las "$tmp/landcover.jsonl" "$tmp/tree-las.jsonl"
+  cat "$tmp/tree-las.jsonl" >> "$tmp/tree.jsonl" && rm -f "$tmp/tree-las.jsonl"
+  [ "${TREE_WARSTWA:-0}" = 1 ] || XLAYERS+=(-L "{\"file\":\"$tmp/tree.jsonl\",\"layer\":\"tree\",\"minzoom\":15}")
+fi
 # UWAGA (29.11): tippecanoe NIE honoruje "minzoom" w -L (sprawdzone na próbce: warstwa z "minzoom":5 jest już w z0). Przy -Z6 nie było to widać
 # (wszystko startowało od z6), ale przy -Z0 (przegląd/tło) wszystkie warstwy OSM wchodziłyby od z0 i budowa stawała na kaflu z1.
 # Dlatego minzoom warstw wstrzykujemy do każdego obiektu ("tippecanoe":{"minzoom":N}); obiekty, które już go mają (place, water, poi-parkingi),
