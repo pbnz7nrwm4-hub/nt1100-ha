@@ -1151,13 +1151,18 @@ class Nav:
             sl = self.settings()["curvy"][variant]
             g, z = sl["glowne"] / 100.0, sl["zakrety"] / 100.0
             straight = round(1 - 0.65 * z, 3)
+            prim = round(1 - 0.5 * g, 3)
+            c97, c90 = straight, min(1.0, round(straight + 0.2, 3))
+            if variant == "bardzo":
+                # 1.7.17: pomiar 30.11 na 36 trasach: „kręto” i „bardzo” różniły się o 0,2% dystansu (mediana); teraz „bardzo” mocniej karze proste i drogi główne
+                c97, c90, prim = round(straight * 0.6, 3), round(min(1.0, straight * 0.6 + 0.25), 3), round(prim * 0.7, 3)
             pr += [{"if": "road_class == MOTORWAY", "multiply_by": str(round(max(0.05, 1 - 0.9 * g), 3))},
                    {"else_if": "road_class == TRUNK", "multiply_by": str(round(max(0.05, 1 - 0.8 * g), 3))},
-                   {"else_if": "road_class == PRIMARY", "multiply_by": str(round(1 - 0.5 * g, 3))},
-                   {"if": "curvature > 0.97", "multiply_by": str(straight)},
-                   {"else_if": "curvature > 0.9", "multiply_by": str(min(1.0, round(straight + 0.2, 3)))}]
+                   {"else_if": "road_class == PRIMARY", "multiply_by": str(prim)},
+                   {"if": "curvature > 0.97", "multiply_by": str(c97)},
+                   {"else_if": "curvature > 0.9", "multiply_by": str(c90)}]
             if variant == "bardzo":
-                pr.append({"if": "road_class == SECONDARY", "multiply_by": "0.8"})
+                pr.append({"if": "road_class == SECONDARY", "multiply_by": "0.6"})
                 pr.append({"if": "road_environment == TUNNEL", "multiply_by": "0.5"})
         # gruntowe: polne i leśne (track, ziemia, trawa, piach); szutrowe: drogi publiczne
         # z nawierzchnią szutrową/utwardzoną, legalne dla motocykla – osobna opcja
