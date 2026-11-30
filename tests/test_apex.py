@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "stacja"))
 import apex  # noqa: E402
 
-# osobna kopia modułu stacja (własny katalog), żeby nie kolidować z test_stacja, który ustawia środowisko przy imporcie
+# osobna kopia modułu stacja (własny katalog), żeby nie kolidować z innymi testami, które ustawiają środowisko przy imporcie
 _T = tempfile.mkdtemp(prefix="apex-test-")
 os.environ.setdefault("STACJA_KATALOG", _T)
 _spec = importlib.util.spec_from_file_location("stacja_dla_apex", os.path.join(HERE, "..", "stacja", "stacja.py"))

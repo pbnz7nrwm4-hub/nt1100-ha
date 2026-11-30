@@ -68,8 +68,9 @@ input[type=text],input[type=password],input[type=file]{font:inherit;color:inheri
 </head>
 <body>
 <div class="wrap">
-<header><div><h1>Apex</h1><p class="sub">Serwer aplikacji nawigacji na tablet · Stacja</p></div><nav><a href="/">Ekran Tab5</a><a href="/apex" class="on">Apex</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener">Mapy Apex ↗</a></nav></header>
+<header><div><h1>Apex</h1><p class="sub">Serwer aplikacji nawigacji na tablet · Stacja</p></div><nav><a href="/apex" class="on">Apex</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener">Mapy Apex ↗</a></nav></header>
 <div id="app"><p class="note">Ładuję…</p></div>
+<p class="note" id="akt"></p>
 </div>
 <script src="/qrcode.js"></script>
 <script>
@@ -311,7 +312,13 @@ function arkusz(t){const v=document.createElement("div");v.className="veil";
  v.querySelector("textarea").value=t;document.body.appendChild(v);v.querySelector("#zam").onclick=()=>v.remove();v.onclick=e=>{if(e.target===v)v.remove()}}
 async function odswiez(){clearTimeout(timer);try{D=await api("/api/apex/stan");if(!document.querySelector(".veil")&&!(document.activeElement&&/INPUT/.test(document.activeElement.tagName)))render()}catch(e){$("#app").innerHTML=`<p class="note">Stacja nie odpowiada: ${esc(e.message)}</p>`}
  timer=setTimeout(odswiez,20000)}
-odswiez();
+// 1.5.0: wersja Stacji i „Zaktualizuj teraz” (przeniesione ze strony Tab5)
+async function aktStan(){const el=$("#akt");try{const r=await fetch("/api/stan",{cache:"no-store"});const d=await r.json();const a=d.aktualizacja||{};
+ el.innerHTML=(a.stoi?'<b style="color:var(--bad,#e5484d)">Uwaga: '+esc(a.stoi)+'. Stacja się nie aktualizuje (w kontenerze: systemctl start stacja-aktualizacja.timer stacja-aktualizacja.path).</b> ':"")+
+  "Stacja "+esc(d.wersja_stacji)+(a.sprawdzono?" · aktualizacje sprawdzone "+esc(a.sprawdzono):"")+". "+
+  (a.przycisk?(a.czeka?"Sprawdzam aktualizację…":'<button type="button" class="b-link" id="bakt" style="min-height:0;font-size:13px">Zaktualizuj teraz</button>'):"Aktualizuje się sama co godzinę.");
+ const b=$("#bakt");if(b)b.onclick=async()=>{b.disabled=true;try{await fetch("/api/aktualizuj",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}el.textContent="Sprawdzam aktualizację – jeśli jest nowa wersja, strona odświeży się za chwilę.";setTimeout(aktStan,15000)}}catch(e){el.textContent=""}}
+odswiez();aktStan();setInterval(aktStan,60000);
 </script>
 </body>
 </html>
