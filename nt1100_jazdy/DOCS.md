@@ -686,6 +686,13 @@ Od 1.7.14 klucz kolegi nie obsługuje `GET /api/nav/search` ani `GET /api/nav/go
 `POST /api/nav/search {"q","lat","lon"}`, trasa to `POST /api/nav/goto` z treścią JSON. Silnik tras (`silnik-tras/config.yml`) nie loguje już zapytań o trasę ze
 współrzędnymi (RouteResource: WARN; wchodzi po restarcie usługi `nt1100-trasy`), a instalatory ustawiają dziennik systemowy na 7 dni / 100 MB.
 
+## Skręty z silnika tras po regułach kąta z ekranu (1.7.18)
+
+Wskazówki z silnika tras (GraphHopper) przechodzą przez `refine_turns` w `nav.py`: reguły z `groute.cpp` (firmware, commit 3c38049; Adrian i Paweł 30.11,
+fałszywe i powtórzone skręty): kąt przy samym węźle (25 m), szerokie okno 15–60 m tylko wygasza małe skoki kształtu, lekki skręt poniżej 20° znika, ta sama ulica
+łagodnie zakręcająca (poniżej 45°) nie jest skrętem, a rodzaj skrętu wynika z kąta przy węźle (progi 45/120/165°; przeciwny kierunek niż w silniku: zostaje
+wskazówka silnika). Ronda, „trzymaj się” (rozwidlenia), zawracanie, punkty, prom i meta bez zmian. Bez topologii grafu nie znamy dróg odchodzących w bok, więc reguły
+oparte na sąsiednich drogach (np. `others == 0`, `closeOthers`) nie są przeniesione; to przybliżenie z kształtu trasy i nazw ulic, nie ten sam kod.
 ## Auto: własne omijanie, limit zapytań do silnika (1.7.16)
 
 - **Tryb auto ma własne domyślne omijanie** (`avoid_auto`, domyślnie tylko `gruntowe`): „najszybciej” w samochodzie nie omija już płatnych dróg i autostrad. Motocykl zostaje przy `avoid` (domyślnie gruntowe + płatne). Ustawienie: `POST /api/nav/settings {"avoid_auto": [...]}`.
