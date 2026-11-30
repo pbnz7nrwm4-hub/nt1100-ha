@@ -1438,6 +1438,32 @@ class NavServerTest(unittest.TestCase):
         code, j = self.jpost(self.pu + "/api/nav/plan", {"points": pts[:1], "round_trip_min": 60, "round_trip_km": 50})
         self.assertEqual(code, 400)
 
+    def test_06g_urban_density_tylko_gdy_graf_ma_i_tylko_moto(self):
+        """1.7.17: limity prędkości motocykla w zabudowie (urban_density) tylko gdy /info silnika zna ten encoded value i tryb to moto."""
+        import unittest.mock as mock
+        nv = srv.navapi.NAV
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "vehicle": "moto"})
+        # silnik bez urban_density (dzisiejszy graf): model bez sekcji speed
+        with mock.patch.object(nv, "engine_ev", return_value=frozenset({"car_access"})):
+            self.assertNotIn("speed", nv.gh_custom_model("szybko", ["gruntowe"]))
+        with mock.patch.object(nv, "engine_ev", return_value=frozenset({"urban_density", "car_access"})):
+            sp = nv.gh_custom_model("kreto", ["gruntowe"])["speed"]
+            self.assertEqual(("urban_density == CITY", "40"), (sp[0]["if"], sp[0]["limit_to"]))
+            self.assertEqual(("urban_density == RESIDENTIAL", "55"), (sp[1]["else_if"], sp[1]["limit_to"]))
+            self.jpost(self.pu + "/api/nav/settings", {"vehicle": "auto"})
+            self.assertNotIn("speed", nv.gh_custom_model("szybko", ["gruntowe"]))          # auto bez tych limitów
+        self.jpost(self.pu + "/api/nav/settings", {"vehicle": "moto"})
+        # engine_ev: czyta /info, pamięta 10 min, błąd = pusty zbiór (ponowienie po ok. minucie)
+        nav.Nav._EV.update({"t": 0.0, "v": frozenset()})
+        with mock.patch.object(nav, "http_json", return_value={"encoded_values": {"urban_density": {}, "toll": {}}}) as h:
+            self.assertEqual({"urban_density", "toll"}, set(nv.engine_ev()))
+            nv.engine_ev()
+            self.assertEqual(1, h.call_count)                                              # drugi raz z pamięci
+        nav.Nav._EV.update({"t": 0.0, "v": frozenset()})
+        with mock.patch.object(nav, "http_json", side_effect=OSError("brak")):
+            self.assertEqual(frozenset(), nv.engine_ev())
+        nav.Nav._EV.update({"t": 0.0, "v": frozenset()})
+
     def test_13_avoid_gravel_and_favourites(self):
         self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu})
         pts = [{"lat": 50.0, "lon": 19.9, "name": "A"}, {"lat": 50.02, "lon": 19.95, "name": "B"}]

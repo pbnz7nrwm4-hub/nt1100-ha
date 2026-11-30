@@ -6,7 +6,10 @@ graphhopper:
   datareader.file: /opt/nt1100-trasy/dane/mapa.osm.pbf
   graph.location: /opt/nt1100-trasy/dane/graf
   graph.dataaccess.type: RAM_STORE
-  graph.encoded_values: car_access, car_average_speed, road_class, road_class_link, road_environment, max_speed, surface, toll, curvature, track_type, road_access, roundabout, average_slope, max_slope
+  # 1.7.17: urban_density (RURAL/RESIDENTIAL/CITY) wymaga wątków; sprawdzone 30.11 importem próbki na GraphHopper 10.0 (bez tego import kończy się IllegalArgumentException).
+  # Wchodzi do użytku z następnym pełnym importem grafu (aktualizuj.sh krok 5); pełny import Polski z tym encoded value nie był jeszcze uruchomiony (czas i pamięć mogą wzrosnąć).
+  graph.urban_density.threads: 2
+  graph.encoded_values: urban_density, car_access, car_average_speed, road_class, road_class_link, road_environment, max_speed, surface, toll, curvature, track_type, road_access, roundabout, average_slope, max_slope
   # 1.5.48 (Adrian 9.11 15:18 „wysokości w silniku”, po udanym demo ekranu): wysokości SRTM w grafie – trasy z
   # profilem wysokości (elevation=true w zapytaniu), nachylenie dla przyszłych modeli. Kafelki pobiera GraphHopper
   # przy imporcie do cache_dir (raz, potem z dysku). Nieudany import: aktualizuj.sh przywraca poprzedni graf.
