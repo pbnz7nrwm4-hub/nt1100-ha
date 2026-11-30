@@ -998,6 +998,26 @@ class NavServerTest(unittest.TestCase):
         self.assertEqual(nv.gh_custom_model("szybko", ["autostrady"], {"autostrady": 5})["priority"][0]["multiply_by"], "0")
         self.assertEqual(nv.gh_custom_model("szybko", ["platne"])["priority"][0]["multiply_by"], "0.1")
 
+    def test_engine_profile_auto_only_when_engine_has_it(self):
+        # auto liczy profilem „auto”, ale tylko gdy silnik go ma (GET /info); inaczej „motocykl” jak dotąd
+        import unittest.mock as mock
+        nv = srv.navapi.NAV
+        orig = nv.settings
+        try:
+            for veh, profiles, oczek in (("moto", ["motocykl", "auto"], "motocykl"), ("auto", ["motocykl", "auto"], "auto"),
+                                         ("auto", ["motocykl"], "motocykl")):
+                nv._profile_cache = None
+                nv.settings = lambda veh=veh: dict(orig(), vehicle=veh)
+                with mock.patch.object(nav, "http_json", return_value={"profiles": [{"name": p} for p in profiles]}):
+                    self.assertEqual(nv.engine_profile(), oczek, (veh, profiles))
+            nv._profile_cache = None
+            nv.settings = lambda: dict(orig(), vehicle="auto")
+            with mock.patch.object(nav, "http_json", side_effect=OSError("brak /info")):
+                self.assertEqual(nv.engine_profile(), "motocykl")   # silnik bez /info = stary profil, bez błędu
+        finally:
+            nv.settings = orig
+            nv._profile_cache = None
+
     def test_07b_screen_backup_and_logs(self):
         # 1.5.46 (a12): what only the screen has goes to the add-on: home saved on the screen, ride ratings, card logs
         code, j = self.jpost(self.iu + "/api/nav/kopia", {"home": {"lat": 50.1, "lon": 19.2, "name": "Dom"},

@@ -1181,6 +1181,23 @@ class Nav:
             di = int(round(70 - 0.65 * self.settings()["curvy"][variant]["dluzej"]))
         return {"priority": pr, "distance_influence": di}
 
+    def engine_profile(self):
+        """Profil silnika dla bieżącego pojazdu: „auto” (osobny model: bez kar motocykla za ulice mieszkalne),
+        o ile silnik go ma (GET /info, pamiętane 5 min); inaczej „motocykl” jak dotąd (silnik bez przebudowy)."""
+        if self.settings().get("vehicle") != "auto":
+            return "motocykl"
+        c = getattr(self, "_profile_cache", None)
+        now = time.time()
+        if not c or now - c[0] > 300:
+            names = ()
+            try:
+                info = http_json(self.settings()["engine_url"] + "/info", timeout=5)
+                names = tuple(p.get("name") for p in info.get("profiles", []) if isinstance(p, dict))
+            except Exception:
+                names = ()
+            c = self._profile_cache = (now, names)
+        return "auto" if "auto" in c[1] else "motocykl"
+
     def gh_route(self, points, variant, avoid, round_trip_km=None, heading=None, skip=None, seed=None,
                  avoid_segment=None, alternatives=0, levels=None, blocks=None):
         """alternatives > 0 (1.5.46, „Inna trasa” z ekranu): algorytm alternative_route silnika, zwraca listę
@@ -1188,7 +1205,7 @@ class Nav:
         s = self.settings()
         if not s["engine_url"]:
             raise RuntimeError("brak adresu silnika tras w ustawieniach")
-        body = {"points": [[p[1], p[0]] for p in points], "profile": "motocykl", "locale": "pl",
+        body = {"points": [[p[1], p[0]] for p in points], "profile": self.engine_profile(), "locale": "pl",
                 "instructions": True, "points_encoded": False, "calc_points": True, "elevation": False,
                 "details": ["time", "max_speed", "road_class", "surface"], "ch.disable": True,
                 # 1.5.46 (e5, Adrian 9.11): bezpiecznik zapytania – po tylu ms silnik przerywa i zwraca błąd,

@@ -19,6 +19,10 @@ graphhopper:
   profiles:
     - name: motocykl
       custom_model_files: [motocykl.json]
+    # 30.11 (audyt): auto ma własny model – bez kar motocykla (ulice mieszkalne ×0,6). Dodatek wybiera profil „auto”
+    # sam, gdy silnik go ma (GET /info); bez tego profilu liczy jak dotąd profilem „motocykl”.
+    - name: auto
+      custom_model_files: [auto.json]
   profiles_ch: []
   # 1.5.46 (e3, Adrian 9.11 „rób”): tryb LM (landmarki) przyspiesza trasy z custom_model w zapytaniu.
   # Warunki LM (docs/core/profiles.md): w zapytaniu multiply_by tylko 0–1 (nav.py gh_custom_model tak liczy)
@@ -26,6 +30,7 @@ graphhopper:
   # Wchodzi przy pełnej budowie grafu (nowa instalacja / miesięczna aktualizacja), import trwa dłużej.
   profiles_lm:
     - profile: motocykl
+    - profile: auto   # 30.11: auto też z LM (długie trasy; pomiar Maca: >500 km 6–13 s z LM, bez LM grozi timeout 20 s); koszt ok. +449 MB RAM i ok. 7 min importu
   prepare.lm.landmarks: 16
   # 1.5.46 (e5): bezpiecznik zapytania po stronie silnika (dodatek wysyła też timeout_ms w każdym zapytaniu)
   routing.timeout_ms: 20000
