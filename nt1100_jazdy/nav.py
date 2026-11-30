@@ -1304,6 +1304,42 @@ class Nav:
         return {"pts": pts, "times": times, "instr": instr, "dist_m": dist, "time_s": tsec, "snapped": None,
                 "limits": limits, "leg_m": [int(p["dist_m"]) for p in parts]}
 
+    def gh_round_trip(self, points, variant, avoid, km, heading=None, skip=None, seed=None, avoid_segment=None, levels=None, blocks=None,
+                      tolerance=0.2, budget_s=45.0):
+        """Pętla o zadanej długości (1.7.17). Silnik (round_trip) potrafi odpowiedzieć błędem 400 „Could not find a valid point after 3 tries” (pomiar 30.11:
+        pętle 200 km z Wisły i Kłodzka) albo oddać pętlę o długości daleko od zamówionej (50 km → 48–106 km, 200 → 238). Dlatego do 4 prób z innym seedem
+        i kierunkiem (+90° za każdą próbą) oraz poprawką długości zamówienia; wynik w granicach `tolerance` kończy próby, w przeciwnym razie
+        zwracamy najlepszy; przy samych błędach jedna próba z krótszą pętlą (75%), a gdy i ona zawiedzie, ostatni błąd."""
+        t0 = time.time()
+        zam = float(km)
+        best, best_dev, last_err = None, None, None
+        seed = int(time.time()) % 1000 if seed is None else int(seed)
+        for k in range(4):
+            if k and time.time() - t0 > budget_s:
+                break
+            h = None if heading is None else (heading + 90 * k) % 360
+            try:
+                r = self.gh_route(points, variant, avoid, zam, h, skip, (seed + 37 * k) % 1000, avoid_segment, levels=levels, blocks=blocks)
+            except (RuntimeError, urllib.error.HTTPError, urllib.error.URLError, OSError) as e:
+                last_err = e
+                continue
+            got = (r.get("dist_m") or 0) / 1000.0
+            dev = abs(got - km) / km if got else 9.9
+            if best is None or dev < best_dev:
+                best, best_dev = r, dev
+            if dev <= tolerance:
+                return r
+            if got:     # następne zamówienie skorygowane o proporcję, w granicach 0,5–1,5 oryginału
+                zam = max(0.5 * km, min(1.5 * km, zam * km / got))
+        if best is not None:
+            return best
+        if km > 40 and time.time() - t0 <= budget_s + 20:
+            try:
+                return self.gh_route(points, variant, avoid, round(km * 0.75, 1), heading, skip, (seed + 211) % 1000, avoid_segment, levels=levels, blocks=blocks)
+            except (RuntimeError, urllib.error.HTTPError, urllib.error.URLError, OSError) as e:
+                last_err = e
+        raise last_err if last_err else RuntimeError("silnik nie policzył pętli")
+
     def plan(self, points, variants=None, avoid=None, name="", round_trip_km=None, heading=None, with_weather=False,
              legs=None, skip=None, round_trip_min=None, avoid_segment=None, alt_index=0, levels=None, blocks=None):
         """Warianty tras przez punkty [{lat, lon, name}]; zwraca listę tras
@@ -1347,8 +1383,11 @@ class Nav:
                 if len(rs) <= alt_index:
                     raise RuntimeError("silnik nie znalazł innej drogi")
                 r = rs[alt_index]
+            elif round_trip_km:
+                r = self.gh_round_trip([(p["lat"], p["lon"]) for p in points], v, avoid, round_trip_km, heading, skip, seed,
+                                       avoid_segment, levels, blocks)
             else:
-                r = self.gh_route([(p["lat"], p["lon"]) for p in points], v, avoid, round_trip_km, heading, skip, seed,
+                r = self.gh_route([(p["lat"], p["lon"]) for p in points], v, avoid, None, heading, skip, seed,
                                   avoid_segment, levels=levels, blocks=blocks)
             wps = []
             for k, p in enumerate(points[1:] if not (round_trip_km or round_trip_min) else []):
