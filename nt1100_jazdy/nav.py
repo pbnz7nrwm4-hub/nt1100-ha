@@ -1167,7 +1167,9 @@ class Nav:
             pr.append({"if": "surface == GRAVEL || surface == FINE_GRAVEL || surface == COMPACTED",
                        "multiply_by": mul("szutrowe", "0.1")})
         if "platne" in avoid:
-            pr.append({"if": "toll == ALL || toll == HGV", "multiply_by": mul("platne", "0.1")})
+            # 1.7.16: tylko toll == ALL (płatne dla wszystkich pojazdów). toll == HGV to e-TOLL tylko dla ciężarówek: dla motocykla i auta te odcinki są
+            # darmowe, a stara reguła omijała przez to państwowe odcinki A2/A4 (pomiar 30.11: Wrocław–Katowice 107→177 min, Warszawa–Łódź 79→146 min)
+            pr.append({"if": "toll == ALL", "multiply_by": mul("platne", "0.1")})
         if "autostrady" in avoid:
             pr.append({"if": "road_class == MOTORWAY", "multiply_by": mul("autostrady", "0")})
         if "promy" in avoid:

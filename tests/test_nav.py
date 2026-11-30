@@ -821,7 +821,8 @@ class NavServerTest(unittest.TestCase):
         FakeGraphHopper.calls = []
         self.assertEqual(200, self.jpost(self.iu + "/api/nav/goto", body, A)[0])
         moto = json.dumps(FakeGraphHopper.calls[0]["custom_model"]["priority"])
-        self.assertIn("toll", moto)                                  # motocykl: płatne omijane
+        self.assertIn("toll == ALL", moto)                           # motocykl: płatne omijane
+        self.assertNotIn("HGV", moto)                                # ale nie odcinki płatne tylko dla ciężarówek (e-TOLL)
         self.assertEqual(200, self.jpost(self.pu + "/api/nav/settings", {"vehicle": "auto"})[0])
         s = json.loads(self.req(self.pu + "/api/nav/settings")[1])
         self.assertEqual((["gruntowe"], ["gruntowe"]), (s["avoid_auto"], nav.Nav.avoid_default(s)))
