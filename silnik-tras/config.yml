@@ -46,6 +46,9 @@ server:
     appenders: []
 logging:
   level: INFO
+  # 1.7.14: RouteResource loguje każde zapytanie o trasę razem ze współrzędnymi punktów (też od kolegów): tylko ostrzeżenia i błędy
+  loggers:
+    com.graphhopper.resources.RouteResource: WARN
   appenders:
     - type: console
       time_zone: Europe/Warsaw

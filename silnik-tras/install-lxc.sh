@@ -114,6 +114,14 @@ cat > /etc/cron.d/nt1100-trasy <<CRON
 45 4 * * * root $KAT/bin/aktualizuj.sh --sprawdz >> /var/log/nt1100-trasy.log 2>&1
 CRON
 
+# 1.7.14: dziennik systemowy krótko (dane z zapytań, np. współrzędne w logach silnika i pośredników, nie leżą tygodniami): 7 dni i 100 MB
+mkdir -p /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/nt1100.conf <<JRN
+[Journal]
+MaxRetentionSec=7day
+SystemMaxUse=100M
+JRN
+systemctl restart systemd-journald 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable nt1100-mapa.service nt1100-trasy.service
 systemctl restart nt1100-mapa.service 2>/dev/null || true
