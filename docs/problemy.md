@@ -25,3 +25,9 @@ Dziennik dodatku: Ustawienia → Dodatki → NT1100 Jazdy → **Dziennik**.
 
 Czego nie robić: nie podłączać zasilania z gniazda diagnostycznego (pin stałego zasilania),
 nie usuwać ręcznie plików w `share/nt1100` przy włączonym dodatku.
+
+## Silnik tras w kontenerze 100: odporność (30.11, po audycie)
+
+- **Aktualizacja grafu nie rusza działającego grafu przed sukcesem:** import idzie do `dane/graf.nowy` (config na czas importu: `config.import.yml`), po sukcesie `graf` → `graf.stary`, `graf.nowy` → `graf`. Przerwany import (OOM, restart kontenera) zostawia `graf.nowy` do skasowania, a `graf` bez zmian.
+- **Sterta serwera 4 GB (było 5–6), import 5 GB osobno:** `PAMIEC` (serwer) i `PAMIEC_IMPORT` (import z LM) w `obszar.env`; unit ma `-XX:+ExitOnOutOfMemoryError` (zawieszony przez OOM proces wstaje od nowa) i dziennik GC `/var/log/nt1100-gc.log` (3 × 5 MB). **Na żywym kontenerze trzeba to wdrożyć ręcznie:** w `/opt/nt1100-trasy/obszar.env` zmienić `PAMIEC=5g` na `PAMIEC=4g` i dodać `PAMIEC_IMPORT=5g`, w jednostce `nt1100-trasy.service` dopisać oba parametry JVM, `systemctl daemon-reload && systemctl restart nt1100-trasy`. Bez `PAMIEC_IMPORT` import użyje `PAMIEC` i może zabraknąć pamięci.
+- **Serwer map: Range (206/416) dla `/apex/map.zip` i `kafelki.pmtiles`, timeout gniazda 60 s, zerwane połączenia nie dają tracebacka w dzienniku.**

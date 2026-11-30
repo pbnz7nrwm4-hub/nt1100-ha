@@ -19,7 +19,8 @@ OBSZAR="${OBSZAR:-europe/poland}"
 GH_WERSJA="${GH_WERSJA:-10.0}"
 PT_WERSJA="${PT_WERSJA:-0.10.2}"
 KAT=/opt/nt1100-trasy
-PAMIEC="${PAMIEC:-6g}"
+PAMIEC="${PAMIEC:-4g}"            # sterta serwera tras (1.7.16: było 6g; graf 1,1 GB + LM, reszta RAM dla serwera map i bufora)
+PAMIEC_IMPORT="${PAMIEC_IMPORT:-5g}"   # sterta importu grafu z LM (zmierzone ok. 4,2 GB użycia przy puli 4,5 GB)
 TU="$(cd "$(dirname "$0")" && pwd)"
 
 echo "== pakiety"
@@ -51,7 +52,7 @@ cp "$TU/pusta_woda.py" "$KAT/bin/pusta_woda.py"
 chmod +x "$KAT/bin/aktualizuj.sh" "$KAT/bin/kafelki.sh"
 # Ustawienia budowy; zmieniasz w $KAT/obszar.env (np. MAPA_DODATKOWE, MAPA_BUDYNKI).
 if [ ! -s "$KAT/obszar.env" ]; then
-  printf 'OBSZAR=%s\nPAMIEC=%s\n' "$OBSZAR" "$PAMIEC" > "$KAT/obszar.env"
+  printf 'OBSZAR=%s\nPAMIEC=%s\nPAMIEC_IMPORT=%s\n' "$OBSZAR" "$PAMIEC" "$PAMIEC_IMPORT" > "$KAT/obszar.env"
 fi
 grep -q '^JAVA21=' "$KAT/obszar.env" || printf 'JAVA21=%s\n' "$JAVA21" >> "$KAT/obszar.env"
 grep -q '^MAPA_DODATKOWE=' "$KAT/obszar.env" || cat >> "$KAT/obszar.env" <<'ENV'
@@ -86,7 +87,7 @@ After=network.target
 [Service]
 WorkingDirectory=$KAT
 EnvironmentFile=$KAT/obszar.env
-ExecStart=/bin/sh -c 'exec java -Xmx\${PAMIEC} -Xms1g -jar $KAT/graphhopper-web.jar server $KAT/config.yml'
+ExecStart=/bin/sh -c 'exec java -Xmx\${PAMIEC} -Xms1g -XX:+ExitOnOutOfMemoryError -Xlog:gc:file=/var/log/nt1100-gc.log:time,uptime:filecount=3,filesize=5m -jar $KAT/graphhopper-web.jar server $KAT/config.yml'
 Restart=always
 RestartSec=10
 

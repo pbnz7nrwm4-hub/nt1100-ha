@@ -223,24 +223,32 @@ buduj_miejsca || { echo "$(date '+%F %T') ciekawe miejsca nieudane"; BLAD="${BLA
 etap "graf tras (trasy nie liczą się)" 5
 # 1.5.48: ustawienia silnika z repozytorium (e3 LM, e5, wysokości) wchodzą razem z nowym grafem; gdy import się nie
 # uda, wracają poprzedni graf i poprzednie ustawienia – silnik tras dodatku zawsze ma działający graf
-rm -rf "$KAT/dane/graf.stary"
-[ -d "$KAT/dane/graf" ] && mv "$KAT/dane/graf" "$KAT/dane/graf.stary"
+# 1.7.16: import idzie do dane/graf.nowy, a działający graf zostaje nietknięty aż do sukcesu (dawniej graf był przenoszony na graf.stary przed
+# importem, więc przerwany import – OOM, restart kontenera – zostawiał niepełny graf, a następny przebieg kasował dobrą kopię)
+rm -rf "$KAT/dane/graf.nowy"
 cp "$KAT/config.yml" "$KAT/config.yml.stary"
 cp "$KAT/modele/motocykl.json" "$KAT/modele/motocykl.json.stary"
 [ -s "$KAT/bin/config.yml" ] && cp "$KAT/bin/config.yml" "$KAT/config.yml"
 [ -s "$KAT/bin/motocykl.json" ] && cp "$KAT/bin/motocykl.json" "$KAT/modele/motocykl.json"
 mkdir -p "$KAT/dane/srtm"
 cd "$KAT"
-if java -Xmx"${PAMIEC}" -Xms1g -jar "$KAT/graphhopper-web.jar" import "$KAT/config.yml"; then
+# config na czas importu: ten sam, tylko graph.location wskazuje graf.nowy
+sed "s#^\( *graph.location:\).*#\1 $KAT/dane/graf.nowy#" "$KAT/config.yml" > "$KAT/config.import.yml"
+grep -q "graf.nowy" "$KAT/config.import.yml" || { echo "$(date '+%F %T') UWAGA: nie udało się wskazać graf.nowy w config.import.yml – import przerwany, graf bez zmian"; BLAD="${BLAD:+$BLAD, }import grafu pominięty (config)"; }
+# sterta importu osobno od sterty serwera (import z LM potrzebuje ok. 4,5 GB, serwer mniej): PAMIEC_IMPORT w obszar.env, domyślnie jak PAMIEC
+if grep -q "graf.nowy" "$KAT/config.import.yml" && java -Xmx"${PAMIEC_IMPORT:-$PAMIEC}" -Xms1g -jar "$KAT/graphhopper-web.jar" import "$KAT/config.import.yml"; then
   echo "$(date '+%F %T') graf tras: nowy z ustawieniami z repozytorium"
+  # podmiana: graf -> graf.stary, graf.nowy -> graf (dwa mv w jednym katalogu), dopiero potem sprzątanie
+  rm -rf "$KAT/dane/graf.stary"
+  [ -d "$KAT/dane/graf" ] && mv "$KAT/dane/graf" "$KAT/dane/graf.stary"
+  mv "$KAT/dane/graf.nowy" "$KAT/dane/graf"
   # znacznik danych grafu: do porównania z paczką mapy Apex (czy liczą na tych samych danych)
   python3 "$KAT/bin/znacznik.py" "$PBF" > "$KAT/dane/graf-znacznik.json.tmp" 2>/dev/null \
     && mv "$KAT/dane/graf-znacznik.json.tmp" "$KAT/dane/graf-znacznik.json" || rm -f "$KAT/dane/graf-znacznik.json.tmp"
-  rm -rf "$KAT/dane/graf.stary" "$KAT/config.yml.stary" "$KAT/modele/motocykl.json.stary"
+  rm -rf "$KAT/dane/graf.stary" "$KAT/config.yml.stary" "$KAT/modele/motocykl.json.stary" "$KAT/config.import.yml"
 else
   echo "$(date '+%F %T') graf tras: import NIEUDANY – wraca poprzedni graf i ustawienia"
-  rm -rf "$KAT/dane/graf"
-  [ -d "$KAT/dane/graf.stary" ] && mv "$KAT/dane/graf.stary" "$KAT/dane/graf"
+  rm -rf "$KAT/dane/graf.nowy"       # niepełny graf nowy; działający graf nie był ruszany
   mv "$KAT/config.yml.stary" "$KAT/config.yml"
   mv "$KAT/modele/motocykl.json.stary" "$KAT/modele/motocykl.json"
   BLAD="${BLAD:+$BLAD, }nowy graf tras nieudany (działa poprzedni)"
