@@ -664,7 +664,7 @@ każdej trasie odtwarza przejazd na mapie i obok pokazuje uproszczony podgląd e
 ## Klucze kolegów (1.7.11)
 
 Koledzy Apex dostają **osobny klucz do tras online** (wydawany ze Stacji razem z kodem zaproszenia, odwoływany ze Stacji), a nie wspólny klucz ekranu. Klucz kolegi **tylko liczy trasy**:
-- dozwolone: `GET /api/nav/ping`, `GET /api/nav/search` (bez ulubionych Adriana), `goto` i `loop` (trasa w odpowiedzi z `pts`, `cum`, `times`, `zapisano: false`; start wyłącznie z żądania, nigdy z pozycji ani domu Adriana), `POST /api/nav/wx` (pogoda dla podanych punktów);
+- dozwolone: `GET /api/nav/ping`, `POST /api/nav/search` (bez ulubionych Adriana), `POST goto` i `POST loop` (trasa w odpowiedzi z `pts`, `cum`, `times`, `zapisano: false`; start wyłącznie z żądania, nigdy z pozycji ani domu Adriana), `POST /api/nav/wx` (pogoda dla podanych punktów);
 - nic nie trafia do wspólnego stanu (lista tras, trasa bieżąca, ostatnie miejsca, pozycja ekranu, ustawienia, ulubione, dziennik); wszystko inne daje 403;
 - limit 40 zapytań na minutę na klucz (chroni klucze TomTom/HERE i silnik tras), przekroczenie daje 429;
 - w pliku `klucze-kolegow.json` leżą tylko skróty SHA-256 kluczy.
@@ -681,3 +681,7 @@ zostaje zapisana po objeździe. Import GPX (`POST /api/nav/gpx`) też daje `zapi
 
 Klucz kolegi w logu dodatku (1.7.12): tylko liczba zapytań (jedna linia co 50 zapytań: imię i licznik) oraz typ błędu. Bez ścieżki, współrzędnych, celów,
 tekstu szukania i trasy. Dodatek nie ma dziennika dostępu HTTP. Trasy, ostatnie cele, ulubione i dziennik jazd klucz kolegi nie dotyka.
+
+Od 1.7.14 klucz kolegi nie obsługuje `GET /api/nav/search` ani `GET /api/nav/goto` (dane w adresie trafiają do logów pośredników, np. Cloudflare): szukanie to
+`POST /api/nav/search {"q","lat","lon"}`, trasa to `POST /api/nav/goto` z treścią JSON. Silnik tras (`silnik-tras/config.yml`) nie loguje już zapytań o trasę ze
+współrzędnymi (RouteResource: WARN; wchodzi po restarcie usługi `nt1100-trasy`), a instalatory ustawiają dziennik systemowy na 7 dni / 100 MB.

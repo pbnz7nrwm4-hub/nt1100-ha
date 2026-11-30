@@ -887,8 +887,11 @@ class NavServerTest(unittest.TestCase):
         linie = []
         with _mock.patch.object(srv, "log", lambda *a_: linie.append(" ".join(str(x) for x in a_))):
             srv.navapi._kolegi_stat[kid]["zapytan"] = 50                     # następne zapytanie to 51.: wpada w „co 50.”
-            self.req(self.iu + "/api/nav/search?q=Sekretna+ulica+77&lat=50.12345&lon=19.54321", headers=K)
+            self.assertIn(self.jpost(self.iu + "/api/nav/search", {"q": "Sekretna ulica 77", "lat": 50.12345, "lon": 19.54321}, K)[0], (200, 502))   # 502: testy bez internetu (Photon)
             self.jpost(self.iu + "/api/nav/goto", {"dest_lat": 50.02345, "dest_lon": 19.93456, "dest_name": "Tajny cel", "start_lat": 50.001, "start_lon": 19.901}, K)
+        # 1.7.14: dane tylko w treści POST: GET search i GET goto (dane w adresie) dla klucza kolegi dają 403
+        for adres in ("/api/nav/search?q=Katowice&lat=50.1&lon=19.0", "/api/nav/goto?text=Katowice&lat=50.1&lon=19.0"):
+            self.assertEqual(self.req(self.iu + adres, headers=K)[0], 403, adres)
         log = "\n".join(linie)
         self.assertIn("zapytań", log)
         for zakazane in ("search", "goto", "Sekretna", "Tajny", "50.12", "19.54", "50.02", "19.93", "/api/nav"):

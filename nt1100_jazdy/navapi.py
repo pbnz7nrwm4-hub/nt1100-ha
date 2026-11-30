@@ -1408,24 +1408,22 @@ def kolega_obsluz(h, metoda, path, q, body, rec):
     try:
         if metoda == "GET" and path == "/api/nav/ping":
             return h.send(200, {"ok": True, "kolega": True, "limit_na_minute": KOLEGA_NA_MINUTE}) or True
-        if metoda == "GET" and path == "/api/nav/search":
-            qq = (q.get("q") or "").strip()
-            if len(qq) < 2:
-                return h.send(200, {"results": []}) or True
-            res = NAV.search(qq, SRV.num(q.get("lat")), SRV.num(q.get("lon")), 6)
-            return h.send(200, {"results": [{"name": r["name"][:40], "label": r["label"][:80], "lat": r["lat"], "lon": r["lon"]}
-                                            for r in res if r.get("lat") is not None]}) or True
-        if metoda == "GET" and path == "/api/nav/goto":
-            r, place = goto_kolega({"text": q.get("text") or q.get("q") or "", "variant": q.get("variant"),
-                                    "lat": q.get("lat"), "lon": q.get("lon")})
-            return h.send(200, {"ok": True, "route": r, "place": place, "zapisano": False}) or True
-        if metoda == "POST" and path in ("/api/nav/goto", "/api/nav/loop", "/api/nav/wx"):
+        # 1.7.14: dane (tekst szukania, współrzędne, cele) tylko w treści POST, nie w adresie (adres trafia do logów pośredników, np. Cloudflare);
+        # GET search i GET goto dla klucza kolegi są wyłączone (403 jak reszta)
+        if metoda == "POST" and path in ("/api/nav/goto", "/api/nav/loop", "/api/nav/wx", "/api/nav/search"):
             try:
                 j = json.loads(body or b"{}")
             except ValueError:
                 return h.send(400, {"ok": False, "error": "zle dane"}) or True
             if not isinstance(j, dict):
                 return h.send(400, {"ok": False, "error": "zle dane"}) or True
+            if path == "/api/nav/search":
+                qq = str(j.get("q") or "").strip()
+                if len(qq) < 2:
+                    return h.send(200, {"results": []}) or True
+                res = NAV.search(qq[:100], SRV.num(j.get("lat")), SRV.num(j.get("lon")), 6)
+                return h.send(200, {"results": [{"name": r["name"][:40], "label": r["label"][:80], "lat": r["lat"], "lon": r["lon"]}
+                                                for r in res if r.get("lat") is not None]}) or True
             if path == "/api/nav/goto":
                 r, place = goto_kolega(j)
                 return h.send(200, {"ok": True, "route": r, "place": place, "zapisano": False}) or True

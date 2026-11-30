@@ -187,6 +187,14 @@ EOT
 
 systemctl daemon-reload
 rm -f "$DANE/aktualizuj"
+# 1.7.14: dziennik systemowy krótko (dane z zapytań, np. współrzędne w logach silnika i pośredników, nie leżą tygodniami): 7 dni i 100 MB
+mkdir -p /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/nt1100.conf <<JRN
+[Journal]
+MaxRetentionSec=7day
+SystemMaxUse=100M
+JRN
+systemctl restart systemd-journald 2>/dev/null || true
 systemctl enable -q stacja.service stacja-aktualizacja.timer stacja-aktualizacja.path
 # 1.0.8: obie jednostki aktualizatora zawsze startowane od nowa (17.11 po aktualizacji zostały zatrzymane na 5 dni);
 # restart zamiast start, bo instalator bywa uruchamiany z samego aktualizatora, a pliki jednostek właśnie się zmieniły
