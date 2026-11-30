@@ -1087,6 +1087,60 @@ class NavServerTest(unittest.TestCase):
             nav.http_json, srv.WEATHER_ON = orig, orig_on
             nav.WX_CACHE.clear()
 
+    def test_06f_petla_ponawia_przy_bledzie_i_poprawia_dlugosc(self):
+        """1.7.17: pętla o zadanej długości: błąd 400 silnika → kolejna próba z innym seedem i kierunkiem; zła długość → korekta zamówienia; same błędy → krótsza pętla."""
+        import unittest.mock as mock
+        nv = srv.navapi.NAV
+        wywolania = []
+
+        def err400():
+            return urllib.error.HTTPError("http://x/route", 400, "Could not find a valid point after 3 tries", {}, None)
+
+        def seria(wyniki):
+            it = iter(wyniki)
+
+            def fake(points, variant, avoid, rt_km, heading, skip, seed, *a, **k):
+                wywolania.append({"km": rt_km, "heading": heading, "seed": seed})
+                w = next(it)
+                if isinstance(w, Exception):
+                    raise w
+                return {"dist_m": w * 1000.0, "pts": [], "instr": [], "times": [], "time_s": 1, "limits": []}
+            return fake
+        pts = [(50.0, 19.9)]
+        # 1) dwa błędy, trzecia próba dobra
+        with mock.patch.object(nv, "gh_route", seria([err400(), err400(), 195])):
+            r = nv.gh_round_trip(pts, "kreto", ["gruntowe"], 200, 0, None, 5)
+        self.assertEqual(195000.0, r["dist_m"])
+        self.assertEqual([0, 90, 180], [w["heading"] for w in wywolania])           # kierunek +90° za każdą próbą
+        self.assertEqual(3, len({w["seed"] for w in wywolania}))                   # inny seed za każdą próbą
+        # 2) zła długość (50 zamówione, 106 oddane): korekta zamówienia, a potem lepsza pętla
+        wywolania.clear()
+        with mock.patch.object(nv, "gh_route", seria([106, 55])):
+            r = nv.gh_round_trip(pts, "kreto", [], 50, None, None, 1)
+        self.assertEqual(55000.0, r["dist_m"])
+        self.assertLess(wywolania[1]["km"], 50)                                     # zamówienie zmniejszone po pętli 106 km
+        # 3) wszystkie próby źle, ale są wyniki: zwracamy najbliższy zamówionej długości
+        wywolania.clear()
+        with mock.patch.object(nv, "gh_route", seria([106, 90, 80, 70])):
+            r = nv.gh_round_trip(pts, "kreto", [], 50, None, None, 1)
+        self.assertEqual(70000.0, r["dist_m"])
+        # 4) same błędy: jedna próba z krótszą pętlą (75%), jej wynik dobry
+        wywolania.clear()
+        with mock.patch.object(nv, "gh_route", seria([err400(), err400(), err400(), err400(), 148])):
+            r = nv.gh_round_trip(pts, "kreto", [], 200, 0, None, 1)
+        self.assertEqual(148000.0, r["dist_m"])
+        self.assertEqual(150.0, wywolania[-1]["km"])
+        # 5) same błędy także w ostatniej próbie: błąd jest zgłoszony
+        with mock.patch.object(nv, "gh_route", seria([err400()] * 5)):
+            with self.assertRaises(urllib.error.HTTPError):
+                nv.gh_round_trip(pts, "kreto", [], 200, 0, None, 1)
+        # 6) plan z round_trip_km używa tej funkcji (i dalej zwraca trasę z fake silnika)
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu})
+        code, j = self.jpost(self.pu + "/api/nav/plan", {"points": [{"lat": 50.0, "lon": 19.9, "name": "Dom"}], "variants": ["kreto"],
+                                                        "round_trip_km": 12, "weather": False})
+        self.assertEqual(200, code, j)
+        self.assertTrue(j["routes"])
+
     def test_07_screen_log_and_compliance(self):
         pts = l_shape()
         seg = "".join('<trkpt lat="%.6f" lon="%.6f"></trkpt>' % p for p in pts)
