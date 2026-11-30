@@ -1559,6 +1559,31 @@ class NavServerTest(unittest.TestCase):
         self.assertEqual(g2.findall("g:trk/g:trkseg/g:trkpt", ns)[9].findtext("g:time", namespaces=ns), "1970-01-01T00:18:10Z")
         self.assertNotIn("rte", nav.to_gpx(route))
 
+    def test_06h_czujnik_i_alarm_silnika(self):
+        """1.7.17: czujnik on/off, powiadomienie po 180 s niedostępności (nie w czasie przebudowy) i drugie po powrocie."""
+        S = {"down_since": None, "alarmed": False}
+        pub, pow_ = [], []
+        publish = lambda on, przebudowa, od: pub.append((on, przebudowa))
+        notify = lambda t, m: pow_.append(t)
+        srv.engine_watch_step(True, False, 1000, S, publish, notify)
+        self.assertEqual(([(True, False)], []), (pub, pow_))
+        srv.engine_watch_step(False, False, 1060, S, publish, notify)           # padł, jeszcze bez alarmu
+        srv.engine_watch_step(False, False, 1200, S, publish, notify)           # 140 s
+        self.assertEqual([], pow_)
+        srv.engine_watch_step(False, False, 1250, S, publish, notify)           # 190 s: alarm
+        srv.engine_watch_step(False, False, 1310, S, publish, notify)           # nie drugi raz
+        self.assertEqual(["Silnik tras nie odpowiada"], pow_)
+        self.assertTrue(pub[-1] == (False, False))
+        srv.engine_watch_step(True, False, 1400, S, publish, notify)            # wrócił
+        self.assertEqual(["Silnik tras nie odpowiada", "Silnik tras znów działa"], pow_)
+        self.assertEqual({"down_since": None, "alarmed": False}, S)
+        # przebudowa w kontenerze: bez alarmu, czujnik off z przebudowa=True
+        S2, pow2, pub2 = {"down_since": None, "alarmed": False}, [], []
+        for t in (0, 100, 200, 400, 4000):
+            srv.engine_watch_step(False, True, t, S2, lambda on, pb, od: pub2.append((on, pb)), lambda a, b: pow2.append(a))
+        self.assertEqual([], pow2)
+        self.assertTrue(all(x == (False, True) for x in pub2))
+
     def test_17_engine_down_message(self):
         n = srv.navapi.NAV
         import urllib.error
