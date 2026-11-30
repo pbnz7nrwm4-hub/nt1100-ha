@@ -380,6 +380,69 @@ class GeometryTest(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+class RefineTurnsTest(unittest.TestCase):
+    """1.7.15: reguły kąta skrętu z ekranu (groute.cpp 3c38049) zastosowane do wskazówek silnika tras."""
+
+    @staticmethod
+    def pts_m(*xy):
+        import math
+        la0, lo0 = 50.0, 19.9
+        return [(la0 + y / 110574.0, lo0 + x / (111320.0 * math.cos(math.radians(la0)))) for x, y in xy]
+
+    @staticmethod
+    def prosta(a, b, krok=10.0):
+        import math
+        d = math.hypot(b[0] - a[0], b[1] - a[1])
+        n = max(1, int(d // krok))
+        return [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1)]
+
+    def trasa(self, *wierzcholki):
+        xy = []
+        for a, b in zip(wierzcholki, wierzcholki[1:]):
+            seg = self.prosta(a, b)
+            xy += seg if not xy else seg[1:]
+        return self.pts_m(*xy), xy
+
+    def idx_przy(self, xy, punkt):
+        return min(range(len(xy)), key=lambda i: (xy[i][0] - punkt[0]) ** 2 + (xy[i][1] - punkt[1]) ** 2)
+
+    def test_prawdziwy_skret_zostaje_i_ma_rodzaj_z_kata(self):
+        pts, xy = self.trasa((0, -100), (0, 0), (100, 0))              # prawy kąt prosty
+        i = self.idx_przy(xy, (0, 0))
+        r = nav.refine_turns(pts, [{"idx": i, "type": nav.T_RIGHT, "exit": 0, "text": "Polna"}])
+        self.assertEqual([nav.T_RIGHT], [x["type"] for x in r])
+        pts, xy = self.trasa((0, -100), (0, 0), (-100, -60))           # ostry w lewo (ok. 149 stopni)
+        i = self.idx_przy(xy, (0, 0))
+        r = nav.refine_turns(pts, [{"idx": i, "type": nav.T_LEFT, "exit": 0, "text": ""}])
+        self.assertEqual([nav.T_SHARP_L], [x["type"] for x in r])
+        r = nav.refine_turns(pts, [{"idx": i, "type": nav.T_RIGHT, "exit": 0, "text": ""}])      # przeciwny kierunek: zostaje wskazówka silnika
+        self.assertEqual([nav.T_RIGHT], [x["type"] for x in r])
+
+    def test_szeroki_wezel_z_skokiem_ksztaltu_to_nie_skret(self):
+        # kształt tuż przy węźle skacze bokiem (ok. 25 stopni), a szerzej droga idzie prosto: lekki skręt silnika znika
+        pts, xy = self.trasa((0, -100), (0, 0), (14, 20), (14, 80))
+        i = self.idx_przy(xy, (0, 0))
+        r = nav.refine_turns(pts, [{"idx": i, "type": nav.T_SLIGHT_R, "exit": 0, "text": "Mikołowska"}])
+        self.assertEqual([], r)
+
+    def test_ta_sama_ulica_lagodnie_zakreca_to_nie_skret(self):
+        pts, xy = self.trasa((0, -100), (0, 0), (50, 87))              # ok. 30 stopni w prawo
+        i = self.idx_przy(xy, (0, 0))
+        przed = {"idx": 1, "type": nav.T_WAYPOINT, "exit": 0, "text": "Mikołowska"}
+        r = nav.refine_turns(pts, [przed, {"idx": i, "type": nav.T_SLIGHT_R, "exit": 0, "text": "Mikołowska"}])
+        self.assertEqual([nav.T_WAYPOINT], [x["type"] for x in r])
+        r = nav.refine_turns(pts, [przed, {"idx": i, "type": nav.T_SLIGHT_R, "exit": 0, "text": "Katowicka"}])    # inna ulica: skręt zostaje
+        self.assertEqual([nav.T_WAYPOINT, nav.T_SLIGHT_R], [x["type"] for x in r])
+
+    def test_ronda_rozwidlenia_meta_bez_zmian(self):
+        pts, xy = self.trasa((0, -100), (0, 0), (100, 0))
+        i = self.idx_przy(xy, (0, 0))
+        wej = [{"idx": i, "type": t, "exit": 2, "text": "X"} for t in (nav.T_ROUNDABOUT, nav.T_KEEP_L, nav.T_KEEP_R, nav.T_UTURN, nav.T_FERRY)] + \
+              [{"idx": len(pts) - 1, "type": nav.T_FINISH, "exit": 0, "text": ""}]
+        self.assertEqual(wej, nav.refine_turns(pts, wej))
+        self.assertEqual([], nav.refine_turns(pts, []))
+
+
 class TileTest(unittest.TestCase):
     def test_write_and_read_cell(self):
         cell = build_map.Cell((500, 199))

@@ -363,6 +363,99 @@ def turns_from_geometry(pts, cum):
     return out
 
 
+# ---------------------------------------------------------------- skręty z silnika tras: te same reguły kąta co na ekranie (1.7.15)
+# Silnik tras (GraphHopper) podaje wskazówki z własnej logiki węzłów; ekran liczy je w groute.cpp (buildRoute). Reguły z groute.cpp (commit 3c38049,
+# Adrian i Paweł 30.11: fałszywe i powtórzone skręty na łukach i szerokich skrzyżowaniach) stosujemy tu do kształtu trasy w miejscu każdej wskazówki.
+# Bez topologii grafu (nie znamy dróg odchodzących w bok) przepisujemy tylko to, co da się ocenić z kształtu i nazw ulic.
+
+def _bearing_over(pts, cum, idx, direction, metres):
+    """Kierunek z pts[idx] do punktu ok. metres dalej (direction +1 naprzód, -1 wstecz); None, gdy trasa jest za krótka (jak bearingOver)."""
+    i = idx
+    while abs(cum[i] - cum[idx]) < metres:
+        j = i + direction
+        if j < 0 or j >= len(pts):
+            break
+        i = j
+    if i == idx:
+        return None
+    return ntt.bearing(pts[idx], pts[i]) if direction > 0 else ntt.bearing(pts[i], pts[idx])
+
+
+def _bearing_band(pts, cum, idx, direction, near_m, far_m):
+    """Kierunek odcinka między near_m a far_m metrów od pts[idx]; None, gdy trasa jest krótsza niż far_m po tej stronie (jak bearingBand)."""
+    i = idx
+    near = None
+    while abs(cum[i] - cum[idx]) < far_m:
+        j = i + direction
+        if j < 0 or j >= len(pts):
+            return None
+        i = j
+        if near is None and abs(cum[i] - cum[idx]) >= near_m:
+            near = i
+    if near is None or near == i:
+        return None
+    return ntt.bearing(pts[near], pts[i]) if direction > 0 else ntt.bearing(pts[i], pts[near])
+
+
+def _classify_turn(d):
+    """Rodzaj skrętu z kąta d (ujemny = w lewo), progi jak classify() w groute.cpp."""
+    a = abs(d)
+    if a > 165:
+        return T_UTURN
+    if a > 120:
+        return T_SHARP_L if d < 0 else T_SHARP_R
+    if a > 45:
+        return T_LEFT if d < 0 else T_RIGHT
+    return T_SLIGHT_L if d < 0 else T_SLIGHT_R
+
+
+_SKRETY_Z_KATA = (T_SLIGHT_L, T_LEFT, T_SHARP_L, T_SLIGHT_R, T_RIGHT, T_SHARP_R)
+
+
+def refine_turns(pts, instr):
+    """Wskazówki z silnika tras po regułach kąta z ekranu (groute.cpp 3c38049): kąt przy samym węźle (25 m), szerokie okno 15–60 m tylko wygasza małe
+    skoki kształtu, lekki skręt poniżej 20 stopni to nie skręt, ta sama ulica łagodnie zakręcająca (poniżej 45 stopni) to nie skręt, a rodzaj skrętu
+    wynika z kąta przy węźle (ten sam kierunek co w silniku, inaczej zostaje wskazówka silnika). Ronda, rozwidlenia (trzymaj się), zawracanie,
+    punkty, prom i meta bez zmian. Zwraca nową listę."""
+    n = len(pts)
+    if n < 3 or not instr:
+        return instr
+    cum = [0.0] * n
+    for i in range(1, n):
+        cum[i] = cum[i - 1] + ntt.dist_m(pts[i - 1], pts[i])
+    out = []
+    prev_name = ""
+    for t in instr:
+        idx = t.get("idx", 0)
+        if t.get("type") not in _SKRETY_Z_KATA or not (0 < idx < n - 1):
+            out.append(t)
+            prev_name = t.get("text") or prev_name
+            continue
+        li, lo = _bearing_over(pts, cum, idx, -1, 25), _bearing_over(pts, cum, idx, +1, 25)
+        wi, wo = _bearing_band(pts, cum, idx, -1, 15, 60), _bearing_band(pts, cum, idx, +1, 15, 60)
+        bi, bo = (li if li is not None else wi), (lo if lo is not None else wo)
+        if bi is None or bo is None:
+            out.append(t)
+            prev_name = t.get("text") or prev_name
+            continue
+        d = ntt.angle_diff(bi, bo)
+        if None not in (li, lo, wi, wo) and abs(d) < 60 and abs(ntt.angle_diff(wi, wo)) < 20:
+            d = ntt.angle_diff(wi, wo)
+        slight = t["type"] in (T_SLIGHT_L, T_SLIGHT_R)
+        name = t.get("text") or ""
+        if slight and abs(d) < 20:
+            prev_name = name or prev_name
+            continue                                   # prosto: lekki skręt silnika to szum kształtu (rozwidlenia silnik zgłasza jako „trzymaj się”)
+        if slight and abs(d) < 45 and name and name == prev_name:
+            continue                                   # ta sama ulica łagodnie zakręca: to nie jest skręt
+        gh_left = t["type"] in (T_SLIGHT_L, T_LEFT, T_SHARP_L)
+        if abs(d) >= 20 and (d < 0) == gh_left:
+            t = dict(t, type=_classify_turn(d))        # ten sam kierunek: rodzaj z kąta przy węźle; przeciwny: zostaje wskazówka silnika
+        out.append(t)
+        prev_name = name or prev_name
+    return out
+
+
 # ---------------------------------------------------------------- GPX
 
 def parse_gpx(data):
@@ -1257,6 +1350,7 @@ class Nav:
             if v <= 0 or v > 250 or a >= len(pts):
                 continue
             limits.append({"lat": pts[a][0], "lon": pts[a][1], "kmh": int(round(v))})
+        instr = refine_turns(pts, instr)     # 1.7.15: reguły kąta z ekranu (groute.cpp 3c38049)
         return {"pts": pts, "times": [int(t) for t in times], "instr": instr, "dist_m": path.get("distance", 0),
                 "time_s": path.get("time", 0) / 1000.0, "snapped": path.get("snapped_waypoints"), "limits": limits}
 
