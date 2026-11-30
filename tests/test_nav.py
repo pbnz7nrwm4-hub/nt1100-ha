@@ -855,6 +855,24 @@ class NavServerTest(unittest.TestCase):
         self.assertLessEqual(maks[0], nav.GH_ROWNOLEGLE)
         self.assertGreaterEqual(maks[0], 2)
 
+    def test_06e_track_bruk_i_domyslne_omijanie_moto(self):
+        """1.7.17: motocykl domyślnie bez omijania płatnych; track całkiem zablokowany (mnożnik 0: 0,05 i 0,005 nie działały), bruk karany."""
+        nv = srv.navapi.NAV
+
+        def reguly(variant, avoid, levels=None):
+            return {(r.get("if") or r.get("else_if")): r["multiply_by"] for r in nv.gh_custom_model(variant, avoid, levels)["priority"]}
+        r = reguly("szybko", ["gruntowe"])
+        self.assertEqual("0", r["road_class == TRACK"])
+        self.assertEqual("0.05", r["surface == UNPAVED || surface == DIRT || surface == GROUND || surface == GRASS || surface == SAND"])
+        self.assertEqual("0.4", r["surface == COBBLESTONE"])
+        self.assertEqual("0.75", r["surface == PAVING_STONES"])
+        self.assertNotIn("toll == ALL", r)
+        r3 = reguly("szybko", ["gruntowe"], {"gruntowe": 3})
+        self.assertEqual(str(nv.AVOID_LVL[3]), r3["road_class == TRACK"])
+        for v in ("szybko", "lekko", "kreto", "bardzo"):
+            self.assertEqual("0.4", reguly(v, [])["surface == COBBLESTONE"], v)
+        self.assertEqual(["gruntowe"], nv.avoid_default({"vehicle": "moto", "avoid": ["gruntowe"], "avoid_auto": ["gruntowe"]}))
+
     def test_06c_pole_zapisana_przy_trasie(self):
         """1.7.12: route.zapisana = true tylko dla trasy zapisanej z planera (/api/nav/send); wynik liczenia (ekran/tablet goto,
         podgląd, klucz kolegi) ma false; ping dodaje pole do route obok id, version, name, km; brak pola = fałsz."""
@@ -983,7 +1001,8 @@ class NavServerTest(unittest.TestCase):
         body = FakeGraphHopper.calls[0]
         self.assertEqual(body["points"], [[19.901, 50.001], [19.905, 50.005], [19.915, 50.01], [19.93, 50.02]])
         pr = body["custom_model"]["priority"]
-        mul = {("MOTORWAY" if "MOTORWAY" in r["if"] else "toll" if "toll" in r["if"] else "grunt"): r["multiply_by"] for r in pr}
+        mul = {("MOTORWAY" if "MOTORWAY" in r["if"] else "toll" if "toll" in r["if"] else "grunt"): r["multiply_by"]
+               for r in pr if "COBBLESTONE" not in r["if"] and "PAVING_STONES" not in r["if"]}      # bez kar za bruk (1.7.17, zawsze obecne)
         self.assertEqual(mul, {"MOTORWAY": "0.5", "toll": "0.02", "grunt": "0.05"})   # 2 i 5 z ekranu, gruntowe po staremu
         nv = srv.navapi.NAV
         route = nv.route(j["route"]["id"])
