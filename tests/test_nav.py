@@ -808,6 +808,53 @@ class NavServerTest(unittest.TestCase):
             nv.search = old
             self.jpost(self.pu + "/api/nav/fav", {"fav": []})
 
+    def test_06b_auto_ma_wlasne_domyslne_omijanie_i_semafor_silnika(self):
+        """1.7.16: w trybie auto domyślne omijanie to avoid_auto (tylko gruntowe: płatne drogi dozwolone), motocykl zostaje przy avoid
+        (gruntowe + płatne); zapytania do silnika idą przez semafor (GH_ROWNOLEGLE)."""
+        import threading
+        import inspect
+        A = {"X-Klucz": KEY}
+        body = {"dest_lat": 50.009, "dest_lon": 19.914, "dest_name": "Cel", "variant": "szybko"}
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "home": {"lat": 50.0, "lon": 19.9, "name": "Dom"}, "vehicle": "moto",
+                                                      "avoid": ["gruntowe", "platne"], "avoid_auto": ["gruntowe"]})
+        self.assertEqual(["gruntowe", "platne"], nav.Nav.avoid_default(json.loads(self.req(self.pu + "/api/nav/settings")[1])))
+        FakeGraphHopper.calls = []
+        self.assertEqual(200, self.jpost(self.iu + "/api/nav/goto", body, A)[0])
+        moto = json.dumps(FakeGraphHopper.calls[0]["custom_model"]["priority"])
+        self.assertIn("toll == ALL", moto)                           # motocykl: płatne omijane
+        self.assertNotIn("HGV", moto)                                # ale nie odcinki płatne tylko dla ciężarówek (e-TOLL)
+        self.assertEqual(200, self.jpost(self.pu + "/api/nav/settings", {"vehicle": "auto"})[0])
+        s = json.loads(self.req(self.pu + "/api/nav/settings")[1])
+        self.assertEqual((["gruntowe"], ["gruntowe"]), (s["avoid_auto"], nav.Nav.avoid_default(s)))
+        FakeGraphHopper.calls = []
+        self.assertEqual(200, self.jpost(self.iu + "/api/nav/goto", body, A)[0])
+        auto = json.dumps(FakeGraphHopper.calls[0]["custom_model"]["priority"])
+        self.assertNotIn("toll", auto)                               # auto: płatne dozwolone
+        self.assertIn("GRASS", auto)                                 # a gruntowe nadal omijane
+        # własne omijanie dla auta i walidacja
+        self.assertEqual(200, self.jpost(self.pu + "/api/nav/settings", {"avoid_auto": ["gruntowe", "promy"]})[0])
+        self.assertEqual(400, self.jpost(self.pu + "/api/nav/settings", {"avoid_auto": ["nie-ma-takiego"]})[0])
+        self.assertEqual(["gruntowe", "promy"], json.loads(self.req(self.pu + "/api/nav/settings")[1])["avoid_auto"])
+        self.jpost(self.pu + "/api/nav/settings", {"vehicle": "moto", "avoid_auto": ["gruntowe"]})
+        # semafor: nie więcej niż GH_ROWNOLEGLE naraz i gh_route faktycznie z niego korzysta
+        self.assertEqual(3, nav.GH_ROWNOLEGLE)
+        self.assertIn("GH_SEM", inspect.getsource(nav.Nav.gh_route))
+        teraz, maks, blok = [0], [0], threading.Lock()
+
+        def praca():
+            with nav.GH_SEM:
+                with blok:
+                    teraz[0] += 1
+                    maks[0] = max(maks[0], teraz[0])
+                time.sleep(0.03)
+                with blok:
+                    teraz[0] -= 1
+        ws = [threading.Thread(target=praca) for _ in range(12)]
+        [w.start() for w in ws]
+        [w.join() for w in ws]
+        self.assertLessEqual(maks[0], nav.GH_ROWNOLEGLE)
+        self.assertGreaterEqual(maks[0], 2)
+
     def test_06c_pole_zapisana_przy_trasie(self):
         """1.7.12: route.zapisana = true tylko dla trasy zapisanej z planera (/api/nav/send); wynik liczenia (ekran/tablet goto,
         podgląd, klucz kolegi) ma false; ping dodaje pole do route obok id, version, name, km; brak pola = fałsz."""

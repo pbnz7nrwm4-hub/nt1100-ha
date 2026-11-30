@@ -53,6 +53,10 @@ MAP_FILE = re.compile(r"c_-?\d+_-?\d+\.ntt|g_-?\d+_-?\d+\.ntg|a_-?\d+_-?\d+\.nta
                       r"|l[1-4]_-?\d+_-?\d+\.ntt|n_-?\d+_-?\d+\.ntn|h_-?\d+_-?\d+\.nth")
 # części mapy obok kwadratów: graf tras (mapa 3) i adresy (mapa 4)
 GH_TIMEOUT_MS = 20000   # 1.5.46 (e5): bezpiecznik jednego zapytania do silnika tras
+# 1.7.16: ile zapytań naraz idzie do silnika (kontener ma 4 vCPU; plan × gh_mix potrafił wysłać do 16 równocześnie, pętle i alternatywy są najdroższe).
+# Zmierzone 30.11: zwykła trasa ok. 0,29 s CPU, przepustowość rośnie do 3 równoległych i nasyca się przy 4 (ok. 14 zapytań/s). Zmiana: NT1100_GH_ROWNOLEGLE.
+GH_ROWNOLEGLE = max(1, int(os.environ.get("NT1100_GH_ROWNOLEGLE") or 3))
+GH_SEM = threading.BoundedSemaphore(GH_ROWNOLEGLE)
 MAP_EXTRA = ("graph", "addr", "lod1", "lod2", "lod3", "lod4", "znaki", "wys", "siec")   # 1.5.41: części mapy 6 (ekran 2.3.0); 1.5.47: + siec (mapa 7, ekran 2.8.0)
 WX_CACHE = {}  # (lat, lon) zaokrąglone do 0,1° -> (czas, prognoza Open-Meteo)
 WX_LOCK = threading.Lock()
@@ -737,9 +741,16 @@ class Nav:
             "curvy": curvy_sliders(s.get("curvy")),
             "curvy_levels": curvy_levels(s.get("curvy_levels") or CURVY_LEVELS_DEFAULT),
             "avoid": s.get("avoid") if isinstance(s.get("avoid"), list) else ["gruntowe", "platne"],
+            # 1.7.16: w samochodzie domyślnie tylko gruntowe (płatne drogi i autostrady dozwolone); motocykl zostaje przy „avoid”
+            "avoid_auto": s.get("avoid_auto") if isinstance(s.get("avoid_auto"), list) else ["gruntowe"],
             "home": s.get("home") if isinstance(s.get("home"), dict) else None,
             "fav": [f for f in s.get("fav") if isinstance(f, dict)][:FAV_MAX] if isinstance(s.get("fav"), list) else [],
         }
+
+    @staticmethod
+    def avoid_default(s):
+        """Domyślne omijanie dla trybu pojazdu z ustawień s (wynik settings()): auto -> avoid_auto, inaczej avoid."""
+        return list(s["avoid_auto"] if s.get("vehicle") == "auto" else s["avoid"])
 
     # ---- lista tras
     def index(self):
@@ -1156,7 +1167,9 @@ class Nav:
             pr.append({"if": "surface == GRAVEL || surface == FINE_GRAVEL || surface == COMPACTED",
                        "multiply_by": mul("szutrowe", "0.1")})
         if "platne" in avoid:
-            pr.append({"if": "toll == ALL || toll == HGV", "multiply_by": mul("platne", "0.1")})
+            # 1.7.16: tylko toll == ALL (płatne dla wszystkich pojazdów). toll == HGV to e-TOLL tylko dla ciężarówek: dla motocykla i auta te odcinki są
+            # darmowe, a stara reguła omijała przez to państwowe odcinki A2/A4 (pomiar 30.11: Wrocław–Katowice 107→177 min, Warszawa–Łódź 79→146 min)
+            pr.append({"if": "toll == ALL", "multiply_by": mul("platne", "0.1")})
         if "autostrady" in avoid:
             pr.append({"if": "road_class == MOTORWAY", "multiply_by": mul("autostrady", "0")})
         if "promy" in avoid:
@@ -1223,7 +1236,8 @@ class Nav:
             body["alternative_route.max_paths"] = 1 + int(alternatives)
             body["alternative_route.max_weight_factor"] = 1.6
             body["alternative_route.max_share_factor"] = 0.6
-        j = http_json(s["engine_url"] + "/route", body, timeout=GH_TIMEOUT_MS / 1000.0 + 10)
+        with GH_SEM:        # 1.7.16: limit równoległych zapytań (czekanie w kolejce liczy się do czasu odpowiedzi, nie do timeoutu silnika)
+            j = http_json(s["engine_url"] + "/route", body, timeout=GH_TIMEOUT_MS / 1000.0 + 10)
         if not j.get("paths"):
             raise RuntimeError(j.get("message") or "silnik nie zwrócił trasy")
         if alternatives and not round_trip_km:
@@ -1305,7 +1319,7 @@ class Nav:
             points = points[:1]
             legs = None
         seed = int(time.time()) % 1000
-        avoid = avoid if avoid is not None else s["avoid"]
+        avoid = avoid if avoid is not None else self.avoid_default(s)
         variants = list(variants or [v for v, _ in VARIANTS])
         if legs and not round_trip_km and len(legs) == len(points) - 1 and MIX[0] not in variants:
             variants.append(MIX[0])
@@ -1428,7 +1442,7 @@ class Nav:
         if skip_waypoint and len(remaining) > 1:
             remaining = remaining[1:]
         points = [{"lat": lat, "lon": lon, "name": "pozycja"}]
-        avoid = list(route.get("avoid") or self.settings()["avoid"])
+        avoid = list(route.get("avoid") or self.avoid_default(self.settings()))
         if avoid_km:
             # omiń następne km: punkt pośredni za omijanym odcinkiem, a sam odcinek
             # jako obszar zakazany (prostokąty wokół trasy)
@@ -1503,7 +1517,7 @@ class Nav:
             v = cur
         else:
             v, alt = cur, 1
-        avoid = list(route.get("avoid") or self.settings()["avoid"])
+        avoid = list(route.get("avoid") or self.avoid_default(self.settings()))
         t0 = time.time()
         now_m = route["dist_m"] - cum[i]
         cur_tr, jam = None, None
@@ -1671,7 +1685,7 @@ class Nav:
                 while j < len(pts) - 1 and cum[j] - cum[jp] < 300:
                     j += 1
                 legs = [(lat, lon), target] + ([pts[j]] if j < len(pts) - 1 else [])
-                r = self.gh_route(legs, "szybko", list(route.get("avoid") or self.settings()["avoid"]), heading=heading,
+                r = self.gh_route(legs, "szybko", list(route.get("avoid") or self.avoid_default(self.settings())), heading=heading,
                                   levels=route.get("avoid_lvl"))
                 head = list(r["pts"])
                 tail = pts[j + 1:]
@@ -1700,7 +1714,7 @@ class Nav:
         s = self.settings()
         routes, errors = self.plan([{"lat": lat, "lon": lon, "name": "pozycja"},
                                     {"lat": target[0], "lon": target[1], "name": name}],
-                                   [s["go_variant"]], s["avoid"], "→ " + name, heading=heading, with_weather=True)
+                                   [s["go_variant"]], self.avoid_default(s), "→ " + name, heading=heading, with_weather=True)
         if not routes:
             raise RuntimeError(errors.get(s["go_variant"]) or "silnik tras nie odpowiedział")
         rid = self.store_route(routes[0], True)

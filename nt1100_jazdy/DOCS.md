@@ -685,3 +685,11 @@ tekstu szukania i trasy. Dodatek nie ma dziennika dostępu HTTP. Trasy, ostatnie
 Od 1.7.14 klucz kolegi nie obsługuje `GET /api/nav/search` ani `GET /api/nav/goto` (dane w adresie trafiają do logów pośredników, np. Cloudflare): szukanie to
 `POST /api/nav/search {"q","lat","lon"}`, trasa to `POST /api/nav/goto` z treścią JSON. Silnik tras (`silnik-tras/config.yml`) nie loguje już zapytań o trasę ze
 współrzędnymi (RouteResource: WARN; wchodzi po restarcie usługi `nt1100-trasy`), a instalatory ustawiają dziennik systemowy na 7 dni / 100 MB.
+
+## Auto: własne omijanie, limit zapytań do silnika (1.7.16)
+
+- **Tryb auto ma własne domyślne omijanie** (`avoid_auto`, domyślnie tylko `gruntowe`): „najszybciej” w samochodzie nie omija już płatnych dróg i autostrad. Motocykl zostaje przy `avoid` (domyślnie gruntowe + płatne). Ustawienie: `POST /api/nav/settings {"avoid_auto": [...]}`.
+  Własne omijanie wysłane w zapytaniu (`avoid`) i omijanie zapisane w trasie mają pierwszeństwo, jak dotąd.
+- **Limit równoległych zapytań do silnika tras: 3** (`NT1100_GH_ROWNOLEGLE`). Pomiar 30.11: zwykła trasa ok. 0,29 s CPU, przepustowość rośnie do 3 równoległych i nasyca się przy 4 vCPU (ok. 14 zapytań/s); `plan` × `gh_mix` mógł wysłać do 16 naraz.
+- **Nie zmieniono:** `heading` przy reroute. Test na żywym silniku (30.11) pokazał, że `heading` jest przyjmowany, ale nie zmienia trasy (zarówno z LM, jak i z `lm.disable`, także z `heading_penalty` 3000), więc samo jego wysyłanie niczego by nie naprawiło.
+- **Omijanie płatnych (`platne`) nie obejmuje już `toll == HGV`** (e-TOLL tylko dla ciężarówek): dla motocykla i auta te odcinki są darmowe. Wcześniej reguła omijała też państwowe odcinki A2/A4, co na zmierzonych trasach dawało od +66% do +84% czasu (Wrocław–Katowice 107 → 177 min, Warszawa–Łódź 79 → 146 min). Płatne dla wszystkich (`toll == ALL`, np. część A4 Katowice–Kraków, A1) nadal są omijane.
