@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import apex  # 1.2.0: serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu)
 
-WERSJA = "1.4.16"
+WERSJA = "1.4.18"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 BUDOWY = os.path.join(KAT, "budowy")
 DZIENNIKI = os.path.join(KAT, "dzienniki")
@@ -600,6 +600,8 @@ def stan():
 # ---------------------------------------------------------------- serwer
 
 class H(BaseHTTPRequestHandler):
+    timeout = 120   # bezczynne gniazdo (urwane wgrywanie z tabletu) nie trzyma wątku w nieskończoność
+
     def log_message(self, *a):
         pass
 
@@ -643,7 +645,10 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if apex.obsluz(self, "POST"):
             return
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = max(0, int(self.headers.get("Content-Length") or 0))
+        except ValueError:
+            n = 0
         try:
             j = json.loads(self.rfile.read(min(n, 65536)) or b"{}") if n else {}
         except ValueError:

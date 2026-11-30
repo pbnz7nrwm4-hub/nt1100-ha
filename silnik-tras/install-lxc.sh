@@ -19,7 +19,8 @@ OBSZAR="${OBSZAR:-europe/poland}"
 GH_WERSJA="${GH_WERSJA:-10.0}"
 PT_WERSJA="${PT_WERSJA:-0.10.2}"
 KAT=/opt/nt1100-trasy
-PAMIEC="${PAMIEC:-6g}"
+PAMIEC="${PAMIEC:-4g}"            # sterta serwera tras (1.7.16: było 6g; graf 1,1 GB + LM, reszta RAM dla serwera map i bufora)
+PAMIEC_IMPORT="${PAMIEC_IMPORT:-5g}"   # sterta importu grafu z LM (zmierzone ok. 4,2 GB użycia przy puli 4,5 GB)
 TU="$(cd "$(dirname "$0")" && pwd)"
 
 echo "== pakiety"
@@ -42,16 +43,18 @@ echo "== katalogi"
 mkdir -p "$KAT"/{dane,modele,www/mapa,bin}
 cp "$TU/config.yml" "$KAT/config.yml"
 cp "$TU/motocykl.json" "$KAT/modele/motocykl.json"
+cp "$TU/auto.json" "$KAT/modele/auto.json"
 cp "$TU/build_map.py" "$KAT/bin/build_map.py"
 cp "$TU/mapa-serwer.py" "$KAT/bin/mapa-serwer.py"
 cp "$TU/aktualizuj.sh" "$KAT/bin/aktualizuj.sh"
+cp "$TU/zdrowie.sh" "$KAT/bin/zdrowie.sh"
 cp "$TU/kafelki.sh" "$KAT/bin/kafelki.sh"
 cp "$TU/dem.py" "$KAT/bin/dem.py"
 cp "$TU/pusta_woda.py" "$KAT/bin/pusta_woda.py"
-chmod +x "$KAT/bin/aktualizuj.sh" "$KAT/bin/kafelki.sh"
+chmod +x "$KAT/bin/aktualizuj.sh" "$KAT/bin/kafelki.sh" "$KAT/bin/zdrowie.sh"
 # Ustawienia budowy; zmieniasz w $KAT/obszar.env (np. MAPA_DODATKOWE, MAPA_BUDYNKI).
 if [ ! -s "$KAT/obszar.env" ]; then
-  printf 'OBSZAR=%s\nPAMIEC=%s\n' "$OBSZAR" "$PAMIEC" > "$KAT/obszar.env"
+  printf 'OBSZAR=%s\nPAMIEC=%s\nPAMIEC_IMPORT=%s\n' "$OBSZAR" "$PAMIEC" "$PAMIEC_IMPORT" > "$KAT/obszar.env"
 fi
 grep -q '^JAVA21=' "$KAT/obszar.env" || printf 'JAVA21=%s\n' "$JAVA21" >> "$KAT/obszar.env"
 grep -q '^MAPA_DODATKOWE=' "$KAT/obszar.env" || cat >> "$KAT/obszar.env" <<'ENV'
@@ -86,7 +89,7 @@ After=network.target
 [Service]
 WorkingDirectory=$KAT
 EnvironmentFile=$KAT/obszar.env
-ExecStart=/bin/sh -c 'exec java -Xmx\${PAMIEC} -Xms1g -jar $KAT/graphhopper-web.jar server $KAT/config.yml'
+ExecStart=/bin/sh -c 'exec java -Xmx\${PAMIEC} -Xms1g -XX:+ExitOnOutOfMemoryError -Xlog:gc:file=/var/log/nt1100-gc.log:time,uptime:filecount=3,filesize=5m -jar $KAT/graphhopper-web.jar server $KAT/config.yml'
 Restart=always
 RestartSec=10
 
@@ -112,6 +115,8 @@ cat > /etc/cron.d/nt1100-trasy <<CRON
 15 3 2 * * root $KAT/bin/aktualizuj.sh >> /var/log/nt1100-trasy.log 2>&1
 # codziennie: nowe skrypty i przebudowa mapy na kartę, gdy zmienił się jej format (bez pobierania OSM)
 45 4 * * * root $KAT/bin/aktualizuj.sh --sprawdz >> /var/log/nt1100-trasy.log 2>&1
+# 1.7.17: co minutę żywotność silnika (restart zawieszonej JVM po 3 minutach ciszy; patrz zdrowie.sh)
+* * * * * root $KAT/bin/zdrowie.sh
 CRON
 
 # 1.7.14: dziennik systemowy krótko (dane z zapytań, np. współrzędne w logach silnika i pośredników, nie leżą tygodniami): 7 dni i 100 MB

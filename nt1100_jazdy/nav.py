@@ -53,6 +53,10 @@ MAP_FILE = re.compile(r"c_-?\d+_-?\d+\.ntt|g_-?\d+_-?\d+\.ntg|a_-?\d+_-?\d+\.nta
                       r"|l[1-4]_-?\d+_-?\d+\.ntt|n_-?\d+_-?\d+\.ntn|h_-?\d+_-?\d+\.nth")
 # części mapy obok kwadratów: graf tras (mapa 3) i adresy (mapa 4)
 GH_TIMEOUT_MS = 20000   # 1.5.46 (e5): bezpiecznik jednego zapytania do silnika tras
+# 1.7.16: ile zapytań naraz idzie do silnika (kontener ma 4 vCPU; plan × gh_mix potrafił wysłać do 16 równocześnie, pętle i alternatywy są najdroższe).
+# Zmierzone 30.11: zwykła trasa ok. 0,29 s CPU, przepustowość rośnie do 3 równoległych i nasyca się przy 4 (ok. 14 zapytań/s). Zmiana: NT1100_GH_ROWNOLEGLE.
+GH_ROWNOLEGLE = max(1, int(os.environ.get("NT1100_GH_ROWNOLEGLE") or 3))
+GH_SEM = threading.BoundedSemaphore(GH_ROWNOLEGLE)
 MAP_EXTRA = ("graph", "addr", "lod1", "lod2", "lod3", "lod4", "znaki", "wys", "siec")   # 1.5.41: części mapy 6 (ekran 2.3.0); 1.5.47: + siec (mapa 7, ekran 2.8.0)
 WX_CACHE = {}  # (lat, lon) zaokrąglone do 0,1° -> (czas, prognoza Open-Meteo)
 WX_LOCK = threading.Lock()
@@ -829,10 +833,18 @@ class Nav:
             "go_variant": "szybko" if s.get("vehicle") == "auto" else (s.get("default_variant") or "kreto"),
             "curvy": curvy_sliders(s.get("curvy")),
             "curvy_levels": curvy_levels(s.get("curvy_levels") or CURVY_LEVELS_DEFAULT),
-            "avoid": s.get("avoid") if isinstance(s.get("avoid"), list) else ["gruntowe", "platne"],
+            # 1.7.17 (Adrian 30.11): motocykl domyślnie NIE omija płatnych dróg (omijanie płatnych wydłużało „Najszybciej” o 50–70%); zapisane ustawienie ma pierwszeństwo
+            "avoid": s.get("avoid") if isinstance(s.get("avoid"), list) else ["gruntowe"],
+            # 1.7.16: w samochodzie domyślnie tylko gruntowe (płatne drogi i autostrady dozwolone); motocykl zostaje przy „avoid”
+            "avoid_auto": s.get("avoid_auto") if isinstance(s.get("avoid_auto"), list) else ["gruntowe"],
             "home": s.get("home") if isinstance(s.get("home"), dict) else None,
             "fav": [f for f in s.get("fav") if isinstance(f, dict)][:FAV_MAX] if isinstance(s.get("fav"), list) else [],
         }
+
+    @staticmethod
+    def avoid_default(s):
+        """Domyślne omijanie dla trybu pojazdu z ustawień s (wynik settings()): auto -> avoid_auto, inaczej avoid."""
+        return list(s["avoid_auto"] if s.get("vehicle") == "auto" else s["avoid"])
 
     # ---- lista tras
     def index(self):
@@ -1215,6 +1227,24 @@ class Nav:
                     out[k] = v
         return out or None
 
+    _EV = {"t": 0.0, "v": frozenset()}
+
+    def engine_ev(self):
+        """Nazwy encoded values grafu silnika (z /info, pamiętane 10 min; pusty zbiór, gdy silnik nie odpowiada). Pozwala używać w modelu tylko tego,
+        co graf ma: np. `urban_density` pojawia się dopiero po pełnym imporcie z nowym config.yml (miesięczna aktualizacja)."""
+        now = time.time()
+        if now - self._EV["t"] < 600:
+            return self._EV["v"]
+        url = self.settings()["engine_url"]
+        ev = frozenset()
+        if url:
+            try:
+                ev = frozenset((http_json(url + "/info", timeout=4).get("encoded_values") or {}).keys())
+            except Exception:
+                ev = frozenset()
+        self._EV["t"], self._EV["v"] = (now if ev or not url else now - 540), ev     # puste: ponów za ok. minutę
+        return ev
+
     def gh_custom_model(self, variant, avoid, levels=None):
         lv = levels or {}
 
@@ -1232,34 +1262,72 @@ class Nav:
             sl = self.settings()["curvy"][variant]
             g, z = sl["glowne"] / 100.0, sl["zakrety"] / 100.0
             straight = round(1 - 0.65 * z, 3)
+            prim = round(1 - 0.5 * g, 3)
+            c97, c90 = straight, min(1.0, round(straight + 0.2, 3))
+            if variant == "bardzo":
+                # 1.7.17: pomiar 30.11 na 36 trasach: „kręto” i „bardzo” różniły się o 0,2% dystansu (mediana); teraz „bardzo” mocniej karze proste i drogi główne
+                c97, c90, prim = round(straight * 0.6, 3), round(min(1.0, straight * 0.6 + 0.25), 3), round(prim * 0.7, 3)
             pr += [{"if": "road_class == MOTORWAY", "multiply_by": str(round(max(0.05, 1 - 0.9 * g), 3))},
                    {"else_if": "road_class == TRUNK", "multiply_by": str(round(max(0.05, 1 - 0.8 * g), 3))},
-                   {"else_if": "road_class == PRIMARY", "multiply_by": str(round(1 - 0.5 * g, 3))},
-                   {"if": "curvature > 0.97", "multiply_by": str(straight)},
-                   {"else_if": "curvature > 0.9", "multiply_by": str(min(1.0, round(straight + 0.2, 3)))}]
+                   {"else_if": "road_class == PRIMARY", "multiply_by": str(prim)},
+                   {"if": "curvature > 0.97", "multiply_by": str(c97)},
+                   {"else_if": "curvature > 0.9", "multiply_by": str(c90)}]
             if variant == "bardzo":
-                pr.append({"if": "road_class == SECONDARY", "multiply_by": "0.8"})
+                pr.append({"if": "road_class == SECONDARY", "multiply_by": "0.6"})
                 pr.append({"if": "road_environment == TUNNEL", "multiply_by": "0.5"})
         # gruntowe: polne i leśne (track, ziemia, trawa, piach); szutrowe: drogi publiczne
         # z nawierzchnią szutrową/utwardzoną, legalne dla motocykla – osobna opcja
         if "gruntowe" in avoid:
-            pr.append({"if": "road_class == TRACK || surface == UNPAVED || surface == DIRT || surface == GROUND || "
-                             "surface == GRASS || surface == SAND", "multiply_by": mul("gruntowe", "0.05")})
+            # 1.7.17: drogi leśne/polne (track) domyślnie całkiem zablokowane. Pomiar 30.11 na silniku: mnożniki 0,05, 0,005 i 0,0005 dawały identyczną trasę
+            # (do 15% pętli po tracku, także brakujące `surface`), a dopiero 0 usuwa tracki bez wydłużenia trasy; punkt startu/celu na tracku przyciąga się wtedy
+            # do najbliższej drogi dozwolonej (do ok. 1 km). Siła ustawiona poziomem (1–5) działa jak dotąd.
+            pr.append({"if": "road_class == TRACK", "multiply_by": mul("gruntowe", "0")})
+            pr.append({"if": "surface == UNPAVED || surface == DIRT || surface == GROUND || surface == GRASS || surface == SAND",
+                       "multiply_by": mul("gruntowe", "0.05")})
         if "szutrowe" in avoid:
             pr.append({"if": "surface == GRAVEL || surface == FINE_GRAVEL || surface == COMPACTED",
                        "multiply_by": mul("szutrowe", "0.1")})
         if "platne" in avoid:
-            pr.append({"if": "toll == ALL || toll == HGV", "multiply_by": mul("platne", "0.1")})
+            # 1.7.16: tylko toll == ALL (płatne dla wszystkich pojazdów). toll == HGV to e-TOLL tylko dla ciężarówek: dla motocykla i auta te odcinki są
+            # darmowe, a stara reguła omijała przez to państwowe odcinki A2/A4 (pomiar 30.11: Wrocław–Katowice 107→177 min, Warszawa–Łódź 79→146 min)
+            pr.append({"if": "toll == ALL", "multiply_by": mul("platne", "0.1")})
         if "autostrady" in avoid:
             pr.append({"if": "road_class == MOTORWAY", "multiply_by": mul("autostrady", "0")})
         if "promy" in avoid:
             pr.append({"if": "road_environment == FERRY", "multiply_by": "0"})
+        # 1.7.17: bruk (kocie łby) i kostka nie są dobrą drogą dla motocykla (pomiar: do 9 km w „bardzo” w Sudetach)
+        pr.append({"if": "surface == COBBLESTONE", "multiply_by": "0.4"})
+        pr.append({"if": "surface == PAVING_STONES", "multiply_by": "0.75"})
         if variant == "szybko":
             di = 70
         else:
             # dluzej 0 = jak najkrócej (70), 100 = długość prawie bez znaczenia (5)
             di = int(round(70 - 0.65 * self.settings()["curvy"][variant]["dluzej"]))
-        return {"priority": pr, "distance_influence": di}
+        out = {"priority": pr, "distance_influence": di}
+        # 1.7.17: prędkości motocykla w zabudowie (GraphHopper 10 nie zna reguł dla Polski: ta sama prędkość w mieście i poza nim). Tylko gdy graf ma
+        # `urban_density` (po imporcie z config.yml z 1.7.17) i tylko w trybie motocykla; limit_to jedynie obniża, więc zgodne z LM.
+        ev = self.engine_ev() if hasattr(self, "engine_ev") else ()
+        if self.settings().get("vehicle") != "auto" and "urban_density" in ev:
+            out["speed"] = [{"if": "urban_density == CITY", "limit_to": "40"},
+                            {"else_if": "urban_density == RESIDENTIAL", "limit_to": "55"}]
+        return out
+
+    def engine_profile(self):
+        """Profil silnika dla bieżącego pojazdu: „auto” (osobny model: bez kar motocykla za ulice mieszkalne),
+        o ile silnik go ma (GET /info, pamiętane 5 min); inaczej „motocykl” jak dotąd (silnik bez przebudowy)."""
+        if self.settings().get("vehicle") != "auto":
+            return "motocykl"
+        c = getattr(self, "_profile_cache", None)
+        now = time.time()
+        if not c or now - c[0] > 300:
+            names = ()
+            try:
+                info = http_json(self.settings()["engine_url"] + "/info", timeout=5)
+                names = tuple(p.get("name") for p in info.get("profiles", []) if isinstance(p, dict))
+            except Exception:
+                names = ()
+            c = self._profile_cache = (now, names)
+        return "auto" if "auto" in c[1] else "motocykl"
 
     def gh_route(self, points, variant, avoid, round_trip_km=None, heading=None, skip=None, seed=None,
                  avoid_segment=None, alternatives=0, levels=None, blocks=None):
@@ -1268,7 +1336,7 @@ class Nav:
         s = self.settings()
         if not s["engine_url"]:
             raise RuntimeError("brak adresu silnika tras w ustawieniach")
-        body = {"points": [[p[1], p[0]] for p in points], "profile": "motocykl", "locale": "pl",
+        body = {"points": [[p[1], p[0]] for p in points], "profile": self.engine_profile(), "locale": "pl",
                 "instructions": True, "points_encoded": False, "calc_points": True, "elevation": False,
                 "details": ["time", "max_speed", "road_class", "surface"], "ch.disable": True,
                 # 1.5.46 (e5, Adrian 9.11): bezpiecznik zapytania – po tylu ms silnik przerywa i zwraca błąd,
@@ -1316,7 +1384,8 @@ class Nav:
             body["alternative_route.max_paths"] = 1 + int(alternatives)
             body["alternative_route.max_weight_factor"] = 1.6
             body["alternative_route.max_share_factor"] = 0.6
-        j = http_json(s["engine_url"] + "/route", body, timeout=GH_TIMEOUT_MS / 1000.0 + 10)
+        with GH_SEM:        # 1.7.16: limit równoległych zapytań (czekanie w kolejce liczy się do czasu odpowiedzi, nie do timeoutu silnika)
+            j = http_json(s["engine_url"] + "/route", body, timeout=GH_TIMEOUT_MS / 1000.0 + 10)
         if not j.get("paths"):
             raise RuntimeError(j.get("message") or "silnik nie zwrócił trasy")
         if alternatives and not round_trip_km:
@@ -1384,6 +1453,42 @@ class Nav:
         return {"pts": pts, "times": times, "instr": instr, "dist_m": dist, "time_s": tsec, "snapped": None,
                 "limits": limits, "leg_m": [int(p["dist_m"]) for p in parts]}
 
+    def gh_round_trip(self, points, variant, avoid, km, heading=None, skip=None, seed=None, avoid_segment=None, levels=None, blocks=None,
+                      tolerance=0.2, budget_s=45.0):
+        """Pętla o zadanej długości (1.7.17). Silnik (round_trip) potrafi odpowiedzieć błędem 400 „Could not find a valid point after 3 tries” (pomiar 30.11:
+        pętle 200 km z Wisły i Kłodzka) albo oddać pętlę o długości daleko od zamówionej (50 km → 48–106 km, 200 → 238). Dlatego do 4 prób z innym seedem
+        i kierunkiem (+90° za każdą próbą) oraz poprawką długości zamówienia; wynik w granicach `tolerance` kończy próby, w przeciwnym razie
+        zwracamy najlepszy; przy samych błędach jedna próba z krótszą pętlą (75%), a gdy i ona zawiedzie, ostatni błąd."""
+        t0 = time.time()
+        zam = float(km)
+        best, best_dev, last_err = None, None, None
+        seed = int(time.time()) % 1000 if seed is None else int(seed)
+        for k in range(4):
+            if k and time.time() - t0 > budget_s:
+                break
+            h = None if heading is None else (heading + 90 * k) % 360
+            try:
+                r = self.gh_route(points, variant, avoid, zam, h, skip, (seed + 37 * k) % 1000, avoid_segment, levels=levels, blocks=blocks)
+            except (RuntimeError, urllib.error.HTTPError, urllib.error.URLError, OSError) as e:
+                last_err = e
+                continue
+            got = (r.get("dist_m") or 0) / 1000.0
+            dev = abs(got - km) / km if got else 9.9
+            if best is None or dev < best_dev:
+                best, best_dev = r, dev
+            if dev <= tolerance:
+                return r
+            if got:     # następne zamówienie skorygowane o proporcję, w granicach 0,5–1,5 oryginału
+                zam = max(0.5 * km, min(1.5 * km, zam * km / got))
+        if best is not None:
+            return best
+        if km > 40 and time.time() - t0 <= budget_s + 20:
+            try:
+                return self.gh_route(points, variant, avoid, round(km * 0.75, 1), heading, skip, (seed + 211) % 1000, avoid_segment, levels=levels, blocks=blocks)
+            except (RuntimeError, urllib.error.HTTPError, urllib.error.URLError, OSError) as e:
+                last_err = e
+        raise last_err if last_err else RuntimeError("silnik nie policzył pętli")
+
     def plan(self, points, variants=None, avoid=None, name="", round_trip_km=None, heading=None, with_weather=False,
              legs=None, skip=None, round_trip_min=None, avoid_segment=None, alt_index=0, levels=None, blocks=None):
         """Warianty tras przez punkty [{lat, lon, name}]; zwraca listę tras
@@ -1399,7 +1504,7 @@ class Nav:
             points = points[:1]
             legs = None
         seed = int(time.time()) % 1000
-        avoid = avoid if avoid is not None else s["avoid"]
+        avoid = avoid if avoid is not None else self.avoid_default(s)
         variants = list(variants or [v for v, _ in VARIANTS])
         if legs and not round_trip_km and len(legs) == len(points) - 1 and MIX[0] not in variants:
             variants.append(MIX[0])
@@ -1427,8 +1532,11 @@ class Nav:
                 if len(rs) <= alt_index:
                     raise RuntimeError("silnik nie znalazł innej drogi")
                 r = rs[alt_index]
+            elif round_trip_km:
+                r = self.gh_round_trip([(p["lat"], p["lon"]) for p in points], v, avoid, round_trip_km, heading, skip, seed,
+                                       avoid_segment, levels, blocks)
             else:
-                r = self.gh_route([(p["lat"], p["lon"]) for p in points], v, avoid, round_trip_km, heading, skip, seed,
+                r = self.gh_route([(p["lat"], p["lon"]) for p in points], v, avoid, None, heading, skip, seed,
                                   avoid_segment, levels=levels, blocks=blocks)
             wps = []
             for k, p in enumerate(points[1:] if not (round_trip_km or round_trip_min) else []):
@@ -1522,7 +1630,7 @@ class Nav:
         if skip_waypoint and len(remaining) > 1:
             remaining = remaining[1:]
         points = [{"lat": lat, "lon": lon, "name": "pozycja"}]
-        avoid = list(route.get("avoid") or self.settings()["avoid"])
+        avoid = list(route.get("avoid") or self.avoid_default(self.settings()))
         if avoid_km:
             # omiń następne km: punkt pośredni za omijanym odcinkiem, a sam odcinek
             # jako obszar zakazany (prostokąty wokół trasy)
@@ -1597,7 +1705,7 @@ class Nav:
             v = cur
         else:
             v, alt = cur, 1
-        avoid = list(route.get("avoid") or self.settings()["avoid"])
+        avoid = list(route.get("avoid") or self.avoid_default(self.settings()))
         t0 = time.time()
         now_m = route["dist_m"] - cum[i]
         cur_tr, jam = None, None
@@ -1765,7 +1873,7 @@ class Nav:
                 while j < len(pts) - 1 and cum[j] - cum[jp] < 300:
                     j += 1
                 legs = [(lat, lon), target] + ([pts[j]] if j < len(pts) - 1 else [])
-                r = self.gh_route(legs, "szybko", list(route.get("avoid") or self.settings()["avoid"]), heading=heading,
+                r = self.gh_route(legs, "szybko", list(route.get("avoid") or self.avoid_default(self.settings())), heading=heading,
                                   levels=route.get("avoid_lvl"))
                 head = list(r["pts"])
                 tail = pts[j + 1:]
@@ -1794,7 +1902,7 @@ class Nav:
         s = self.settings()
         routes, errors = self.plan([{"lat": lat, "lon": lon, "name": "pozycja"},
                                     {"lat": target[0], "lon": target[1], "name": name}],
-                                   [s["go_variant"]], s["avoid"], "→ " + name, heading=heading, with_weather=True)
+                                   [s["go_variant"]], self.avoid_default(s), "→ " + name, heading=heading, with_weather=True)
         if not routes:
             raise RuntimeError(errors.get(s["go_variant"]) or "silnik tras nie odpowiedział")
         rid = self.store_route(routes[0], True)

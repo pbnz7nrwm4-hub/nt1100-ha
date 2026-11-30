@@ -131,10 +131,21 @@ class Graph:
         return best, bd
 
 
-def params(variant="szybko", avoid=(), curvy=None):
-    """Ustawienia liczenia jak w dodatku: curvy = settings()["curvy"] (suwaki 0–100)."""
+# siła unikania 1..5 z ekranu: ten sam mnożnik co w dodatku (nav.AVOID_LVL) i na ekranie (groute.cpp avoidFactor)
+AVOID_LVL = {1: 0.8, 2: 0.5, 3: 0.25, 4: 0.1, 5: 0.02}
+
+
+def params(variant="szybko", avoid=(), curvy=None, levels=None):
+    """Ustawienia liczenia jak w dodatku: curvy = settings()["curvy"] (suwaki 0–100); levels = {nazwa: 1..5}."""
     variant = variant if variant in VARIANTS else "szybko"
-    p = {"variant": variant, "avoid": set(a for a in (avoid or ()) if a in AVOID)}
+    p = {"variant": variant, "avoid": set(a for a in (avoid or ()) if a in AVOID), "lvl": {}}
+    for k, v in (levels or {}).items():
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            continue
+        if k in AVOID and 1 <= v <= 5:
+            p["lvl"][k] = v
     if variant == "szybko":
         p["di"] = 70
     else:
@@ -167,15 +178,23 @@ def priority(e, p):
                 pr *= 0.8
             if e.flags & G_TUNNEL:
                 pr *= 0.5
-    av = p["avoid"]
+    av, lv = p["avoid"], p.get("lvl") or {}
+
+    def mul(name, default):
+        l = lv.get(name)
+        if not l:
+            return default
+        if name == "autostrady" and l >= 5:
+            return 0.0
+        return AVOID_LVL[l]
     if "gruntowe" in av and (e.cls == 9 or e.surf == S_DIRT):
-        pr *= 0.05
+        pr *= mul("gruntowe", 0.05)
     if "szutrowe" in av and e.surf == S_GRAVEL:
-        pr *= 0.1
+        pr *= mul("szutrowe", 0.1)
     if "platne" in av and e.flags & G_TOLL:
-        pr *= 0.1
+        pr *= mul("platne", 0.1)
     if "autostrady" in av and rc == 1:
-        pr = 0.0
+        pr *= mul("autostrady", 0.0)
     # promy: graf nie ma przepraw promowych, więc offline zawsze omijane
     return pr
 
@@ -200,9 +219,9 @@ def allowed(cell, node, way_in, e):
     return True
 
 
-def route(graph, start, goal, variant="szybko", avoid=(), curvy=None):
+def route(graph, start, goal, variant="szybko", avoid=(), curvy=None, levels=None):
     """Trasa offline z punktu start do goal (lat, lon). Zwraca dict albo None (nie ma drogi)."""
-    p = params(variant, avoid, curvy)
+    p = params(variant, avoid, curvy, levels)
     s, ds = graph.nearest(start)
     t, dt = graph.nearest(goal)
     if s is None or t is None:

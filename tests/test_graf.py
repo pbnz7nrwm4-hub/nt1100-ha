@@ -250,6 +250,21 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(self.ways(self.go(A, B, avoid=["autostrady"])), [11])
         self.assertEqual(self.ways(self.go(A, B, avoid=["platne"])), [11])
 
+    def test_avoid_levels_same_as_addon(self):
+        # siła unikania 1..5 z ekranu: te same mnożniki co w dodatku (nav.Nav.AVOID_LVL)
+        self.assertEqual(graf.AVOID_LVL, nav.Nav.AVOID_LVL)
+        self.assertEqual(graf.params("szybko", ["platne"], self.curvy, {"platne": 5})["lvl"], {"platne": 5})
+        # śmieci pominięte
+        self.assertEqual(graf.params("szybko", ["platne"], self.curvy, {"platne": "x", "zle": 3, "promy": 9})["lvl"], {})
+        # płatne słabo (1) – autostrada nadal wygrywa, mocno (5) – droga wojewódzka, bez siły jak dotąd (×0,1)
+        slaba = graf.route(self.g, A, B, "szybko", ["platne"], self.curvy, {"platne": 1})
+        self.assertEqual(self.ways(slaba), [10])
+        mocna = graf.route(self.g, A, B, "szybko", ["platne"], self.curvy, {"platne": 5})
+        self.assertEqual(self.ways(mocna), [11])
+        self.assertEqual(self.ways(self.go(A, B, avoid=["platne"])), [11])
+        # autostrady na 5 = zakaz
+        self.assertEqual(self.ways(graf.route(self.g, A, B, "szybko", ["autostrady"], self.curvy, {"autostrady": 5})), [11])
+
     def test_curvy_prefers_bends(self):
         self.assertEqual(self.ways(self.go(A, B, "kreto", ["autostrady"])), [12])
         self.assertEqual(self.ways(self.go(A, B, "bardzo")), [12])

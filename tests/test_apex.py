@@ -62,9 +62,10 @@ def axml(pakiet, vc, vn, utf8):
 def apk(pakiet="pl.nt1100", vc=2, vn="0.2.0", utf8=True, manifest=True):
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
+        # stały znacznik czasu: dwa wywołania apk() w różnych sekundach dają te same bajty (wcześniej test bywał losowo czerwony)
         if manifest:
-            z.writestr("AndroidManifest.xml", axml(pakiet, vc, vn, utf8))
-        z.writestr("classes.dex", b"dex" * 1000)
+            z.writestr(zipfile.ZipInfo("AndroidManifest.xml", (2026, 1, 1, 0, 0, 0)), axml(pakiet, vc, vn, utf8))
+        z.writestr(zipfile.ZipInfo("classes.dex", (2026, 1, 1, 0, 0, 0)), b"dex" * 1000)
     return b.getvalue()
 
 
@@ -400,6 +401,9 @@ class Apex(unittest.TestCase):
             # kopia tras: zapis (JSON), odczyt najnowszej, limit 10, zły JSON
             self.assertEqual(self.zadaj("GET", "/api/nav/apex/kopia", naglowki=K)[0], 404)
             self.assertEqual(self.zadaj("POST", "/api/nav/apex/kopia", b"nie json", K)[0], 400)
+            # puste kopie (null, {}, []) nie wypierają dobrych; promień nan odrzucony
+            for pusta in (b"null", b"{}", b"[]"):
+                self.assertEqual(self.zadaj("POST", "/api/nav/apex/kopia", pusta, K)[0], 400)
             for i in range(12):
                 s, j = self.js("POST", "/api/nav/apex/kopia", json.dumps({"ulubione": [i]}).encode(), K)
                 self.assertEqual(s, 200)
@@ -414,6 +418,7 @@ class Apex(unittest.TestCase):
             self.js("POST", "/api/apex/ustawienia", {"googlePlacesKey": "gp-key", "placesLimitDobowy": 3}, G)
             self.assertTrue(self.js("GET", "/api/nav/apex/config", naglowki=K)[1]["paliwo"])
             self.assertEqual(self.zadaj("GET", "/api/nav/apex/paliwo?lat=x&lon=19", naglowki=K)[0], 400)
+            self.assertEqual(self.zadaj("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=nan", naglowki=K)[0], 400)
             s, j = self.js("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=10000", naglowki=K)
             self.assertEqual(s, 200)
             self.assertEqual(j["stacje"][0]["ceny"], [{"typ": "DIESEL", "cena": 6.19, "waluta": "PLN", "czas": "2026-11-28T10:00:00Z"}])
@@ -733,6 +738,24 @@ class ZakladkaKoledzy(unittest.TestCase):
             self.assertNotIn(fragment, self.HTML, fragment)
         self.assertIn("zakładka „Koledzy”", self.HTML)
         self.assertIn('id="qr"', self.HTML)            # QR kluczy Stacji dla własnego tabletu zostaje
+
+
+class CoBudowane(unittest.TestCase):
+    """1.4.17: karta „Budowa map” pokazuje, co zawiera trwająca budowa (profil, drzewa MB, wersja skryptów) z pola `budowa` w status.json agenta."""
+    HTML = open(os.path.join(HERE, "..", "stacja", "www", "apex.html"), encoding="utf-8").read()
+
+    def test_karta_pokazuje_pola_budowa(self):
+        a = self.HTML.index("function budowaCo(c){")
+        fn = self.HTML[a:self.HTML.index("function budowaKarta(){")]
+        for fragment in ("skrypty_commit", "skrypty_ref", "drzewa_las_mb", "dodatki_wylaczone", "profil_zamrozony", "ciekawe", "c.poi", "c.budynki"):
+            self.assertIn(fragment, fn, fragment)
+        self.assertIn("g.budowa?budowaCo(g.budowa):", self.HTML)            # tylko gdy agent podaje pole (budowa w toku)
+
+    def test_stan_agenta_przechodzi_w_calosci(self):
+        # mapy_stan przekazuje status.json agenta bez wycinania pól, więc „budowa” z agenta dociera do karty
+        with open(os.path.join(HERE, "..", "stacja", "apex.py"), encoding="utf-8") as f:
+            kod = f.read()
+        self.assertIn('out["agent"] = json.loads(f.read(256 << 10))', kod)
 
 
 class JedenAdresAgenta(unittest.TestCase):

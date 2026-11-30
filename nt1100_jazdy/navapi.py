@@ -242,10 +242,11 @@ def drive_check(now=None):
     if tr is None:
         drive_set(status="brak klucza TomTom ani HERE (Ustawienia nawigacji)")
         return "brak klucza"
-    big = [x for x in tr["incidents"] if x["delay_s"] >= 60]
+    big = [x for x in tr["incidents"] if x["delay_s"] >= 60 or x.get("closed")]   # zamknięcie liczy się bez opóźnienia (jak w alternatives)
     delay = sum(x["delay_s"] for x in big)
+    zamk = any(x.get("closed") for x in big)
     hhmm = time.strftime("%H:%M", time.localtime(now))
-    if delay < NAV.settings()["car_alert_min"] * 60:
+    if delay < NAV.settings()["car_alert_min"] * 60 and not zamk:
         drive_set(status="%s: bez korków na trasie przed Tobą" % hhmm + (" (opóźnienie %d min)" % round(delay / 60) if delay >= 60 else ""))
         return "ok"
     first = min(big, key=lambda x: x["km"])
@@ -268,7 +269,7 @@ def drive_check(now=None):
     if len(points) < 2 or (points[-1]["lat"], points[-1]["lon"]) != (end[0], end[1]):
         points.append({"lat": end[0], "lon": end[1], "name": "cel"})
     jam = route["pts"][k0:k1 + 1] if k1 - k0 >= 1 else []
-    routes, errors = NAV.plan(points, ["szybko"], route.get("avoid") or NAV.settings()["avoid"],
+    routes, errors = NAV.plan(points, ["szybko"], route.get("avoid") or NAV.avoid_default(NAV.settings()),
                               ("objazd: " + d["name"])[:40], skip=route.get("skip"), avoid_segment=jam, levels=route.get("avoid_lvl"))
     rest_s = route.get("time_s", 0) * (1 - route["cum"][i] / max(1.0, route["dist_m"])) + delay
     alert = {"rid": rid, "abs_km": route["cum"][first["idx"]] / 1000.0, "delay_s": delay, "t": int(now)}
@@ -279,15 +280,19 @@ def drive_check(now=None):
         tr2 = NAV.traffic(alt_id, pos["lat"], pos["lon"]) or {"incidents": []}
         alt_s = alt.get("time_s", 0) + sum(x["delay_s"] for x in tr2["incidents"] if x["delay_s"] >= 60)
         save = rest_s - alt_s
-        if save >= DRIVE_SAVE_S:
+        if save >= DRIVE_SAVE_S or zamk:   # przy zamkniętej drodze objazd wysyłamy zawsze (nie ma czego porównywać)
             link = gpx_link(alt_id)
             alert.update(alt=alt_id, save_s=int(save))
             d = drive() or d
             drive_set(rids=(d.get("rids") or [])[-3:] + [alt_id], alert=alert,
-                      status="%s: korek %d min %s – objazd szybszy o %d min (wysłany)" % (hhmm, round(delay / 60), where, round(save / 60)))
-            SRV.send_notification("Korek %d min %s" % (round(delay / 60), where),
-                                  "Objazd szybszy o ok. %d min (%s km). Dotknij, żeby otworzyć nową trasę, i wybierz „Otwórz w OsmAnd”."
-                                  % (round(save / 60), round(alt["dist_m"] / 1000)),
+                      status=("%s: zamknięta droga %s – objazd wysłany" % (hhmm, where)) if zamk and save < DRIVE_SAVE_S
+                      else "%s: korek %d min %s – objazd szybszy o %d min (wysłany)" % (hhmm, round(delay / 60), where, round(save / 60)))
+            tytul = ("Zamknięta droga %s" % where) if zamk and not delay else "Korek %d min %s" % (round(delay / 60), where)
+            tresc = ("Objazd (%s km). Dotknij, żeby otworzyć nową trasę, i wybierz „Otwórz w OsmAnd”." % round(alt["dist_m"] / 1000)) \
+                if zamk and save < DRIVE_SAVE_S else \
+                ("Objazd szybszy o ok. %d min (%s km). Dotknij, żeby otworzyć nową trasę, i wybierz „Otwórz w OsmAnd”."
+                 % (round(save / 60), round(alt["dist_m"] / 1000)))
+            SRV.send_notification(tytul, tresc,
                                   tag="nt1100_korek", url=link or None, link_text="Otwórz nową trasę")
             return "objazd"
         NAV.delete_route(alt_id)
@@ -367,6 +372,11 @@ def nav_settings_apply(j):
         if not isinstance(a, list) or any(x not in nav.AVOID for x in a):
             return "zle omijanie"
         cur["avoid"] = a
+    if "avoid_auto" in j:      # 1.7.16: omijanie dla trybu auto (domyślnie tylko gruntowe)
+        a = j["avoid_auto"]
+        if not isinstance(a, list) or any(x not in nav.AVOID for x in a):
+            return "zle omijanie (auto)"
+        cur["avoid_auto"] = a
     if "home" in j:
         h = j["home"]
         if h is None:
@@ -504,7 +514,7 @@ def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=N
     s = NAV.settings()
     mid = [{"lat": p["lat"], "lon": p["lon"], "name": str(p.get("name") or "")[:40]} for p in (via or [])][:8]
     v = variant or s["go_variant"]
-    av = [a for a in avoid if a in graf.AVOID] if isinstance(avoid, list) else s["avoid"]
+    av = [a for a in avoid if a in graf.AVOID] if isinstance(avoid, list) else NAV.avoid_default(s)
     stops = [start] + mid + [{"lat": place["lat"], "lon": place["lon"], "name": place["name"]}]
     leg_names = [x for x in (legs or []) if x in [k for k, _ in nav.VARIANTS]]
     if leg_names and len(leg_names) == len(stops) - 1:
@@ -727,9 +737,14 @@ def page_get(h, path, q):
             if not NAV.graph.available():
                 return h.send(200, {"ok": False, "error": "mapa bez grafu tras (potrzebna mapa w wersji 3)"}) or True
             s = NAV.settings()
-            avoid = [x for x in q.get("avoid", ",".join(s["avoid"])).split(",") if x]
+            avoid = [x for x in q.get("avoid", ",".join(NAV.avoid_default(s))).split(",") if x]
             t0 = time.time()
-            r = graf.route(NAV.graph, tuple(a), tuple(b), q.get("variant") or s["go_variant"], avoid, s["curvy"])
+            lvl = {}
+            for part in q.get("lvl", "").split(","):   # lvl=platne:5,autostrady:2 (siła unikania z ekranu)
+                k, _, v = part.partition(":")
+                if v.strip().isdigit():
+                    lvl[k.strip()] = int(v)
+            r = graf.route(NAV.graph, tuple(a), tuple(b), q.get("variant") or s["go_variant"], avoid, s["curvy"], lvl)
             if not r:
                 return h.send(200, {"ok": False, "error": "brak drogi w grafie"}) or True
             pts = graf.geometry(NAV.graph, NAV.map, r)
@@ -1003,7 +1018,7 @@ def home_state(which):
 
 
 def screen_offline_settings(s):
-    return {"variant": s["go_variant"], "avoid": s["avoid"], "curvy": s["curvy"],
+    return {"variant": s["go_variant"], "avoid": NAV.avoid_default(s), "curvy": s["curvy"],
             "fav": [{"name": f.get("name") or "", "lat": f["lat"], "lon": f["lon"]} for f in s["fav"]
                     if isinstance(f.get("lat"), (int, float)) and isinstance(f.get("lon"), (int, float))]}
 
@@ -1362,7 +1377,7 @@ def goto_kolega(j):
             mid.append({"lat": SRV.num(p[0]), "lon": SRV.num(p[1]), "name": str(p[2])[:40] if len(p) > 2 else ""})
     names = [k for k, _ in nav.VARIANTS]
     v = j.get("variant") if j.get("variant") in names else s["go_variant"]
-    av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else s["avoid"]
+    av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.avoid_default(s)
     stops = [start] + mid + [{"lat": place["lat"], "lon": place["lon"], "name": place["name"]}]
     leg_names = [x for x in (j.get("legs") or []) if x in names] if isinstance(j.get("legs"), list) else []
     if leg_names and len(leg_names) == len(stops) - 1:
@@ -1391,7 +1406,7 @@ def loop_kolega(j):
         raise ValueError("czas pętli 30 min – 8 h")
     names = [x for x, _ in nav.VARIANTS]
     variants = [x for x in (j.get("variants") or []) if x in names][:3] or ["lekko", "kreto", "bardzo"]
-    av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.settings()["avoid"]
+    av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.avoid_default(NAV.settings())
     routes, errors = NAV.plan([{"lat": lat, "lon": lon, "name": "Pętla"}], variants, av, "Pętla", km, SRV.num(j.get("heading")),
                               with_weather=False, round_trip_min=mins, levels=nav.Nav.avoid_levels(j.get("avoid_lvl")))
     return [dict(route_summary(r, True, True), variant=r.get("variant")) for r in routes], errors
@@ -1770,7 +1785,7 @@ def screen_post(h, path, q, body):
                 return h.send(400, {"ok": False, "error": "czas pętli 30 min – 8 h"}) or True
             names = [x for x, _ in nav.VARIANTS]
             variants = [v for v in (j.get("variants") or []) if v in names][:3] or ["lekko", "kreto", "bardzo"]
-            av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.settings()["avoid"]
+            av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.avoid_default(NAV.settings())
             heading = SRV.num(j.get("heading"))
             routes, errors = NAV.plan([{"lat": lat, "lon": lon, "name": "Pętla"}], variants, av, "Pętla", km, heading,
                                       with_weather=False, round_trip_min=mins, levels=nav.Nav.avoid_levels(j.get("avoid_lvl")))

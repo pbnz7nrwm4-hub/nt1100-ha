@@ -686,10 +686,29 @@ Od 1.7.14 klucz kolegi nie obsługuje `GET /api/nav/search` ani `GET /api/nav/go
 `POST /api/nav/search {"q","lat","lon"}`, trasa to `POST /api/nav/goto` z treścią JSON. Silnik tras (`silnik-tras/config.yml`) nie loguje już zapytań o trasę ze
 współrzędnymi (RouteResource: WARN; wchodzi po restarcie usługi `nt1100-trasy`), a instalatory ustawiają dziennik systemowy na 7 dni / 100 MB.
 
-## Skręty z silnika tras po regułach kąta z ekranu (1.7.15)
+## Skręty z silnika tras po regułach kąta z ekranu (1.7.18)
 
 Wskazówki z silnika tras (GraphHopper) przechodzą przez `refine_turns` w `nav.py`: reguły z `groute.cpp` (firmware, commit 3c38049; Adrian i Paweł 30.11,
 fałszywe i powtórzone skręty): kąt przy samym węźle (25 m), szerokie okno 15–60 m tylko wygasza małe skoki kształtu, lekki skręt poniżej 20° znika, ta sama ulica
 łagodnie zakręcająca (poniżej 45°) nie jest skrętem, a rodzaj skrętu wynika z kąta przy węźle (progi 45/120/165°; przeciwny kierunek niż w silniku: zostaje
 wskazówka silnika). Ronda, „trzymaj się” (rozwidlenia), zawracanie, punkty, prom i meta bez zmian. Bez topologii grafu nie znamy dróg odchodzących w bok, więc reguły
 oparte na sąsiednich drogach (np. `others == 0`, `closeOthers`) nie są przeniesione; to przybliżenie z kształtu trasy i nazw ulic, nie ten sam kod.
+## Auto: własne omijanie, limit zapytań do silnika (1.7.16)
+
+- **Tryb auto ma własne domyślne omijanie** (`avoid_auto`, domyślnie tylko `gruntowe`): „najszybciej” w samochodzie nie omija już płatnych dróg i autostrad. Motocykl zostaje przy `avoid` (domyślnie gruntowe + płatne). Ustawienie: `POST /api/nav/settings {"avoid_auto": [...]}`.
+  Własne omijanie wysłane w zapytaniu (`avoid`) i omijanie zapisane w trasie mają pierwszeństwo, jak dotąd.
+- **Limit równoległych zapytań do silnika tras: 3** (`NT1100_GH_ROWNOLEGLE`). Pomiar 30.11: zwykła trasa ok. 0,29 s CPU, przepustowość rośnie do 3 równoległych i nasyca się przy 4 vCPU (ok. 14 zapytań/s); `plan` × `gh_mix` mógł wysłać do 16 naraz.
+- **Nie zmieniono:** `heading` przy reroute. Test na żywym silniku (30.11) pokazał, że `heading` jest przyjmowany, ale nie zmienia trasy (zarówno z LM, jak i z `lm.disable`, także z `heading_penalty` 3000), więc samo jego wysyłanie niczego by nie naprawiło.
+- **Omijanie płatnych (`platne`) nie obejmuje już `toll == HGV`** (e-TOLL tylko dla ciężarówek): dla motocykla i auta te odcinki są darmowe. Wcześniej reguła omijała też państwowe odcinki A2/A4, co na zmierzonych trasach dawało od +66% do +84% czasu (Wrocław–Katowice 107 → 177 min, Warszawa–Łódź 79 → 146 min). Płatne dla wszystkich (`toll == ALL`, np. część A4 Katowice–Kraków, A1) nadal są omijane.
+
+## Poprawki trasy z audytu silnika (1.7.17)
+
+Zmierzone 30.11 na żywym silniku (38 tras × 4 warianty, ok. 500 zapytań). Każda poprawka to osobny PR; ta wersja zbiera je pod jednym numerem.
+- **Motocykl domyślnie nie omija płatnych** (decyzja Adriana 30.11): domyślne omijanie to tylko `gruntowe`. Zapisane ustawienie `avoid` ma pierwszeństwo: jeśli w ustawieniach dodatku jest `platne`, trzeba je odznaczyć. Dla auta osobno `avoid_auto` (1.7.16).
+- **Drogi leśne i polne (`track`) całkowicie zablokowane** w omijaniu gruntowych (wcześniej ×0,05; pomiar: mnożniki 0,05, 0,005 i 0,0005 dawały identyczną trasę, do 15% pętli po tracku, tylko 0 je usuwa, bez wydłużania tras). Punkt startu lub celu leżący na tracku przyciąga się do najbliższej dozwolonej drogi (do ok. 1 km). Siła ustawiona poziomem 1–5 działa jak dotąd. **Bruk i kostka karane** (`COBBLESTONE` ×0,4, `PAVING_STONES` ×0,75).
+- **„Bardzo kręto” wyraźnie kręciej niż „kręto”:** mocniejsza kara za proste odcinki i drogi główne; pomiar na 13 trasach: mediana +13–15% czasu względem „kręto” (wcześniej +1,2%).
+- **Pętle o zadanej długości:** do 4 prób z innym seedem i kierunkiem (+90°) przy błędzie 400 silnika („Could not find a valid point”, pętle 200 km z Wisły i Kłodzka) i korekta zamówienia, gdy długość odbiega o więcej niż 20% (pomiar: 50 km → 48–106 km); przy samych błędach jedna próba z pętlą 75% długości.
+- **Prędkości w zabudowie:** gdy graf silnika ma `urban_density` (po pełnym imporcie z nowym `config.yml`), model motocykla ogranicza prędkość: miasto 40, zabudowa 55 km/h. Dodatek sprawdza w `/info`, czy graf ma ten encoded value, więc do czasu importu nic się nie zmienia. Dla auta bez tych limitów.
+- **Czujnik i alarm silnika tras:** `binary_sensor.nt1100_silnik_tras` (on/off, atrybut `przebudowa`), sprawdzany co minutę; po 3 minutach niedostępności (poza przebudową w kontenerze) powiadomienie, drugie po powrocie. W kontenerze `zdrowie.sh` (cron) restartuje zawieszony silnik.
+- **Nie zrobione:** `motorcycle=no` (GraphHopper 10.0 nie ma `motorcycle_access`: test importu na kopii dał „Unknown encoded value”; wymaga GraphHopper 11), ETA wg krętości (EV `curvature` na krętych odcinkach to 0,88–1,0, bo graf dzieli je na krótkie krawędzie; potrzebne dane z rzeczywistych przejazdów).
+- **Spójność z urządzeniem:** router na urządzeniu (`groute.cpp`, `siec.py`, `graf.py`) liczy po staremu („bardzo kręto”, tracki, bruk): gdy ekran albo telefon liczy sam, wynik może różnić się od dodatku. Wyrównanie wymaga zmiany w firmware i przebudowy mapy.
