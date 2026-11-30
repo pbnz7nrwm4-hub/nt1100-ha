@@ -46,6 +46,21 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Zmiany w 1.8.0 (trasa do wybranego urządzenia, zgłaszanie jazdy)
+
+Zasada: o trasie decyduje Apex, dodatek pomaga i proponuje. Jedno pole „bieżąca trasa” przestało służyć do wszystkiego.
+
+- **Wyślij do urządzenia.** Każdy tablet i telefon z Apex zgłasza się dodatkowi pod swoją nazwą. W planerze „Wyślij” pyta, do którego
+  urządzenia (przy jednym nie pyta). Trasa trafia tylko tam, pojawia się raz, a planer pokazuje: czeka na odbiór, odebrana, pominięta.
+- **Jazda.** Apex zgłasza, którą trasą jedzie, wysyła nową linię po przeliczeniu u siebie i zgłasza koniec. Po 10 minutach ciszy dodatek
+  sam przestaje pilnować. Dwa urządzenia to dwie osobne jazdy.
+- Starsze wersje Apex i ekran 5" działają jak dotąd (pole `route` w `ping`).
+
+Dla programu (klucz ekranu, nie klucz kolegi): `ping?dev=<id>&dn=<nazwa>` zwraca `przesylki: true` i `przesylka` ({id, version, name, km}
+albo null); `POST /api/nav/przesylka` {dev, id, stan: odebrana|pominieta}; `POST /api/nav/jazda` {dev, id, zrodlo, lat, lon} zwraca
+`znana`, a {dev, stan: "koniec"} kończy jazdę; `POST /api/nav/jazda/trasa` {dev, name, pts: [[lat, lon], …]} przyjmuje linię z Apex
+(do 20 000 punktów) i zwraca jej `id`. Planer: `send` i `current` z polem `to` (id urządzenia); lista urządzeń w `routes.devices`.
+
 ## Zmiany w 1.7.10
 
 - Apex liczy **pętlę** najpierw w dodatku (czas albo dystans, kierunek, kilka charakterów naraz: lekko, kręto, bardzo kręto, z ustawieniami unikania dróg); telefon liczy sam dopiero, gdy dodatku nie ma. Nowy adres `POST /api/nav/loop` (klucz ekranu).
