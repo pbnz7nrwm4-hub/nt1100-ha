@@ -646,7 +646,7 @@ def page_get(h, path, q):
             return h.send(200, {"drive": drive(), "phone": phone_entity()}) or True
         if path == "/api/nav/routes":
             lst = NAV.list_routes()
-            lst.update(map=NAV.map_status(), zip=NAV.zip_status(), build=NAV.build_status(), engine=NAV.engine_ok(), screen=NAV.screen_position(),
+            lst.update(devices=devices(), map=NAV.map_status(), zip=NAV.zip_status(), build=NAV.build_status(), engine=NAV.engine_ok(), screen=NAV.screen_position(),
                        settings=NAV.settings(), recent=recent(), variants=nav.VARIANTS, mix=nav.MIX,
                        avoid_all=nav.AVOID, curvy_default=nav.CURVY_DEFAULT,
                        curvy_levels_default=nav.CURVY_LEVELS_DEFAULT)
@@ -864,9 +864,14 @@ def page_post(h, path, q, body):
             route = json.loads(json.dumps(route))
             if j.get("name"):
                 route["name"] = str(j["name"])[:40]
-            rid = NAV.store_route(route, bool(j.get("current", True)), zapisana=True)   # 1.7.12: zapis z planera
-            if j.get("current", True):
+            to = dev_of({"dev": j.get("to")})
+            # 1.8.0: z „to” trasa idzie jako przesyłka do jednego urządzenia i nie staje się „bieżącą trasą” dla wszystkich
+            cur = bool(j.get("current", True)) and not to
+            rid = NAV.store_route(route, cur, zapisana=True)   # 1.7.12: zapis z planera
+            if cur:
                 NAV.note_current(rid)
+            if to and not przesylka_put(to, rid):
+                return h.send(404, {"error": "nie znam tego urządzenia", "id": rid}) or True
             for p in (route.get("points") or [])[1:]:
                 add_recent(p)
             return h.send(200, {"id": rid, "route": route_summary(route, False)}) or True
@@ -879,6 +884,11 @@ def page_post(h, path, q, body):
             return h.send(200, {"id": rid, "route": route_summary(route)}) or True
         if path == "/api/nav/current":
             rid = int(j.get("id") or 0) or None
+            to = dev_of({"dev": j.get("to")})
+            if to:      # 1.8.0: zapisana trasa do wybranego urządzenia
+                if not rid or not przesylka_put(to, rid):
+                    return h.send(404, {"error": "nie znam tej trasy albo urządzenia"}) or True
+                return h.send(200, {"ok": True, "to": to}) or True
             NAV.set_current(rid)
             NAV.note_current(rid)
             return h.send(200, {"ok": True, "current": rid}) or True
@@ -943,6 +953,115 @@ def page_post(h, path, q, body):
 # ---------------------------------------------------------------- ekran (port 8098)
 
 SCREEN_KINDS = ("ekran", "ekran5")   # ekran 2,8" (1.x) i ekran 5" (2.x): osobne paczki
+
+
+# ---- 1.8.0: urządzenia z Apex, przesyłka trasy do wybranego urządzenia i zgłoszenia jazdy (Adrian 30.11.2026)
+# Zasada: o trasie decyduje Apex. Dodatek rozdziela trzy rzeczy, które wcześniej były jednym polem „current”:
+# przesyłkę (trasa z planera do jednego urządzenia, proponowana raz), jazdę (urządzenie zgłasza, którą trasą jedzie)
+# i bibliotekę zapisanych tras. Stare ekrany bez „dev” działają jak dotąd (pole „route” w ping).
+DEV_RE = re.compile(r"[A-Za-z0-9_-]{4,40}")
+DEV_ONLINE_S = 180      # urządzenie pyta co minutę; trzy minuty ciszy = wyłączone
+JAZDA_CISZA_S = 600     # po 10 min bez zgłoszenia dodatek sam przestaje pilnować jazdy
+PRZESYLKA_STANY = ("odebrana", "pominieta")
+APEX_PTS_MAX = 20000
+
+
+def dev_of(q):
+    d = str((q or {}).get("dev") or "")
+    return d if DEV_RE.fullmatch(d) else None
+
+
+def dev_seen(dev, name=None, lat=None, lon=None):
+    devs = dict(NAV.state.get("urzadzenia") or {})
+    rec = dict(devs.get(dev) or {})
+    rec["t"] = int(time.time())
+    name = re.sub(r"[\x00-\x1f]", "", str(name or "")).strip()[:40]
+    if name:
+        rec["name"] = name
+    rec.setdefault("name", "Apex")
+    if lat is not None and lon is not None and (lat or lon):
+        rec["lat"], rec["lon"] = lat, lon
+    devs[dev] = rec
+    if len(devs) > 12:      # stare, dawno niewidziane urządzenia wypadają
+        for k in sorted(devs, key=lambda k: devs[k].get("t", 0))[:len(devs) - 12]:
+            devs.pop(k, None)
+    NAV.save_state(urzadzenia=devs)
+
+
+def route_entry(rid):
+    return next((r for r in NAV.index()["routes"] if r["id"] == rid), None)
+
+
+def przesylka_put(dev, rid):
+    """Trasa z planera dla jednego urządzenia. Nowsza zastępuje starszą; stan: czeka -> odebrana | pominieta."""
+    r = route_entry(rid)
+    if not r or dev not in (NAV.state.get("urzadzenia") or {}):
+        return False
+    box = dict(NAV.state.get("przesylki") or {})
+    box[dev] = {"rid": rid, "version": r.get("version") or 0, "name": r.get("name") or "", "t": int(time.time()), "stan": "czeka"}
+    NAV.save_state(przesylki=box)
+    return True
+
+
+def przesylka_for(dev):
+    p = (NAV.state.get("przesylki") or {}).get(dev)
+    if not p or p.get("stan") != "czeka":
+        return None
+    r = route_entry(p["rid"])
+    if not r:
+        return None
+    return {"id": r["id"], "version": r.get("version") or 0, "name": r.get("name") or "", "km": r.get("km") or 0}
+
+
+def przesylka_ack(dev, rid, stan):
+    box = dict(NAV.state.get("przesylki") or {})
+    p = box.get(dev)
+    if not p or p.get("rid") != rid or stan not in PRZESYLKA_STANY:
+        return False
+    box[dev] = dict(p, stan=stan, t_stan=int(time.time()))
+    NAV.save_state(przesylki=box)
+    return True
+
+
+def jazda(dev, now=None):
+    """Bieżąca jazda urządzenia albo None (koniec, albo 10 min ciszy)."""
+    j = (NAV.state.get("jazdy") or {}).get(dev)
+    if not j or (now or time.time()) - j.get("t", 0) > JAZDA_CISZA_S:
+        return None
+    return j
+
+
+def jazda_set(dev, rid=None, zrodlo="", lat=None, lon=None):
+    rides = dict(NAV.state.get("jazdy") or {})
+    old = rides.get(dev)
+    if rid is None:
+        rides.pop(dev, None)
+    else:
+        rides[dev] = {"rid": rid, "zrodlo": str(zrodlo or "")[:16], "t": int(time.time()), "lat": lat, "lon": lon,
+                      "od": old["od"] if old and old.get("rid") == rid else int(time.time())}
+    NAV.save_state(jazdy=rides)
+    # trasa wysłana wcześniej przez Apex (przeliczenie w tablecie) i już nieużywana nie zaśmieca biblioteki
+    if old and old.get("rid") != rid:
+        e = route_entry(old["rid"])
+        if e and e.get("source") == "apex" and not e.get("zapisana") and \
+                not any(x.get("rid") == old["rid"] for x in rides.values()):
+            NAV.delete_route(old["rid"])
+    if rid is not None and (not old or old.get("rid") != rid):
+        NAV.note_current(rid)       # dziennik: która trasa była jechana i kiedy
+
+
+def devices(now=None):
+    now = now or time.time()
+    box = NAV.state.get("przesylki") or {}
+    out = []
+    for dev, rec in (NAV.state.get("urzadzenia") or {}).items():
+        p, j = box.get(dev), jazda(dev, now)
+        je = route_entry(j["rid"]) if j else None
+        out.append({"id": dev, "name": rec.get("name") or "Apex", "t": rec.get("t") or 0,
+                    "online": now - (rec.get("t") or 0) < DEV_ONLINE_S,
+                    "przesylka": {"rid": p["rid"], "name": p.get("name") or "", "stan": p["stan"], "t": p.get("t") or 0} if p else None,
+                    "jazda": {"rid": j["rid"], "name": (je or {}).get("name") or "", "zrodlo": j.get("zrodlo") or "", "od": j.get("od") or 0} if j else None})
+    return sorted(out, key=lambda d: -d["t"])
 
 
 def screen_kind(q):
@@ -1547,7 +1666,12 @@ def screen_get(h, path, q):
             s = NAV.settings()
             # api 2 (1.5.50): /api/nav/alts, /api/nav/wx i goto z punktami po drodze, startem i siłami unikania –
             # ekran pyta o nie tylko dodatek, który je zna
+            dev = dev_of(q)
+            if dev:
+                dev_seen(dev, q.get("dn"), SRV.num(q.get("lat")), SRV.num(q.get("lon")))
             out = {"ok": True, "api": 2, "time": int(time.time()), "route": route,
+                   # 1.8.0: Apex z „dev” dostaje tylko przesyłkę skierowaną do niego; „route” zostaje dla starych ekranów
+                   "przesylki": True, "przesylka": przesylka_for(dev) if dev else None,
                    "map": {"built": m.get("built"), "files": len(m.get("files", [])), "bytes": m.get("bytes", 0)} if m else None,
                    "settings": dict({k: s[k] for k in ("lean_popup_deg", "traffic_min", "offroute_m", "free_km")},
                                     # w samochodzie bez „wyniku zakrętu” (pochył auta nic nie znaczy)
@@ -1830,6 +1954,45 @@ def screen_post(h, path, q, body):
                                   "lat": e.get("lat"), "lon": e.get("lon")})
             NAV.screen_log(clean)
             return h.send(200, {"ok": True, "saved": len(clean)}) or True
+        if path == "/api/nav/przesylka":
+            dev = dev_of(j)
+            stan = str(j.get("stan") or "")
+            if not dev or stan not in PRZESYLKA_STANY:
+                return h.send(400, {"ok": False, "error": "zle dane"}) or True
+            return h.send(200, {"ok": przesylka_ack(dev, int(SRV.num(j.get("id")) or 0), stan)}) or True
+        if path == "/api/nav/jazda":
+            dev = dev_of(j)
+            if not dev:
+                return h.send(400, {"ok": False, "error": "brak urządzenia"}) or True
+            lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
+            dev_seen(dev, j.get("dn"), lat, lon)
+            if j.get("stan") == "koniec":
+                jazda_set(dev, None)
+                return h.send(200, {"ok": True}) or True
+            rid = int(SRV.num(j.get("id")) or 0)
+            if not route_entry(rid):
+                # dodatek nie zna tej trasy (policzona w tablecie albo dodatek był odtwarzany): Apex wyśle ją w /jazda/trasa
+                return h.send(200, {"ok": True, "znana": False}) or True
+            jazda_set(dev, rid, j.get("zrodlo"), lat, lon)
+            return h.send(200, {"ok": True, "znana": True}) or True
+        if path == "/api/nav/jazda/trasa":
+            dev = dev_of(j)
+            pts = j.get("pts")
+            if not dev or not isinstance(pts, list) or not 2 <= len(pts) <= APEX_PTS_MAX:
+                return h.send(400, {"ok": False, "error": "zle dane"}) or True
+            line = []
+            for p in pts:
+                if not isinstance(p, list) or len(p) < 2 or SRV.num(p[0]) is None or SRV.num(p[1]) is None \
+                        or not (-90 <= SRV.num(p[0]) <= 90 and -180 <= SRV.num(p[1]) <= 180):
+                    return h.send(400, {"ok": False, "error": "zly punkt"}) or True
+                line.append((SRV.num(p[0]), SRV.num(p[1])))
+            # trasa należy do Apexa: dodatek jej nie przelicza, tylko przyjmuje linię i pilnuje
+            route = NAV.build_route(line, str(j.get("name") or "Trasa z Apex")[:40], "apex", with_weather=False)
+            rid = NAV.store_route(route, make_current=False)
+            lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
+            dev_seen(dev, j.get("dn"), lat, lon)
+            jazda_set(dev, rid, j.get("zrodlo") or "apex", lat, lon)
+            return h.send(200, {"ok": True, "id": rid, "version": (route_entry(rid) or {}).get("version") or 0}) or True
         if path == "/api/nav/goto":
             lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
             if lat is not None and lon is not None and (lat or lon):
