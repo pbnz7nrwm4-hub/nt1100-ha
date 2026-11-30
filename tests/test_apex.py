@@ -749,7 +749,7 @@ class CoBudowane(unittest.TestCase):
         fn = self.HTML[a:self.HTML.index("function budowaKarta(){")]
         for fragment in ("skrypty_commit", "skrypty_ref", "drzewa_las_mb", "dodatki_wylaczone", "profil_zamrozony", "ciekawe", "c.poi", "c.budynki"):
             self.assertIn(fragment, fn, fragment)
-        self.assertIn("g.budowa?budowaCo(g.budowa):", self.HTML)            # tylko gdy agent podaje pole (budowa w toku)
+        self.assertIn("g.budowa?`<details>", self.HTML); self.assertIn("budowaCo(g.budowa)", self.HTML)            # tylko gdy agent podaje pole (budowa w toku)
 
     def test_stan_agenta_przechodzi_w_calosci(self):
         # mapy_stan przekazuje status.json agenta bez wycinania pól, więc „budowa” z agenta dociera do karty
