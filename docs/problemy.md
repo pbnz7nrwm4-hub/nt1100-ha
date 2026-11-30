@@ -31,3 +31,9 @@ nie usuwać ręcznie plików w `share/nt1100` przy włączonym dodatku.
 - **Aktualizacja grafu nie rusza działającego grafu przed sukcesem:** import idzie do `dane/graf.nowy` (config na czas importu: `config.import.yml`), po sukcesie `graf` → `graf.stary`, `graf.nowy` → `graf`. Przerwany import (OOM, restart kontenera) zostawia `graf.nowy` do skasowania, a `graf` bez zmian.
 - **Sterta serwera 4 GB (było 5–6), import 5 GB osobno:** `PAMIEC` (serwer) i `PAMIEC_IMPORT` (import z LM) w `obszar.env`; unit ma `-XX:+ExitOnOutOfMemoryError` (zawieszony przez OOM proces wstaje od nowa) i dziennik GC `/var/log/nt1100-gc.log` (3 × 5 MB). **Na żywym kontenerze trzeba to wdrożyć ręcznie:** w `/opt/nt1100-trasy/obszar.env` zmienić `PAMIEC=5g` na `PAMIEC=4g` i dodać `PAMIEC_IMPORT=5g`, w jednostce `nt1100-trasy.service` dopisać oba parametry JVM, `systemctl daemon-reload && systemctl restart nt1100-trasy`. Bez `PAMIEC_IMPORT` import użyje `PAMIEC` i może zabraknąć pamięci.
 - **Serwer map: Range (206/416) dla `/apex/map.zip` i `kafelki.pmtiles`, timeout gniazda 60 s, zerwane połączenia nie dają tracebacka w dzienniku.**
+
+## Silnik tras: wdrożenie poprawek 1.7.17 na żywym kontenerze 100
+
+- `zdrowie.sh` jest kopiowany do `bin/` przez samoaktualizację, ale **wpis crona trzeba dodać ręcznie** (instalator robi to tylko przy nowej instalacji): `echo '* * * * * root /opt/nt1100-trasy/bin/zdrowie.sh' >> /etc/cron.d/nt1100-trasy`.
+- **`urban_density`**: `config.yml` z 1.7.17 (encoded value + `graph.urban_density.threads: 2`) wchodzi do użytku razem z nowym grafem (krok 5 aktualizuj.sh). Sprawdzone importem próbki (Beskidy) na GraphHopper 10.0 w kontenerze; **pełny import Polski z tym encoded value nie był jeszcze uruchomiony** (czas i pamięć mogą wzrosnąć; rollback działa, graf poprzedni zostaje do sukcesu).
+- GraphHopper 10.0 nie zna `motorcycle_access` (test: „Unknown encoded value”), więc `motorcycle=no` wymaga GraphHopper 11.

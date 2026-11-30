@@ -855,6 +855,143 @@ class NavServerTest(unittest.TestCase):
         self.assertLessEqual(maks[0], nav.GH_ROWNOLEGLE)
         self.assertGreaterEqual(maks[0], 2)
 
+    def test_06e_model_trasy_track_bruk_bardzo_i_domyslne_omijanie(self):
+        """1.7.17: motocykl domyślnie bez omijania płatnych; track całkiem zablokowany (mnożnik 0, bo 0,05 i 0,005 nie działały), bruk karany,
+        „bardzo kręto” wyraźnie mocniej niż „kręto”."""
+        nv = srv.navapi.NAV
+        self.jpost(self.pu + "/api/nav/settings", {"vehicle": "moto"})
+        czyste = {k: v for k, v in json.loads(self.req(self.pu + "/api/nav/settings")[1]).items() if k == "avoid"}
+        self.assertIsInstance(czyste["avoid"], list)
+
+        def reguly(variant, avoid, levels=None):
+            return {(r.get("if") or r.get("else_if")): r["multiply_by"] for r in nv.gh_custom_model(variant, avoid, levels)["priority"]}
+        r = reguly("szybko", ["gruntowe"])
+        self.assertEqual("0", r["road_class == TRACK"])                                       # track: zablokowany
+        self.assertEqual("0.05", r["surface == UNPAVED || surface == DIRT || surface == GROUND || surface == GRASS || surface == SAND"])
+        self.assertEqual("0.4", r["surface == COBBLESTONE"])
+        self.assertEqual("0.75", r["surface == PAVING_STONES"])
+        self.assertNotIn("toll == ALL", r)                                                    # domyślnie płatne nie są omijane
+        r3 = reguly("szybko", ["gruntowe"], {"gruntowe": 3})                                  # siła z ekranu działa jak dotąd
+        self.assertEqual(str(nv.AVOID_LVL[3]), r3["road_class == TRACK"])
+        # bruk karany także bez omijania gruntowych i we wszystkich wariantach
+        for v in ("szybko", "lekko", "kreto", "bardzo"):
+            self.assertEqual("0.4", reguly(v, [])["surface == COBBLESTONE"], v)
+        # „bardzo” mocniej niż „kręto” niż „lekko” (mnożnik prostych odcinków i dróg głównych)
+        proste = {v: float(reguly(v, [])["curvature > 0.97"]) for v in ("lekko", "kreto", "bardzo")}
+        self.assertGreater(proste["lekko"], proste["kreto"])
+        self.assertGreater(proste["kreto"], proste["bardzo"])
+        self.assertLess(proste["bardzo"], 0.6 * proste["kreto"] + 0.01)                      # „bardzo” wyraźnie, nie o kilka promili
+        glowna = {v: float(reguly(v, [])["road_class == PRIMARY"]) for v in ("kreto", "bardzo")}
+        self.assertLess(glowna["bardzo"], glowna["kreto"])
+        self.assertEqual("0.6", reguly("bardzo", [])["road_class == SECONDARY"])
+        # domyślne omijanie moto z kodu: tylko gruntowe (zapisane ustawienie ma pierwszeństwo)
+        self.assertEqual(["gruntowe"], nv.avoid_default({"vehicle": "moto", "avoid": ["gruntowe"], "avoid_auto": ["gruntowe"]}))
+
+    def test_06f_petla_ponawia_przy_bledzie_i_poprawia_dlugosc(self):
+        """1.7.17: pętla o zadanej długości: błąd 400 silnika → kolejna próba z innym seedem i kierunkiem; zła długość → korekta zamówienia; same błędy → krótsza pętla."""
+        import unittest.mock as mock
+        nv = srv.navapi.NAV
+        wywolania = []
+
+        def err400():
+            return urllib.error.HTTPError("http://x/route", 400, "Could not find a valid point after 3 tries", {}, None)
+
+        def seria(wyniki):
+            it = iter(wyniki)
+
+            def fake(points, variant, avoid, rt_km, heading, skip, seed, *a, **k):
+                wywolania.append({"km": rt_km, "heading": heading, "seed": seed})
+                w = next(it)
+                if isinstance(w, Exception):
+                    raise w
+                return {"dist_m": w * 1000.0, "pts": [], "instr": [], "times": [], "time_s": 1, "limits": []}
+            return fake
+        pts = [(50.0, 19.9)]
+        # 1) dwa błędy, trzecia próba dobra
+        with mock.patch.object(nv, "gh_route", seria([err400(), err400(), 195])):
+            r = nv.gh_round_trip(pts, "kreto", ["gruntowe"], 200, 0, None, 5)
+        self.assertEqual(195000.0, r["dist_m"])
+        self.assertEqual([0, 90, 180], [w["heading"] for w in wywolania])           # kierunek +90° za każdą próbą
+        self.assertEqual(3, len({w["seed"] for w in wywolania}))                   # inny seed za każdą próbą
+        # 2) zła długość (50 zamówione, 106 oddane): korekta zamówienia, a potem lepsza pętla
+        wywolania.clear()
+        with mock.patch.object(nv, "gh_route", seria([106, 55])):
+            r = nv.gh_round_trip(pts, "kreto", [], 50, None, None, 1)
+        self.assertEqual(55000.0, r["dist_m"])
+        self.assertLess(wywolania[1]["km"], 50)                                     # zamówienie zmniejszone po pętli 106 km
+        # 3) wszystkie próby źle, ale są wyniki: zwracamy najbliższy zamówionej długości
+        wywolania.clear()
+        with mock.patch.object(nv, "gh_route", seria([106, 90, 80, 70])):
+            r = nv.gh_round_trip(pts, "kreto", [], 50, None, None, 1)
+        self.assertEqual(70000.0, r["dist_m"])
+        # 4) same błędy: jedna próba z krótszą pętlą (75%), jej wynik dobry
+        wywolania.clear()
+        with mock.patch.object(nv, "gh_route", seria([err400(), err400(), err400(), err400(), 148])):
+            r = nv.gh_round_trip(pts, "kreto", [], 200, 0, None, 1)
+        self.assertEqual(148000.0, r["dist_m"])
+        self.assertEqual(150.0, wywolania[-1]["km"])
+        # 5) same błędy także w ostatniej próbie: błąd jest zgłoszony
+        with mock.patch.object(nv, "gh_route", seria([err400()] * 5)):
+            with self.assertRaises(urllib.error.HTTPError):
+                nv.gh_round_trip(pts, "kreto", [], 200, 0, None, 1)
+        # 6) plan z round_trip_km używa tej funkcji (i dalej zwraca trasę z fake silnika)
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu})
+        code, j = self.jpost(self.pu + "/api/nav/plan", {"points": [{"lat": 50.0, "lon": 19.9, "name": "Dom"}], "variants": ["kreto"],
+                                                        "round_trip_km": 12, "weather": False})
+        self.assertEqual(200, code, j)
+        self.assertTrue(j["routes"])
+
+    def test_06g_urban_density_tylko_gdy_graf_ma_i_tylko_moto(self):
+        """1.7.17: limity prędkości motocykla w zabudowie (urban_density) tylko gdy /info silnika zna ten encoded value i tryb to moto."""
+        import unittest.mock as mock
+        nv = srv.navapi.NAV
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "vehicle": "moto"})
+        # silnik bez urban_density (dzisiejszy graf): model bez sekcji speed
+        with mock.patch.object(nv, "engine_ev", return_value=frozenset({"car_access"})):
+            self.assertNotIn("speed", nv.gh_custom_model("szybko", ["gruntowe"]))
+        with mock.patch.object(nv, "engine_ev", return_value=frozenset({"urban_density", "car_access"})):
+            sp = nv.gh_custom_model("kreto", ["gruntowe"])["speed"]
+            self.assertEqual(("urban_density == CITY", "40"), (sp[0]["if"], sp[0]["limit_to"]))
+            self.assertEqual(("urban_density == RESIDENTIAL", "55"), (sp[1]["else_if"], sp[1]["limit_to"]))
+            self.jpost(self.pu + "/api/nav/settings", {"vehicle": "auto"})
+            self.assertNotIn("speed", nv.gh_custom_model("szybko", ["gruntowe"]))          # auto bez tych limitów
+        self.jpost(self.pu + "/api/nav/settings", {"vehicle": "moto"})
+        # engine_ev: czyta /info, pamięta 10 min, błąd = pusty zbiór (ponowienie po ok. minucie)
+        nav.Nav._EV.update({"t": 0.0, "v": frozenset()})
+        with mock.patch.object(nav, "http_json", return_value={"encoded_values": {"urban_density": {}, "toll": {}}}) as h:
+            self.assertEqual({"urban_density", "toll"}, set(nv.engine_ev()))
+            nv.engine_ev()
+            self.assertEqual(1, h.call_count)                                              # drugi raz z pamięci
+        nav.Nav._EV.update({"t": 0.0, "v": frozenset()})
+        with mock.patch.object(nav, "http_json", side_effect=OSError("brak")):
+            self.assertEqual(frozenset(), nv.engine_ev())
+        nav.Nav._EV.update({"t": 0.0, "v": frozenset()})
+
+    def test_06h_czujnik_i_alarm_silnika(self):
+        """1.7.17: czujnik on/off, powiadomienie po 180 s niedostępności (nie w czasie przebudowy) i drugie po powrocie."""
+        S = {"down_since": None, "alarmed": False}
+        pub, pow_ = [], []
+        publish = lambda on, przebudowa, od: pub.append((on, przebudowa))
+        notify = lambda t, m: pow_.append(t)
+        srv.engine_watch_step(True, False, 1000, S, publish, notify)
+        self.assertEqual(([(True, False)], []), (pub, pow_))
+        srv.engine_watch_step(False, False, 1060, S, publish, notify)           # padł, jeszcze bez alarmu
+        srv.engine_watch_step(False, False, 1200, S, publish, notify)           # 140 s
+        self.assertEqual([], pow_)
+        srv.engine_watch_step(False, False, 1250, S, publish, notify)           # 190 s: alarm
+        srv.engine_watch_step(False, False, 1310, S, publish, notify)           # nie drugi raz
+        self.assertEqual(["Silnik tras nie odpowiada"], pow_)
+        self.assertTrue(pub[-1] == (False, False))
+        srv.engine_watch_step(True, False, 1400, S, publish, notify)            # wrócił
+        self.assertEqual(["Silnik tras nie odpowiada", "Silnik tras znów działa"], pow_)
+        self.assertEqual({"down_since": None, "alarmed": False}, S)
+        # przebudowa w kontenerze: bez alarmu, czujnik off z przebudowa=True
+        S2, pow2, pub2 = {"down_since": None, "alarmed": False}, [], []
+        for t in (0, 100, 200, 400, 4000):
+            srv.engine_watch_step(False, True, t, S2, lambda on, pb, od: pub2.append((on, pb)), lambda a, b: pow2.append(a))
+        self.assertEqual([], pow2)
+        self.assertTrue(all(x == (False, True) for x in pub2))
+
     def test_06c_pole_zapisana_przy_trasie(self):
         """1.7.12: route.zapisana = true tylko dla trasy zapisanej z planera (/api/nav/send); wynik liczenia (ekran/tablet goto,
         podgląd, klucz kolegi) ma false; ping dodaje pole do route obok id, version, name, km; brak pola = fałsz."""
@@ -983,7 +1120,8 @@ class NavServerTest(unittest.TestCase):
         body = FakeGraphHopper.calls[0]
         self.assertEqual(body["points"], [[19.901, 50.001], [19.905, 50.005], [19.915, 50.01], [19.93, 50.02]])
         pr = body["custom_model"]["priority"]
-        mul = {("MOTORWAY" if "MOTORWAY" in r["if"] else "toll" if "toll" in r["if"] else "grunt"): r["multiply_by"] for r in pr}
+        mul = {("MOTORWAY" if "MOTORWAY" in r["if"] else "toll" if "toll" in r["if"] else "grunt"): r["multiply_by"]
+               for r in pr if "COBBLESTONE" not in r["if"] and "PAVING_STONES" not in r["if"]}      # bez kar za bruk (1.7.17, zawsze obecne)
         self.assertEqual(mul, {"MOTORWAY": "0.5", "toll": "0.02", "grunt": "0.05"})   # 2 i 5 z ekranu, gruntowe po staremu
         nv = srv.navapi.NAV
         route = nv.route(j["route"]["id"])

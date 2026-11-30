@@ -36,7 +36,7 @@ import navapi  # noqa: E402
 
 # 1.5.44: the number comes from the add-on build (BUILD_VERSION from config.yaml), so the page footer
 # never shows a stale version again; the literal is only a fallback for tests and local runs.
-VERSION = os.environ.get("NT1100_VERSION") or "1.7.16"
+VERSION = os.environ.get("NT1100_VERSION") or "1.7.17"
 SHARE = os.environ.get("NT_SHARE", "/share/nt1100")
 DATA = os.environ.get("NT_DATA", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1206,6 +1206,54 @@ def publish_states_api(st):
                                                         icon="mdi:parking")})
 
 
+# ---------------------------------------------------------------- silnik tras: czujnik w HA i alarm (1.7.17)
+ENGINE_SENSOR = "binary_sensor.nt1100_silnik_tras"
+ENGINE_ALARM_S = 180        # po tylu sekundach bez odpowiedzi (poza przebudową w kontenerze) idzie powiadomienie
+ENGINE_WATCH = {"down_since": None, "alarmed": False}
+
+
+def engine_watch_step(ok, building, now, S, publish, notify):
+    """Jeden krok czujnika silnika (testowalny): ok = /health odpowiada, building = kontener robi zapowiedzianą przebudowę. Czujnik on/off w HA
+    (nie zmienia się na alarm w czasie przebudowy), powiadomienie po ENGINE_ALARM_S sekundach niedostępności i drugie, gdy silnik wróci."""
+    if ok:
+        was = S["alarmed"]
+        S["down_since"], S["alarmed"] = None, False
+        publish(True, False, None)
+        if was:
+            notify("Silnik tras znów działa", "Trasy liczą się normalnie.")
+        return
+    if S["down_since"] is None:
+        S["down_since"] = now
+    since = int(now - S["down_since"])
+    publish(False, building, S["down_since"])
+    if not building and not S["alarmed"] and since >= ENGINE_ALARM_S:
+        S["alarmed"] = True
+        notify("Silnik tras nie odpowiada", "Od %d min nie liczą się trasy w dodatku (ekran liczy sam z karty). Kontener 100: systemctl status nt1100-trasy." % max(1, since // 60))
+
+
+def engine_watch_loop():
+    time.sleep(60)
+    while True:
+        try:
+            url = navapi.NAV.settings()["engine_url"]
+            if url:
+                ok = engine_alive(url)
+                building = False
+                if not ok:
+                    building = bool((navapi.NAV.build_status() or {}).get("pracuje"))
+
+                def publish(on, przebudowa, od):
+                    if TOKEN:
+                        ha_call("POST", "/core/api/states/" + ENGINE_SENSOR,
+                                {"state": "on" if on else "off",
+                                 "attributes": {"friendly_name": "NT1100 Silnik tras", "device_class": "connectivity", "icon": "mdi:routes",
+                                                "przebudowa": bool(przebudowa), "niedostepny_od": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(od)) if od else ""}})
+                engine_watch_step(ok, building, time.time(), ENGINE_WATCH, publish, lambda t, m: send_notification(t, m, tag="nt1100_silnik", url=None, link_text="Otwórz panel"))
+        except Exception as e:
+            log("Czujnik silnika tras:", e)
+        time.sleep(60)
+
+
 def publish_sensors():
     try:
         if MQTT.publish():
@@ -2078,6 +2126,7 @@ def main():
     threading.Thread(target=mqtt_loop, daemon=True).start()
     threading.Thread(target=sensor_loop, daemon=True).start()
     threading.Thread(target=weather_loop, daemon=True).start()
+    threading.Thread(target=engine_watch_loop, daemon=True).start()   # 1.7.17: czujnik i alarm silnika tras
     while True:
         time.sleep(3600)
 
