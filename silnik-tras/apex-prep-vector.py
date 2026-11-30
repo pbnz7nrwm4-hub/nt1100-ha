@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Etap budowy kafli Apex: z eksportu osmium (GeoJSON Seq) robi warstwy o ustalonym schemacie.
 Użycie: prep-vector.py <rodzaj> wejscie.jsonl wyjscie.jsonl
-rodzaj: roads | building | landcover | water | waterway | rail | place | poi | granica | wybrzeze
+rodzaj: roads | building | landcover | water | waterway | rail | place | poi | granica | wybrzeze | tree | znaki | ferry | las
 Schemat (źródło warstw w stylach Apex):
   roads(highway,name,ref,kr)  kr = krętość 0..1 (jak w grafie: zakręty/km), 0 dla odcinków < 120 m
   building(h)                 wysokość w metrach (height, building:levels*3, domyślnie 6)
@@ -12,6 +12,8 @@ Schemat (źródło warstw w stylach Apex):
   Dodatki profilu (29.11, włączane zmiennymi środowiskowymi z agenta map):
   tree()                      drzewa: punkty natural=tree i punkty co ~12 m wzdłuż szpalerów natural=tree_row (APEX_SZPALERY=1);
                               APEX_DRZEWA_PAS_M=150 + APEX_ROADS_JSONL=plik: tylko punkty w pasie ok. 150 m od dróg
+  las                         (30.11) drzewa „rozsypane” w lasach: wejście = landcover.jsonl, punkty tylko w wielokątach class=wood (siatka z przesunięciem,
+                              z uwzględnieniem dziur); gęstość z budżetu APEX_LAS_MB (domyślnie 0 = wyłączone) i APEX_LAS_B_NA_DRZEWO (bajtów w kaflach na drzewo)
   znaki(k)                    k = stop | give_way | level_crossing | ford (punkt, dla drogi z fordem: środek)
   ferry(name)                 linie route=ferry
   poi(natural=peak|spring, name, ele)   szczyty i źródła w warstwie poi
@@ -130,7 +132,71 @@ def landclass(p):
     if p.get("landuse") in ("industrial", "retail", "commercial"): return "industrial"
     return None
 
+
+# ---------------------------------------------------------------- drzewa w lasach (30.11)
+# Punkty „drzew” rozsypane w wielokątach class=wood, żeby las na z15 nie był pustą plamą. To dekoracja (nie dane OSM): gęstość z budżetu rozmiaru mapy,
+# siatka w metrach (globalna, więc sąsiednie lasy się nie nakładają), przesunięcie każdego punktu deterministyczne (te same wejście i budżet = ten sam wynik).
+LAS_SZER_REF = 52.0          # szerokość odniesienia do przeliczenia stopni na metry (równomierna siatka w całej Polsce)
+
+def _las_pierscienie(g):
+    polys = [g["coordinates"]] if g.get("type") == "Polygon" else (g.get("coordinates") or [])
+    for poly in polys:
+        for ring in poly:
+            if len(ring) >= 4:
+                yield ring
+
+def las_punkty(g, s):
+    """Punkty co ok. s metrów (z przesunięciem do ±0,35 s) wewnątrz wielokąta g (parzysta-nieparzysta reguła: dziury wyłączone). Generator [lon, lat]."""
+    mx = 111320.0 * math.cos(math.radians(LAS_SZER_REF)); my = 110574.0
+    kr_ = {}                                   # numer wiersza siatki -> lista przecięć x (w metrach)
+    for ring in _las_pierscienie(g):
+        pts = [(c[0] * mx, c[1] * my) for c in ring]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            if y1 == y2: continue
+            if y1 > y2: x1, y1, x2, y2 = x2, y2, x1, y1
+            for iy in range(math.ceil(y1 / s), math.floor(y2 / s) + 1):
+                y = iy * s
+                if y1 <= y < y2:
+                    kr_.setdefault(iy, []).append(x1 + (x2 - x1) * (y - y1) / (y2 - y1))
+    for iy, xs in kr_.items():
+        xs.sort()
+        for a, b in zip(xs[0::2], xs[1::2]):
+            for ix in range(math.ceil(a / s), math.floor(b / s) + 1):
+                h = (ix * 73856093 ^ iy * 19349663) & 0xFFFFFFFF
+                dx = ((h & 0xFFFF) / 65535.0 - 0.5) * 0.7 * s
+                dy = (((h >> 16) & 0xFFFF) / 65535.0 - 0.5) * 0.3 * s      # w pionie mniej (±0,15 s): punkt nie wychodzi za brzeg o więcej niż ok. 1 piksel z15
+                x = ix * s + dx
+                if not (a <= x <= b): continue
+                yield [round(x / mx, 6), round((iy * s + dy) / my, 6)]
+
+def las_main(src, dst):
+    mb = num(os.environ.get("APEX_LAS_MB"), 0.0) or 0.0
+    if mb <= 0:
+        open(dst, "w").close(); return
+    b_na = num(os.environ.get("APEX_LAS_B_NA_DRZEWO"), 4.6) or 4.6
+    s_min, s_max = 12.0, 200.0
+    pole = 0.0
+    for f in lines(src):                          # przebieg 1: powierzchnia lasów
+        g = f.get("geometry") or {}
+        if (f.get("properties") or {}).get("class") == "wood" and g.get("type") in ("Polygon", "MultiPolygon"):
+            pole += area_m2(g)
+    if pole <= 0:
+        open(dst, "w").close(); return
+    n_max = mb * 1e6 / b_na
+    s = min(s_max, max(s_min, math.sqrt(pole / n_max)))
+    n = 0
+    with open(dst, "w", encoding="utf-8") as out:
+        for f in lines(src):                      # przebieg 2: punkty
+            g = f.get("geometry") or {}
+            if (f.get("properties") or {}).get("class") != "wood" or g.get("type") not in ("Polygon", "MultiPolygon"):
+                continue
+            for q in las_punkty(g, s):
+                out.write('{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[%s,%s]}}\n' % (q[0], q[1])); n += 1
+    print("las: powierzchnia lasów %.0f km², odstęp %.1f m, drzew %d (budżet %.0f MB, %.1f B/drzewo)" % (pole / 1e6, s, n, mb, b_na), file=sys.stderr)
+
 def main(kind, src, dst):
+    if kind == "las":
+        return las_main(src, dst)
     out = open(dst, "w", encoding="utf-8"); n = 0
     tryb = os.environ.get("APEX_BUDYNKI", "pelne")
     atr = set(x for x in os.environ.get("APEX_ROADS_ATTR", "").split(",") if x)     # tunele, limity, pasy, gruntowe

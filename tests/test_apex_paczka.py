@@ -95,6 +95,31 @@ class PolaProfilu(unittest.TestCase):
             self.assertEqual([blisko], [f["geometry"]["coordinates"] for f in r])
             self.assertEqual(2, len(self.uruchom("tree", cechy)))
 
+    # drzewa rozsypane w lasach (30.11): wejście = landcover.jsonl, punkty tylko w wielokątach class=wood
+    LAS = {"type": "Polygon", "coordinates": [[[19.0, 50.0], [19.01, 50.0], [19.01, 50.01], [19.0, 50.01], [19.0, 50.0]],
+                                              [[19.004, 50.004], [19.006, 50.004], [19.006, 50.006], [19.004, 50.006], [19.004, 50.004]]]}
+    LAKA = {"type": "Polygon", "coordinates": [[[19.02, 50.0], [19.03, 50.0], [19.03, 50.01], [19.02, 50.01], [19.02, 50.0]]]}
+
+    def test_las_drzewa_tylko_w_lesie_z_dziurami_i_budzet(self):
+        cechy = [({"class": "wood"}, self.LAS), ({"class": "grass"}, self.LAKA)]
+        self.assertEqual([], self.uruchom("las", cechy))                                    # bez budżetu: wyłączone
+        r = self.uruchom("las", cechy, APEX_LAS_MB="1")
+        self.assertGreater(len(r), 0)
+        m = 0.00006                                                                           # ok. 5 m: dopuszczalne wyjście za brzeg
+        for f in r:
+            x, y = f["geometry"]["coordinates"]
+            self.assertTrue(19.0 - m <= x <= 19.01 + m and 50.0 - m <= y <= 50.01 + m, (x, y))              # nie w łące obok
+            self.assertFalse(19.004 + m < x < 19.006 - m and 50.004 + m < y < 50.006 - m, (x, y))            # nie w dziurze (polanie)
+            self.assertEqual({}, f["properties"])
+        self.assertEqual(r, self.uruchom("las", cechy, APEX_LAS_MB="1"))                    # deterministycznie
+        # budżet: w tak małym lesie (0,5 km²) odstęp spada do minimum (12 m), a drzew nie jest więcej niż budżet/bajty
+        n_budzet = 1 * 1e6 / 4.6
+        self.assertLessEqual(len(r), n_budzet)
+        # mały budżet = rzadziej (odstęp rośnie)
+        rzadko = self.uruchom("las", cechy, APEX_LAS_MB="0.01")
+        self.assertLess(len(rzadko), len(r))
+        self.assertLessEqual(len(rzadko), 0.01 * 1e6 / 4.6 * 1.3)
+
     def test_znaki_ford_i_srodek_linii(self):
         cechy = [({"highway": "stop"}, {"type": "Point", "coordinates": [19, 50]}), ({"highway": "give_way"}, {"type": "Point", "coordinates": [19.1, 50]}),
                  ({"railway": "level_crossing"}, {"type": "Point", "coordinates": [19.2, 50]}),
