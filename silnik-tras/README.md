@@ -49,7 +49,7 @@ skrypt pisze ile i podpowiada `pct resize <numer kontenera> rootfs +10G` (na ho�
 
 ## Co działa w kontenerze
 
-- `nt1100-trasy.service` – GraphHopper na porcie 8989 (profil „motocykl”, ustawienia
+- `nt1100-trasy.service` – GraphHopper na porcie 8989 (profile „motocykl” i „auto” (model `auto.json`: bez kar motocykla; dodatek używa go sam, gdy silnik go ma – po przebudowie grafu), ustawienia
   w `config.yml`, model bazowy `motocykl.json`; warianty przychodzą z dodatku).
 - `nt1100-mapa.service` – serwer na porcie 8988: `www/mapa` (kwadraty 0,1° × 0,1°
   w formacie ekranu i `manifest.json`), `kafelki.pmtiles` (mapa do przeglądarki, podawana

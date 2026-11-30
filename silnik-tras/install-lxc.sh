@@ -42,6 +42,7 @@ echo "== katalogi"
 mkdir -p "$KAT"/{dane,modele,www/mapa,bin}
 cp "$TU/config.yml" "$KAT/config.yml"
 cp "$TU/motocykl.json" "$KAT/modele/motocykl.json"
+cp "$TU/auto.json" "$KAT/modele/auto.json"
 cp "$TU/build_map.py" "$KAT/bin/build_map.py"
 cp "$TU/mapa-serwer.py" "$KAT/bin/mapa-serwer.py"
 cp "$TU/aktualizuj.sh" "$KAT/bin/aktualizuj.sh"
