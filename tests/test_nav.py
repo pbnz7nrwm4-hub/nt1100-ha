@@ -986,6 +986,79 @@ class NavServerTest(unittest.TestCase):
         glowna = {v: float(reguly(v)["road_class == PRIMARY"]) for v in ("kreto", "bardzo")}
         self.assertLess(glowna["bardzo"], glowna["kreto"])
         self.assertEqual("0.6", reguly("bardzo")["road_class == SECONDARY"])
+    def test_06ca_przesylka_do_urzadzenia_i_jazda(self):
+        """1.8.0: trasa z planera idzie do JEDNEGO wskazanego urządzenia (raz, z potwierdzeniem), urządzenie zgłasza jazdę,
+        trasę policzoną u siebie i koniec; drugie urządzenie niczego nie widzi; stary ekran bez „dev” działa jak dotąd."""
+        self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "home": {"lat": 50.0, "lon": 19.9, "name": "Dom"}})
+        A = {"X-Klucz": KEY}
+        api = srv.navapi
+
+        def ping(dev=None, name=""):
+            url = self.iu + "/api/nav/ping?k=ekran5" + ("&dev=%s&dn=%s" % (dev, name) if dev else "")
+            return json.loads(self.req(url, headers=A)[1])
+        self.assertIsNone(ping("tablet-0001", "Tablet")["przesylka"])
+        self.assertIs(ping("telefon-0002", "Telefon")["przesylki"], True)
+        devs = {d["id"]: d for d in json.loads(self.req(self.pu + "/api/nav/routes")[1])["devices"]}
+        self.assertEqual(devs["tablet-0001"]["name"], "Tablet")
+        self.assertIs(devs["tablet-0001"]["online"], True)
+        code, j = self.jpost(self.pu + "/api/nav/plan", {"points": [{"lat": 50.0, "lon": 19.9, "name": "Dom"},
+                                                                    {"lat": 50.009, "lon": 19.914, "name": "Cel"}],
+                                                         "variants": ["szybko"], "weather": False})
+        self.assertEqual(code, 200, j)
+        before = api.NAV.index().get("current")
+        code, s = self.jpost(self.pu + "/api/nav/send", {"token": j["token"], "variant": "szybko", "name": "Dla tabletu", "to": "tablet-0001"})
+        self.assertEqual(code, 200, s)
+        rid = s["id"]
+        self.assertEqual(api.NAV.index().get("current"), before)               # przesyłka nie zmienia „bieżącej trasy”
+        self.assertEqual(ping("tablet-0001")["przesylka"]["id"], rid)
+        self.assertEqual(ping("tablet-0001")["przesylka"]["name"], "Dla tabletu")
+        self.assertIsNone(ping("telefon-0002")["przesylka"])                   # drugie urządzenie nic nie dostaje
+        self.assertNotIn(rid, [(ping().get("route") or {}).get("id")])         # stary ekran też nie
+        # nieznane urządzenie = błąd, a nie cicha wysyłka do wszystkich
+        code, e = self.jpost(self.pu + "/api/nav/send", {"token": j["token"], "variant": "szybko", "to": "nieznane-9999"})
+        self.assertEqual(code, 404, e)
+        # potwierdzenie odbioru: propozycja znika, planer widzi stan
+        code, k = self.jpost(self.iu + "/api/nav/przesylka", {"dev": "tablet-0001", "id": rid, "stan": "odebrana"}, A)
+        self.assertEqual((code, k["ok"]), (200, True))
+        self.assertIsNone(ping("tablet-0001")["przesylka"])
+        devs = {d["id"]: d for d in api.devices()}
+        self.assertEqual(devs["tablet-0001"]["przesylka"]["stan"], "odebrana")
+        # zapisana trasa do urządzenia z listy („Na ekran”) i „pomiń”
+        code, c = self.jpost(self.pu + "/api/nav/current", {"id": rid, "to": "telefon-0002"})
+        self.assertEqual(code, 200, c)
+        self.assertEqual(ping("telefon-0002")["przesylka"]["id"], rid)
+        self.jpost(self.iu + "/api/nav/przesylka", {"dev": "telefon-0002", "id": rid, "stan": "pominieta"}, A)
+        self.assertIsNone(ping("telefon-0002")["przesylka"])
+        # jazda: znana trasa
+        code, z = self.jpost(self.iu + "/api/nav/jazda", {"dev": "tablet-0001", "id": rid, "zrodlo": "planer", "lat": 50.0, "lon": 19.9}, A)
+        self.assertEqual((code, z["znana"]), (200, True))
+        self.assertEqual({d["id"]: d for d in api.devices()}["tablet-0001"]["jazda"]["rid"], rid)
+        self.assertIsNone({d["id"]: d for d in api.devices()}["telefon-0002"]["jazda"])
+        # trasa przeliczona w tablecie: dodatek jej nie zna -> Apex wysyła linię, dodatek przyjmuje bez liczenia
+        code, z = self.jpost(self.iu + "/api/nav/jazda", {"dev": "tablet-0001", "id": 999999, "lat": 50.0, "lon": 19.9}, A)
+        self.assertEqual((code, z["znana"]), (200, False))
+        code, t = self.jpost(self.iu + "/api/nav/jazda/trasa", {"dev": "tablet-0001", "name": "Po zjechaniu",
+                                                                 "pts": [[50.0, 19.9], [50.004, 19.905], [50.009, 19.914]]}, A)
+        self.assertEqual(code, 200, t)
+        own = t["id"]
+        self.assertEqual(api.jazda("tablet-0001")["rid"], own)
+        self.assertEqual(api.route_entry(own)["source"], "apex")
+        self.assertIs(api.route_entry(own)["zapisana"], False)
+        self.assertIsNotNone(api.route_entry(rid))                              # trasa z planera zostaje w bibliotece
+        # kolejne przeliczenie: poprzednia linia z Apexa znika z biblioteki
+        code, t2 = self.jpost(self.iu + "/api/nav/jazda/trasa", {"dev": "tablet-0001", "pts": [[50.001, 19.9], [50.009, 19.914]]}, A)
+        self.assertEqual(code, 200, t2)
+        self.assertIsNone(api.route_entry(own))
+        # zły punkt i za krótka linia
+        self.assertEqual(self.jpost(self.iu + "/api/nav/jazda/trasa", {"dev": "tablet-0001", "pts": [[50.0, 19.9]]}, A)[0], 400)
+        self.assertEqual(self.jpost(self.iu + "/api/nav/jazda/trasa", {"dev": "tablet-0001", "pts": [[50.0, 19.9], [500, 1]]}, A)[0], 400)
+        # 10 minut ciszy = dodatek sam przestaje pilnować; koniec zgłoszony przez Apex usuwa jazdę i jej linię
+        self.assertIsNone(api.jazda("tablet-0001", time.time() + api.JAZDA_CISZA_S + 5))
+        self.jpost(self.iu + "/api/nav/jazda", {"dev": "tablet-0001", "stan": "koniec"}, A)
+        self.assertIsNone(api.jazda("tablet-0001"))
+        self.assertIsNone(api.route_entry(t2["id"]))
+        # bez klucza nic z tego
+        self.assertEqual(self.jpost(self.iu + "/api/nav/jazda", {"dev": "tablet-0001", "stan": "koniec"})[0], 401)
 
     def test_06d_klucz_kolegi_tylko_liczy_i_odwolanie(self):
         """1.7.11: osobny klucz kolegi (wydany ze Stacji, odwoływany): liczy trasy (goto, loop), nic nie zapisuje we wspólnym stanie,
