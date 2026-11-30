@@ -740,7 +740,8 @@ class Nav:
             "go_variant": "szybko" if s.get("vehicle") == "auto" else (s.get("default_variant") or "kreto"),
             "curvy": curvy_sliders(s.get("curvy")),
             "curvy_levels": curvy_levels(s.get("curvy_levels") or CURVY_LEVELS_DEFAULT),
-            "avoid": s.get("avoid") if isinstance(s.get("avoid"), list) else ["gruntowe", "platne"],
+            # 1.7.17 (Adrian 30.11): motocykl domyślnie NIE omija płatnych dróg (omijanie płatnych wydłużało „Najszybciej” o 50–70%); zapisane ustawienie ma pierwszeństwo
+            "avoid": s.get("avoid") if isinstance(s.get("avoid"), list) else ["gruntowe"],
             # 1.7.16: w samochodzie domyślnie tylko gruntowe (płatne drogi i autostrady dozwolone); motocykl zostaje przy „avoid”
             "avoid_auto": s.get("avoid_auto") if isinstance(s.get("avoid_auto"), list) else ["gruntowe"],
             "home": s.get("home") if isinstance(s.get("home"), dict) else None,
@@ -1161,8 +1162,12 @@ class Nav:
         # gruntowe: polne i leśne (track, ziemia, trawa, piach); szutrowe: drogi publiczne
         # z nawierzchnią szutrową/utwardzoną, legalne dla motocykla – osobna opcja
         if "gruntowe" in avoid:
-            pr.append({"if": "road_class == TRACK || surface == UNPAVED || surface == DIRT || surface == GROUND || "
-                             "surface == GRASS || surface == SAND", "multiply_by": mul("gruntowe", "0.05")})
+            # 1.7.17: drogi leśne/polne (track) domyślnie całkiem zablokowane. Pomiar 30.11 na silniku: mnożniki 0,05, 0,005 i 0,0005 dawały identyczną trasę
+            # (do 15% pętli po tracku, także brakujące `surface`), a dopiero 0 usuwa tracki bez wydłużenia trasy; punkt startu/celu na tracku przyciąga się wtedy
+            # do najbliższej drogi dozwolonej (do ok. 1 km). Siła ustawiona poziomem (1–5) działa jak dotąd.
+            pr.append({"if": "road_class == TRACK", "multiply_by": mul("gruntowe", "0")})
+            pr.append({"if": "surface == UNPAVED || surface == DIRT || surface == GROUND || surface == GRASS || surface == SAND",
+                       "multiply_by": mul("gruntowe", "0.05")})
         if "szutrowe" in avoid:
             pr.append({"if": "surface == GRAVEL || surface == FINE_GRAVEL || surface == COMPACTED",
                        "multiply_by": mul("szutrowe", "0.1")})
@@ -1174,6 +1179,9 @@ class Nav:
             pr.append({"if": "road_class == MOTORWAY", "multiply_by": mul("autostrady", "0")})
         if "promy" in avoid:
             pr.append({"if": "road_environment == FERRY", "multiply_by": "0"})
+        # 1.7.17: bruk (kocie łby) i kostka nie są dobrą drogą dla motocykla (pomiar: do 9 km w „bardzo” w Sudetach)
+        pr.append({"if": "surface == COBBLESTONE", "multiply_by": "0.4"})
+        pr.append({"if": "surface == PAVING_STONES", "multiply_by": "0.75"})
         if variant == "szybko":
             di = 70
         else:
