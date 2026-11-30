@@ -58,6 +58,19 @@ class Miejsca(unittest.TestCase):
         self.assertEqual([m["t"] for m in ms], ["Zamek w Pszczynie"])
         self.assertEqual(inny, 1)
 
+    def test_przelecze_grupa_z_wikipedii(self):
+        ms, inny = miejsca.wybierz([
+            f({"mountain_pass": "yes", "wikipedia": "pl:Przełęcz_Salmopolska", "name": "Przełęcz Salmopolska"}),
+            f({"natural": "saddle", "wikipedia": "pl:Przełęcz_Karkonoska"}),
+            f({"mountain_pass": "yes", "name": "Bez Wikipedii"}),
+            f({"natural": "saddle", "wikipedia": "de:Sattel"}),
+        ], {"przelecze"})
+        self.assertEqual(["Przełęcz Salmopolska", "Przełęcz Karkonoska"], [m["t"] for m in ms])
+        self.assertEqual({"przelecze"}, {m["g"] for m in ms})
+        self.assertEqual(2, inny)
+        self.assertIn("przelecze", miejsca.GRUPY)
+        self.assertEqual(miejsca.NTM_GRUPA["widoki"], miejsca.NTM_GRUPA["przelecze"])
+
     def test_opisy_cache_i_blad_sieci(self):
         ms = [{"t": "A"}, {"t": "B"}]
         wolane = []
