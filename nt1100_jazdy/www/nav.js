@@ -534,7 +534,7 @@ function results(j){P.out.textContent='';for(const v of Object.keys(j.errors||{}
     const rain=r.weather&&r.weather.length?Math.max(...r.weather.map(w=>w.rain_prob||0)):null;const temps=r.weather&&r.weather.length?r.weather.map(w=>w.temp).filter(x=>x!==null&&x!==undefined):[];
     d.append(el('small','mut',[r.curvy?r.curvy.level+' ('+r.curvy.deg_km+'°/km)':'','fotoradary: '+(r.cameras||[]).length,rain!==null?'deszcz do '+rain+'%':'',temps.length?Math.min(...temps).toFixed(0)+'–'+Math.max(...temps).toFixed(0)+'°C':''].filter(x=>x).join(' · ')));
     const ac=el('div','ac');ac.hidden=true;
-    const b=el('button','pri','Wyślij „'+vn+'” na ekran');b.onclick=async ev=>{ev.stopPropagation();b.disabled=true;try{const s=await post('api/nav/send',{token:j.token,variant:r.variant,name:P.name.value||r.name,current:true});msg(P.msg,'trasa „'+s.route.name+'” zapisana; ekran pobierze ją przy najbliższym połączeniu','ok');NV.data=await J('api/nav/routes');routesCard(null)}catch(e){msg(P.msg,e.message,'bad');b.disabled=false}};
+    const dv=devList();const b=el('button','pri','Wyślij „'+vn+'” '+(dv.length===1?'do: '+dv[0].name:dv.length?'do urządzenia':'na ekran'));b.onclick=ev=>{ev.stopPropagation();pickDev(async d=>{b.disabled=true;try{const s=await post('api/nav/send',Object.assign({token:j.token,variant:r.variant,name:P.name.value||r.name,current:true},d?{to:d.id}:{}));msg(P.msg,'trasa „'+s.route.name+'” zapisana; '+(d?d.name+(d.online?' zaproponuje ją za chwilę':' zaproponuje ją po włączeniu'):'ekran pobierze ją przy najbliższym połączeniu'),'ok');NV.data=await J('api/nav/routes');routesCard(null)}catch(e){msg(P.msg,e.message,'bad');b.disabled=false}})};
     const sv=el('button',null,'Zapisz');sv.title='zapisz bez wysyłania na ekran';sv.onclick=async ev=>{ev.stopPropagation();sv.disabled=true;try{const s=await post('api/nav/send',{token:j.token,variant:r.variant,name:P.name.value||r.name,current:false});NV.data=await J('api/nav/routes');routesCard(null);msg(P.msg,'trasa „'+s.route.name+'” zapisana w „Moich trasach”','ok')}catch(e){msg(P.msg,e.message,'bad');sv.disabled=false}};
     const g=el('button',null,'GPX');g.title='zapisz i udostępnij plik GPX';g.onclick=async ev=>{ev.stopPropagation();g.disabled=true;try{const s=await post('api/nav/send',{token:j.token,variant:r.variant,name:P.name.value||r.name,current:false});NV.data=await J('api/nav/routes');routesCard(null);await shareGpx(s.id,s.route.name);msg(P.msg,'trasa „'+s.route.name+'” zapisana (bez wysyłania na ekran)','ok')}catch(e){msg(P.msg,e.message,'bad')}g.disabled=false};
     const dr=el('button',null,'🚗 Jadę (OsmAnd)');dr.title='zapas bez ekranu: zapisz, otwórz w OsmAnd i pilnuj korków po drodze';dr.onclick=async ev=>{ev.stopPropagation();dr.disabled=true;try{const s=await post('api/nav/send',{token:j.token,variant:r.variant,name:P.name.value||r.name,current:false});await startDrive(s.id,s.route.name)}catch(e){msg(P.msg,e.message,'bad')}dr.disabled=false};
@@ -551,7 +551,7 @@ async function shareGpx(id,name,osm,bmw){const r=await fetch('api/nav/gpx?id='+i
 
 /* ---- zapisane trasy */
 let RC=null;
-function routesCard(V){if(!RC){RC=el('div','card');V.append(RC)}RC.textContent='';RC.append(el('b',null,'Zapisane trasy'));const d=NV.data;
+function routesCard(V){if(!RC){RC=el('div','card');V.append(RC)}RC.textContent='';RC.append(el('b',null,'Zapisane trasy'));const d=NV.data;const ds=devStatus();if(ds)RC.append(ds);
   const dm=el('div','acts ndemo');const db=el('button','nlink','+ trasa demo (22 km) do wypróbowania symulacji');db.title='Przykładowa trasa z rondami, fotoradarem, odcinkowym pomiarem i postojem. Możesz ją puścić w „Symulacji” albo wysłać na ekran.';
   db.onclick=async()=>{db.disabled=true;try{const j=await post('api/nav/demo',{});NV.data=await J('api/nav/routes');routesCard(null);const r=NV.data.routes.find(x=>x.id===j.id);if(r)simulate(r)}catch(e){toast(e.message)}db.disabled=false};dm.append(db);
   if(!d.routes.length){const e=el('div','nempty');e.append(el('b',null,'Brak zapisanych tras'),el('small','mut','Zaplanuj trasę w „Planuj” i dotknij „Zapisz” albo „Wyślij na ekran”.'));RC.append(e,dm);return}
@@ -559,14 +559,21 @@ function routesCard(V){if(!RC){RC=el('div','card');V.append(RC)}RC.textContent='
     tx.append(el('small','mut',r.km+' km · '+dur(r.min)+(r.variant?' · '+VN(r.variant).toLowerCase():'')+' · '+when(r.created)));
     const show=async()=>{try{const full=await J('api/nav/route?id='+r.id);sheet('mid');showRoute(full)}catch(e){toast(e.message)}};tx.onclick=show;
     const a=el('div','acts');a.style.margin='0';const auto=NV.data.settings.vehicle==='auto';
-    const setCur=async()=>{try{await post('api/nav/current',{id:r.id===d.current?0:r.id});NV.data=await J('api/nav/routes');routesCard(null);toast(r.id===d.current?'Zdjęto z ekranu':'Ekran pobierze trasę przy najbliższym połączeniu')}catch(e){toast(e.message)}};
-    const cu=auto?el('button',null,'🚗 Jadę'):el('button',r.id===d.current?null:'pri',r.id===d.current?'Zdejmij':'Na ekran');cu.type='button';cu.onclick=auto?()=>startDrive(r.id,r.name).catch(e=>toast(e.message)):setCur;
+    const setCur=()=>pickDev(async dv=>{try{if(dv){await post('api/nav/current',{id:r.id,to:dv.id});NV.data=await J('api/nav/routes');routesCard(null);toast(dv.name+(dv.online?' zaproponuje trasę za chwilę':' zaproponuje trasę po włączeniu'));return}await post('api/nav/current',{id:r.id===d.current?0:r.id});NV.data=await J('api/nav/routes');routesCard(null);toast(r.id===d.current?'Zdjęto z ekranu':'Ekran pobierze trasę przy najbliższym połączeniu')}catch(e){toast(e.message)}});
+    const hasDev=devList().length>0;const cu=auto?el('button',null,'🚗 Jadę'):el('button',r.id===d.current&&!hasDev?null:'pri',hasDev?'Wyślij':r.id===d.current?'Zdejmij':'Na ekran');cu.type='button';cu.onclick=auto?()=>startDrive(r.id,r.name).catch(e=>toast(e.message)):setCur;
     const mo=ib(ICO.more,'więcej');mo.onclick=()=>actSheet(r.name||('trasa '+r.id),[
       ['Pokaż na mapie',show],auto?['Na ekran / zdejmij z ekranu',setCur]:['Symulacja przejazdu',()=>simulate(r)],['Udostępnij GPX',()=>shareGpx(r.id,r.name).catch(e=>toast(e.message))],['GPX dla BMW (Connected)',()=>shareGpx(r.id,r.name,false,true).catch(e=>toast(e.message))],
       ['Usuń trasę',async()=>{if(!confirm('Usunąć trasę „'+(r.name||r.id)+'”?'))return;try{await post('api/nav/delete',{id:r.id});NV.data=await J('api/nav/routes');routesCard(null)}catch(e){toast(e.message)}},'warn']]);
     a.append(cu,mo);row.append(tx,a);RC.append(row)}
   RC.append(dm)}
 // arkusz akcji (zamiast rzędu pięciu przycisków)
+/* ---- 1.8.0: urządzenia z Apex. Trasa idzie do jednego wskazanego urządzenia; ostatnio wybrane jest pierwsze na liście. */
+function devList(){const a=(NV.data&&NV.data.devices)||[];let last='';try{last=localStorage.getItem('navTo')||''}catch(e){}return a.slice().sort((x,y)=>(y.id===last)-(x.id===last))}
+function pickDev(cb){const a=devList();const go=d=>{try{localStorage.setItem('navTo',d.id)}catch(e){}cb(d)};if(!a.length){cb(null);return}if(a.length===1){go(a[0]);return}
+  actSheet('Wyślij do',a.map(d=>[d.name+(d.online?' · włączone':' · wyłączone, trasa poczeka'),()=>go(d)]))}
+function devStatus(){const a=devList();if(!a.length)return null;const box=el('div','ndev');const ST={czeka:'czeka na odbiór',odebrana:'odebrana',pominieta:'pominięta'};
+  for(const d of a){const parts=[d.online?'włączone':'wyłączone'];if(d.jazda)parts.push('jedzie: '+(d.jazda.name||'trasa '+d.jazda.rid));if(d.przesylka)parts.push('wysłana „'+(d.przesylka.name||'trasa')+'”: '+(ST[d.przesylka.stan]||d.przesylka.stan));
+    const row=el('small','mut');row.append(el('b',null,d.name),' · '+parts.join(' · '));row.style.display='block';box.append(row)}return box}
 function actSheet(title,items){const o=el('div','npick');const d=el('div');o.append(d);const close=()=>o.remove();o.onclick=e=>{if(e.target===o)close()};d.append(el('h3',null,title));
   for(const [t,f,c] of items){const b=el('button','opt'+(c?' '+c:''),t);b.type='button';b.onclick=()=>{close();f()};d.append(b)}const x=el('button',null,'Anuluj');x.onclick=close;d.append(x);document.body.append(o)}
 /* ---- jazda autem z OsmAnd: dodatek pilnuje korków i wysyła powiadomienie z objazdem */
