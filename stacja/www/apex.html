@@ -64,11 +64,25 @@ input[type=text],input[type=password],input[type=file]{font:inherit;color:inheri
 .msg.ok{background:var(--okbg);color:var(--ok)}
 .bar{height:10px;border-radius:999px;background:var(--dis);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
 .cur{font-size:12px;font-weight:700;color:var(--ok);background:var(--okbg);border-radius:999px;padding:3px 9px}
+.grp{display:flex;flex-direction:column;gap:2px;cursor:pointer;list-style:none;min-height:44px;justify-content:center}
+.grp::-webkit-details-marker{display:none}
+.grp h2::before{content:"▸ ";color:var(--mut)}details[open]>.grp h2::before{content:"▾ "}
+.grpb{display:flex;flex-direction:column;gap:16px;margin-top:12px}
+.big{display:flex;flex-direction:column;gap:12px}
+.big .bar{height:16px}
+.st{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.steps{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
+.steps li{display:flex;gap:10px;align-items:center;font-size:15px}
+.steps .ic{width:22px;text-align:center;font-weight:700}
+.steps .t{margin-left:auto;color:var(--mut);font-size:13px}
+.steps li.now{font-weight:700}.steps li.done{color:var(--mut)}
+nav{flex-wrap:wrap}
+nav a{min-height:44px;display:inline-flex;align-items:center}
 </style>
 </head>
 <body>
 <div class="wrap">
-<header><div><h1>Apex</h1><p class="sub">Serwer aplikacji nawigacji na tablet · Stacja</p></div><nav><a href="/apex" class="on">Apex</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener">Mapy Apex ↗</a></nav></header>
+<header><div><h1>Apex</h1><p class="sub">Serwer aplikacji nawigacji na tablet · Stacja</p></div></header>
 <div id="app"><p class="note">Ładuję…</p></div>
 <p class="note" id="akt"></p>
 </div>
@@ -79,11 +93,13 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rozm=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.round(b/1024)+" KB";
 let SES=null;try{SES=sessionStorage.getItem("apexSesja")}catch(e){}
-let KOL=null,KOLNOWY=null,D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="apex",REV=false,USL=null,UST=null,PAL=null,UW=null,UWB="",MAPA=null,WSZ=false;
+let KOL=null,KOLNOWY=null,D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="stan",REV=false,USL=null,UST=null,PAL=null,UW=null,UWB="",MAPA=null,WSZ=false;
+const naStronie=()=>TAB==="stan"||TAB==="mapy"||TAB==="ust";
 async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&&!raw)h["Content-Type"]="application/json";
- const r=await fetch(p,b===undefined?{headers:h}:{method:"POST",headers:h,body:raw?b:JSON.stringify(b)});
+ let r;try{r=await fetch(p,b===undefined?{headers:h}:{method:"POST",headers:h,body:raw?b:JSON.stringify(b)})}catch(e){throw new Error("Brak połączenia ze Stacją – sprawdź sieć i spróbuj ponownie.")}
  const j=await r.json().catch(()=>({}));if(r.status===401&&SES){SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}}
- if(!r.ok)throw new Error(j.blad||("błąd "+r.status));return j}
+ if(r.status===401)throw new Error(j.blad||"Sesja wygasła – wpisz PIN ponownie (odśwież stronę).");
+ if(!r.ok)throw new Error(j.blad||("Błąd "+r.status+" – spróbuj ponownie."));return j}
 function ustawSesje(t){SES=t;try{sessionStorage.setItem("apexSesja",t)}catch(e){}}
 function msg(t,ok){KOM=t;KOMOK=!!ok}
 function render(){const d=D;let h="";
@@ -97,17 +113,17 @@ function render(){const d=D;let h="";
   $("#blog").onclick=f;$("#pin").onkeydown=e=>{if(e.key==="Enter")f()};return}
  const bz=d.biezaca,k=d.kontakt;
  const nowych=UW?UW.filter(u=>!u.zalatwiona).length:null;
- const tabs=`<nav><a href="#" data-tab="apex" class="${TAB==="apex"?"on":""}">Wersje i klucze</a><a href="#" data-tab="koledzy" class="${TAB==="koledzy"?"on":""}">Koledzy</a><a href="#" data-tab="uwagi" class="${TAB==="uwagi"?"on":""}">Uwagi${nowych?" ("+nowych+")":""}</a><a href="http://192.168.1.31:8091/apex-mapy" target="_blank" rel="noopener" title="Agent map Apex na Macu: budowa, stan, publikacja">Budowa map (Mac) ↗</a></nav>`;
+ const tab=(k,t)=>`<a href="#" data-tab="${k}" class="${TAB===k?"on":""}">${t}</a>`;
+ const tabs=`<nav>${tab("stan","Stan")}${tab("mapy","Mapy")}${tab("ust","Ustawienia")}${tab("koledzy","Koledzy")}${tab("uwagi","Uwagi"+(nowych?" ("+nowych+")":""))}</nav>`;
  if(TAB==="uwagi"){$("#app").innerHTML=tabs+widokUwag();wiaz();return}
  if(TAB==="koledzy"){$("#app").innerHTML=tabs+widokKoledzow();wiaz();wiazKoledzy();return}
  const kontakt=k?`${esc(k.ts)} · ${esc(k.ip)}${k.wersja?" · Apex "+esc(k.wersja):""}`:"tablet jeszcze się nie połączył";
- h+=`${tabs}${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}
- <section class="card"><h2>Stan</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
+ const sx={};
+ sx.stan=`<section class="card"><h2>Stan</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
  <span>Ostatnie połączenie tabletu</span><span>${kontakt}</span>
  <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?"ustawiony":"<b style='color:var(--bad)'>NIE ustawiony – tablet dostaje 401</b>"}</span>
  <span>Klucz TomTom</span><span>${d.tomtom_ustawiony?"ustawiony":"brak (korki wyłączone)"}</span><span>Klucz HERE</span><span>${d.here_ustawiony?"ustawiony":"brak (tylko TomTom)"}</span></div>
  <p class="note">Tablet pobiera: <span class="mono">/api/nav/apex/app/manifest.json</span>, <span class="mono">…/app/apex.apk</span>, <span class="mono">…/config</span>; wysyła <span class="mono">…/log</span>. Dostęp tylko z sieci domowej.</p></section>
- <section class="card"><h2>Klucz do wpisania w Apex</h2>${kluczKarta()}</section>
  ${d.apk_aktywne?` <section class="card"><h2>Wersje</h2>
  <div class="tbl"><table><thead><tr><th>Wersja</th><th>Kod</th><th>Dodano</th><th>Rozmiar</th><th>sha256</th><th></th></tr></thead><tbody>
  ${d.wersje.map(x=>`<tr><td style="font-weight:600">${esc(x.versionName)} ${x.versionCode===bz?'<span class="cur">bieżąca</span>':""}</td><td>${x.versionCode}</td><td>${esc(x.dodano)}</td><td>${rozm(x.bytes)}</td><td class="mono">${esc(x.sha256.slice(0,16))}…</td>
@@ -121,25 +137,35 @@ function render(){const d=D;let h="";
  <div class="bar" id="pasek" hidden><i></i></div>
  <button type="button" class="b-main" id="bwg">Wgraj APK</button></section>`:`<section class="card"><h2>Wersje APK ze Stacji</h2><p class="note">Wyłączone: Apex aktualizuje się z publicznej strony apex-pobieranie. Kod i wgrane wersje zostają; można to włączyć jako zapas.</p><button type="button" class="b-out" id="apkon">Włącz dystrybucję APK ze Stacji</button></section>`}
  <section class="card"><h2>Stan usług</h2>${uslugiKarta()}</section>
- <section class="card"><h2>Ustawienia aplikacji</h2>${ustawieniaKarta()}</section>
  <section class="card"><h2>Kopie tras i ulubionych</h2>${d.kopie.length?'<div class="list">'+d.kopie.map(x=>`<div class="row"><div class="mono">${esc(x.plik)} <span class="note">${rozm(x.bajty)}</span></div><button type="button" class="b-link" data-kop="${esc(x.plik)}" style="display:inline">Pobierz</button></div>`).join("")+"</div>":'<p class="note">Brak kopii – aplikacja wysyła ją na adres …/kopia (ostatnie 10 zostaje).</p>'}</section>
- <section class="card" id="budowa"><h2>Budowa map</h2>${budowaKarta()}</section>
- <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}<a href="/apex/podglad" class="b-link" style="display:block">Podgląd mapy w przeglądarce →</a></section>
- <section class="card"><h2>Klucze</h2>
+ <section class="card"><h2>Dziennik z tabletu</h2>
+ <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div style="white-space:nowrap">${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}" style="display:inline">Podgląd</button> · `:""}${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pc="${esc(x.plik)}" style="display:inline">Skopiuj do czatu</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}" style="display:inline">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników – w Apex przycisk „Wyślij dziennik”.</p>'}</div></section>`;
+ sx.mapy=mapyPanel(bz)+`
+ <section class="card" id="budowa"><h2>Zawartość mapy i publikacja</h2>${budowaKarta()}</section>
+ <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}<a href="/apex/podglad" class="b-link" style="display:block">Podgląd mapy w przeglądarce →</a></section>`;
+ sx.ust=`<section class="card"><h2>Klucz do wpisania w Apex</h2>${kluczKarta()}</section>
+ <section class="card"><h2>Klucz aplikacji</h2><p class="msg">Uwaga: po zmianie klucza tablet przestaje się łączyć, dopóki nie wpiszesz nowego w Apex. Zapis prosi o potwierdzenie.</p>
+ <div><div class="note">Klucz aplikacji (wpisujesz go raz w Apex: Ustawienia → Połączenia; zmiana wymaga wpisania go na tablecie od nowa)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kap" autocomplete="off" placeholder="${d.klucz_app_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak – wygeneruj"}" value="${SEK?esc(SEK.kluczApp):""}"><button type="button" class="b-out" id="pokk">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zk">Zapisz</button><button type="button" class="b-out" id="gk">Generuj nowy</button></div></div>
+</section>
+ <section class="card"><details open><summary class="grp"><h2>Klucze usług</h2><span class="note">TomTom (korki), HERE, Google Places (ceny paliw), Ekipa</span></summary><div class="grpb">
  <div><div class="note">Klucz TomTom (korki, zamknięcia; trzymany tylko tu, nie w repo ani w APK)</div><div class="row2"><input type="${SEK?"text":"password"}" id="ktt" autocomplete="off" placeholder="${d.tomtom_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.tomtomKey):""}"><button type="button" class="b-out" id="pokt">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zt">Zapisz</button></div></div>
  <div><div class="note">Klucz HERE (drugie źródło korków, darmowy plan Limited; zwykle pobierany z dodatku przyciskiem „Pobierz z dodatku”)</div><div class="row2"><input type="${SEK?"text":"password"}" id="khe" autocomplete="off" placeholder="${d.here_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.hereKey||""):""}"><button type="button" class="b-main" id="zhe">Zapisz</button></div></div>
- <div><div class="note">Klucz administratora Ekipy (EKIPA_ADMIN z pliku env serwisu Ekipy; do czytania uwag)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kek" autocomplete="off" placeholder="${d.ekipa_ustawiona?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.ekipaAdmin):""}"><button type="button" class="b-main" id="zek">Zapisz</button></div></div>
  <div><div class="note">Klucz Google Places (ceny paliw; trzymany tylko tu) i limit zapytań na dobę</div><div class="row2"><input type="${SEK?"text":"password"}" id="kgp" autocomplete="off" placeholder="${d.places_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.googlePlacesKey):""}"><input type="text" id="kgl" inputmode="numeric" value="${d.places_limit}" style="max-width:90px" title="limit na dobę"><button type="button" class="b-main" id="zgp">Zapisz</button></div>
  ${d.places_ustawiony?`<div class="row2" style="margin-top:8px"><input type="text" id="pla" value="50.2649" style="max-width:110px"><input type="text" id="plo" value="19.0238" style="max-width:110px"><button type="button" class="b-out" id="ptest">Test: ceny paliw w pobliżu</button></div><div id="pwyn">${PAL?palWynik():""}</div>`:""}</div>
+ <div><div class="note">Klucz administratora Ekipy (EKIPA_ADMIN z pliku env serwisu Ekipy; do czytania uwag)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kek" autocomplete="off" placeholder="${d.ekipa_ustawiona?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.ekipaAdmin):""}"><button type="button" class="b-main" id="zek">Zapisz</button></div></div>
+</div></details></section>
+<section class="card"><details><summary class="grp"><h2>Dodatek Home Assistant i dostęp spoza domu</h2><span class="note">adresy i klucz dodatku, kod QR</span></summary><div class="grpb">
  <div><div class="note">Dodatek HA „NT1100 Jazdy” (parowanie jednym kodem QR): adres i klucz ekranu; trafiają do kodu QR razem z kluczem Stacji</div><div class="row2"><input type="text" id="kdu" placeholder="http://adres:port" value="${esc(d.dodatek_url)}"><input type="${SEK?"text":"password"}" id="kdk" autocomplete="off" placeholder="${d.dodatek_klucz_ustawiony?"klucz ustawiony – wpisz nowy, by zmienić":"klucz ekranu"}" value="${SEK?esc(SEK.dodatekKlucz):""}"><button type="button" class="b-main" id="zdo">Zapisz</button></div></div>
  <div><div class="note">Poza domem (do kodu QR): adres dodatku z internetu – Stacja pobiera go sama z dodatku (razem z kluczem TomTom) po zapisaniu danych dodatku albo przyciskiem „Pobierz z dodatku”; opcjonalnie adres Stacji z internetu. Tylko https://. Puste = Apex łączy się tylko w domu.</div><div class="row2"><input type="text" id="kduz" placeholder="https://dodatek-z-internetu" value="${esc(d.dodatek_url_zew||"")}"><input type="text" id="ksuz" placeholder="https://stacja-z-internetu (opcjonalnie)" value="${esc(d.stacja_url_zew||"")}"><button type="button" class="b-main" id="zdoz">Zapisz</button><button type="button" class="b-out" id="zdod">Pobierz z dodatku</button></div></div>
+</div></details></section>
+<section class="card"><details><summary class="grp"><h2>Adresy serwerów (rzadko zmieniane)</h2><span class="note">agent map na Macu, silnik map, mapy dla kolegów z internetu</span></summary><div class="grpb">
  <div><div class="note">Adres map dla kolegów z internetu (Tailscale Funnel, https://…ts.net): jest podawany aplikacji kolegi po wpisaniu kodu (karta „Koledzy”). Puste = koledzy biorą mapy z GitHuba.</div><div class="row2"><input type="text" id="kmuz" placeholder="https://stacja.nazwa-sieci.ts.net" value="${esc(d.mapy_url_zew||"")}"><button type="button" class="b-main" id="zmuz">Zapisz</button></div></div>
  <div><div class="note">Adres agenta map na Macu (jedyny adres: z niego idą przycisk „Zbuduj”, stan i postęp budowy, link w „Mapa dla kolegów”). Puste = ${esc(d.agent_map_url_domyslny||"http://192.168.1.31:8091/apex-mapy")}</div><div class="row2"><input type="text" id="kam" placeholder="${esc(d.agent_map_url_domyslny||"http://adres:port/apex-mapy")}" value="${esc(d.agent_map_url)}"><button type="button" class="b-main" id="zam">Zapisz</button></div></div>
  <div><div class="note">Adres silnika map (do stanu paczki mapy; np. http://adres:8988)</div><div class="row2"><input type="text" id="kmu" placeholder="http://adres:port" value="${esc(d.mapa_url)}"><button type="button" class="b-main" id="zmu">Zapisz</button></div></div>
- <div><div class="note">Klucz aplikacji (wpisujesz go raz w Apex: Ustawienia → Połączenia; zmiana wymaga wpisania go na tablecie od nowa)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kap" autocomplete="off" placeholder="${d.klucz_app_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak – wygeneruj"}" value="${SEK?esc(SEK.kluczApp):""}"><button type="button" class="b-out" id="pokk">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zk">Zapisz</button><button type="button" class="b-out" id="gk">Generuj nowy</button></div></div></section>
- <section class="card"><h2>Dziennik z tabletu</h2>
- <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div style="white-space:nowrap">${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}" style="display:inline">Podgląd</button> · `:""}${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pc="${esc(x.plik)}" style="display:inline">Pokaż Claude</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}" style="display:inline">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników – w Apex przycisk „Wyślij dziennik”.</p>'}</div></section>
+</div></details></section>
+ <section class="card"><h2>Ustawienia aplikacji</h2>${ustawieniaKarta()}</section>
  <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="npin" inputmode="numeric" placeholder="nowy PIN (4–12 cyfr)"><button type="button" class="b-out" id="zp">Zmień PIN</button><button type="button" class="b-link" id="wyl">Wyloguj</button></div></section>`;
+ h+=`${tabs}${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}`+sx[TAB==="mapy"||TAB==="ust"?TAB:"stan"];
  $("#app").innerHTML=h;wiaz();
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#apkon",()=>akcja("/api/apex/ustawienia",{apkAktywne:true},"Dystrybucja APK ze Stacji włączona."));
@@ -165,7 +191,7 @@ function render(){const d=D;let h="";
  on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony."));
  on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany."));
  on("#zhe",()=>akcja("/api/apex/ustawienia",{hereKey:$("#khe").value},"Klucz HERE zapisany."));
- on("#zk",()=>akcja("/api/apex/ustawienia",{kluczApp:$("#kap").value},"Klucz aplikacji zapisany."));
+ on("#zk",()=>{if(!confirm("Zapisać ten klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz go w Apex (Ustawienia → Połączenia)."))return;akcja("/api/apex/ustawienia",{kluczApp:$("#kap").value},"Klucz aplikacji zapisany.")});
  on("#gk",async()=>{if(!confirm("Wygenerować nowy klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz nowego w Apex."))return;await akcja("/api/apex/ustawienia",{kluczApp:"generuj"},"Nowy klucz aplikacji wygenerowany – pokaż go i wpisz na tablecie.");REV=true;await pokaz()});
  on("#kpok",async()=>{try{SEK=await api("/api/apex/sekrety");REV=true;render()}catch(e){msg(e.message);render()}});
  on("#kukr",()=>{REV=false;render()});
@@ -179,8 +205,8 @@ function render(){const d=D;let h="";
  document.querySelectorAll("[data-pc]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pc)+"?claude=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
  document.querySelectorAll("[data-pd]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pd)+"?podglad=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
  document.querySelectorAll("[data-pb]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pb),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.pb;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}})}
-async function ladujUslugi(){USL={};try{USL=await api("/api/apex/uslugi")}catch(e){USL={blad:e.message}}if(TAB==="apex")render()}
-async function ladujUst(){UST=[];try{UST=Object.entries((await api("/api/apex/ustawienia-app")).ustawienia)}catch(e){}if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
+async function ladujUslugi(){USL={};try{USL=await api("/api/apex/uslugi")}catch(e){USL={blad:e.message}}if(naStronie())render()}
+async function ladujUst(){UST=[];try{UST=Object.entries((await api("/api/apex/ustawienia-app")).ustawienia)}catch(e){}if(naStronie()&&!document.activeElement.matches?.("input"))render()}
 async function zapiszUst(){const o={};for(const [k,v] of UST){if(k.trim())o[k.trim()]=v}try{await api("/api/apex/ustawienia-app",{ustawienia:o});msg("Ustawienia aplikacji zapisane – tablet pobierze je przy następnym połączeniu.",true)}catch(e){msg(e.message)}ladujUst();odswiez()}
 // Zużycie korków w tym miesiącu: aplikacja (ostatnio zgłoszona) + dodatek; darmowe limity TomTom 2500 zdarzeń / 20 000 tras, HERE Limited 1000 dziennie.
 function korkiWiersze(u){const k=u.korki;if(!k)return "";const a=k.app||{},d=k.dodatek;const n=x=>(x||0).toLocaleString("pl-PL");
@@ -215,8 +241,25 @@ function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>
 async function ladujUwagi(cicho){if(!cicho){UW=null;UWB="";TAB="uwagi";render()}try{UW=(await api("/api/apex/uwagi")).uwagi;UWB=""}catch(e){UW=[];UWB=e.message}render()}
 let BM=null,BMR="slask",BMW=null,BMP=false;
 async function ladujBudowe(){BM={};try{BM=await api("/api/apex/mapy")}catch(e){BM={blad:e.message}}
+ if(BM.regiony&&BM.regiony.length&&!BM.regiony.includes(BMR)){BMR=BM.regiony[0];BMW=null}
  if(BMW===null&&BM.warstwy){const w=(BM.wybor||{})[BMR];BMW={budynki:w?w.budynki:"uproszczone",pola:new Set(w?w.pola:BM.warstwy.filter(x=>x[3]).map(x=>x[0]))}}
- if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
+ if(naStronie()&&!document.activeElement.matches?.("input"))render()}
+const KROKI={przygotowanie:"Przygotowanie",dane:"Dane z OpenStreetMap",core:"Mapa i graf tras","mapa i graf tras":"Mapa i graf tras",kafle:"Kafle i paczka","kafle i paczka":"Kafle i paczka",kontrola:"Kontrola paczki","podział na części":"Podział na części"};
+const min=s=>Math.max(0,Math.round((s||0)/60));
+function mapyPanel(){const b=BM;if(b===null)return '<section class="card"><h2>Budowa mapy</h2><p class="note">Sprawdzam agenta map…</p></section>';
+ if(!b.agent)return `<section class="card"><h2>Budowa mapy</h2><p class="msg">${esc(b.agent_blad||b.blad||"Agent map nie odpowiada.")}</p><p class="note">Agent map działa na Macu. Adres ustawisz w Ustawienia → Adresy serwerów.</p></section>`;
+ const g=b.agent,po=g.postep,pk=g.paczka||{},wyd=(b.opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
+ const buduje=g.status==="buduje"||g.status==="publikuje";
+ const pill=`<span class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":""}"><i></i>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region==="polska"?"Polska":g.region==="slask"?"Śląsk":g.region):""}</span>`;
+ let h=`<section class="card big"><div class="st"><h2>Budowa mapy</h2>${pill}</div>`;
+ if(g.status==="blad"&&g.blad)h+=`<p class="msg">${esc(g.blad)}</p>`;
+ if(buduje&&po){h+=`<div><div class="row2" style="justify-content:space-between"><b style="font-size:22px">${esc(po.procent)}%</b><span class="note">krok ${esc(po.nr_kroku||"?")} z ${esc(po["kroków"]||6)} · pozostało ok. ${min(po.pozostalo_s)} min · koniec ok. <b>${esc(po.koniec||"?")}</b></span></div><div class="bar" role="progressbar" aria-valuenow="${esc(po.procent)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100,+po.procent||0)}%"></i></div></div>`;
+  h+='<ol class="steps" style="padding:0">'+(po.kroki||[]).map(k=>{const n=KROKI[k.krok]||k.krok;return `<li class="${k.stan==="trwa"?"now":k.stan==="zrobiony"?"done":""}"><span class="ic">${k.stan==="zrobiony"?"✓":k.stan==="trwa"?"●":"○"}</span><span>${esc(n)}</span><span class="t">${k.stan==="trwa"?min(k.s)+" z ok. "+min(k.oczekiwane_s)+" min":k.stan==="zrobiony"?"gotowe":"ok. "+min(k.oczekiwane_s)+" min"}</span></li>`}).join("")+"</ol>";
+  if(po.uwaga)h+=`<p class="note">${esc(po.uwaga)}</p>`}
+ else if(!buduje)h+=`<p class="note">${g.status==="gotowa_do_publikacji"?"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (przycisk niżej, w szczegółach budowy).":g.status==="wstrzymany"?"Agent jest wstrzymany. Wznów go w szczegółach budowy niżej.":"Nic się teraz nie buduje."}</p>`;
+ if(typeof g.decyzja==="string"&&g.decyzja)h+=`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`;
+ h+=`<div class="kv"><span>Zbudowana</span><span>${pk.nazwa||pk.id?esc((pk.nazwa||pk.id)+" "+(pk.data||""))+(pk.bytes?" · "+rozm(pk.bytes):""):"brak"}</span><span>U kolegów (GitHub)</span><span>${wyd?esc((wyd.nazwa||wyd.id||"")+" "+wyd.data)+" · "+rozm(wyd.bytes):(b.katalog_blad?esc(b.katalog_blad):"brak")}</span></div>`;
+ return h+"</section>"}
 const BMSTAN={bezczynny:"bezczynny",buduje:"buduje",gotowa_do_publikacji:"gotowa do publikacji",publikuje:"publikuje",wstrzymany:"wstrzymany",blad:"błąd"};
 function budowaCo(c){if(c.blad)return `<span>Co budowane</span><span>${esc(c.blad)}</span>`;const l=a=>(a||[]).map(x=>esc(String(x).replace(/_/g," "))).join(", ")||"brak";
  return `<span>Skrypty</span><span>${c.skrypty_commit?esc(c.skrypty_commit)+" ("+esc(c.skrypty_ref||"")+")":"jeszcze nie ustalone"}</span>
@@ -226,12 +269,7 @@ function budowaCo(c){if(c.blad)return `<span>Co budowane</span><span>${esc(c.bla
   <span>Dodatki (${(c.dodatki||[]).length})</span><span>${l(c.dodatki)}<br><span class="note">Wyłączone (${(c.dodatki_wylaczone||[]).length}): ${l(c.dodatki_wylaczone)}</span></span>`}
 function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="note">Sprawdzam agenta map…</p>'}if(!b.warstwy)return `<p class="msg">${esc(b.blad||"Brak danych")}</p>`;
  const g=b.agent||{},wyd=(b.opublikowane||[]).find(x=>x.id===BMR),pk=g.paczka||{};
- const st=b.agent_blad?`<p class="msg">${esc(b.agent_blad)}</p>`:`<div class="kv"><span>Agent</span><span>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region):""}${g.krok?" · krok: "+esc(g.krok):""}</span>
-  ${g.postep?`<span>Postęp</span><span><b>${esc(g.postep.procent)}%</b> · krok ${esc(g.postep.nr_kroku||"?")} z ${esc(g.postep["kroków"]||6)}${g.postep.procent_kroku!=null?" ("+esc(g.postep.procent_kroku)+"%)":""} · od startu ${Math.round((g.postep.od_startu_s||0)/60)} min · pozostało ok. ${Math.round((g.postep.pozostalo_s||0)/60)} min · koniec ok. <b>${esc(g.postep.koniec||"")}</b><br><span class="note">${esc(g.postep.uwaga||"")}</span>${(g.postep.kroki||[]).map(k=>`<br><span class="note">${esc(k.krok)}: ${k.stan==="trwa"?"<b>trwa</b> "+Math.round((k.s||0)/60)+" z ~"+Math.round(k.oczekiwane_s/60)+" min":k.stan==="zrobiony"?"zrobiony":"czeka ~"+Math.round(k.oczekiwane_s/60)+" min"}</span>`).join("")}</span>`:""}
-  ${g.blad?`<span>Błąd</span><span>${esc(g.blad)}</span>`:""}
-  ${g.budowa?budowaCo(g.budowa):""}
-  <span>Zbudowana</span><span>${pk.id===BMR||pk.nazwa?esc((pk.nazwa||pk.id||"")+" "+(pk.data||""))+(pk.bytes?" · "+rozm(pk.bytes):""):"brak"}</span>
-  <span>Opublikowana</span><span>${wyd?esc(wyd.data)+" · "+rozm(wyd.bytes):(b.katalog_blad?esc(b.katalog_blad):"brak")}</span></div>`;
+ const st=b.agent_blad?`<p class="msg">${esc(b.agent_blad)}</p>`:(g.budowa?`<details><summary class="note" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Co zawiera ta budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`:"");
  const reg=`<div class="row2">${b.regiony.map(r=>`<button type="button" class="${r===BMR?"b-main":"b-out"}" data-bmr="${r}">${r==="slask"?"Śląsk":"Polska"}</button>`).join("")}</div>`;
  const bud=`<div class="row2"><span class="note">Budynki</span>${[["wyl","bez"],["uproszczone","uproszczone"],["pelne","pełne"]].map(([v,t])=>`<label class="note"><input type="radio" name="bmb" value="${v}" ${BMW.budynki===v?"checked":""}> ${t}</label>`).join("")}</div>`;
  let grp="",lst="";for(const w of b.warstwy){if(w[2]!==grp){grp=w[2];lst+=`<div class="note" style="margin-top:6px;font-weight:700">${esc(grp)}</div>`}
@@ -253,12 +291,12 @@ function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  const zrob=async(p,b,ok)=>{try{const j=await api(p,b);msg((ok?ok+" ":"")+(j.odp||""),true)}catch(e){msg("NIE wykonano: "+e.message)}BMP=false;BM=null;render();location.hash="budowa";
   [3000,10000,30000].forEach(t=>setTimeout(()=>{BM=null;ladujBudowe()},t))};
  on("#bmzap",()=>zrob("/api/apex/mapy-profil",{region:BMR,budynki:BMW.budynki,pola:[...BMW.pola]},"Zawartość zapisana."));
- on("#bmbud",()=>zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR}));
+ on("#bmbud",()=>{if(!confirm("Zbudować "+(BMR==="slask"?"Śląsk":"Polskę")+" teraz? Budowa trwa kilka godzin, obciąża Maca i pomija okno nocne (01:00–06:00)."))return;zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR})});
  on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
  on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{BM=null;render()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
  on("#bmpubtak",()=>zrob("/api/apex/mapy-akcja",{op:"publikuj",region:BMR,potwierdzam:true}))}
-async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(TAB==="apex"&&!document.activeElement.matches?.("input"))render()}
-let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/agent-status")}catch(e){AGS={ustawiony:true,ok:false,blad:e.message}}if(TAB==="apex"&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches("input")))render()}
+async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(naStronie()&&!document.activeElement.matches?.("input"))render()}
+let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/agent-status")}catch(e){AGS={ustawiony:true,ok:false,blad:e.message}}if(naStronie()&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches("input")))render()}
 function agentStan(){const g=AGS;if(!g||g.ustawiony===undefined)return '<p class="note">Sprawdzam agenta…</p>';if(!g.ustawiony)return "";
  return g.ok?`<div class="kv">${g.pola.map(p=>`<span>${esc(p[0])}</span><span>${esc(p[1])}</span>`).join("")}</div>`:`<p class="msg">${esc(g.blad)}</p>`}
 function agentKarta(){const a=D&&(D.agent_map_url||D.agent_map_url_domyslny);if(AGS===null)ladujAgenta();
@@ -266,7 +304,7 @@ function agentKarta(){const a=D&&(D.agent_map_url||D.agent_map_url_domyslny);if(
 function mapaKarta(){const m=MAPA;if(!m||m.ustawiona===undefined)return '<p class="note">Sprawdzam…</p>';
  if(!m.ustawiona)return '<p class="note">Wpisz adres silnika map w sekcji Klucze, żeby zobaczyć stan paczki.</p>';
  const st=m.ok?`<div class="kv"><span>Zbudowana</span><span>${esc(m.built||"?")}</span><span>Rozmiar</span><span>${m.bytes?rozm(m.bytes):"?"}</span><span>sha256</span><span class="mono">${esc((m.sha256||"").slice(0,16))}…</span></div>`:`<p class="msg">${esc(m.blad||"brak danych")}</p>`;
- return st+'<p class="note">Publikację dla kolegów (repozytorium pobierania) robi Mac: w wątku S6Vi napisz własnymi słowami, że chcesz opublikować najnowszą paczkę mapy. Stacja niczego nie wysyła i nie ma kluczy GitHuba.</p><button type="button" class="b-link" id="mapaodsw">Odśwież stan</button>'+agentKarta()}
+ return st+'<p class="note">Publikacja mapy dla kolegów: zakładka Mapy → szczegóły budowy → „Opublikuj” (po zbudowaniu paczki, z potwierdzeniem; robi to agent map na Macu).</p><button type="button" class="b-link" id="mapaodsw">Odśwież stan</button>'+agentKarta()}
 async function ladujKoledzy(cicho){if(!cicho){KOL=null;TAB="koledzy";render()}try{KOL=await api("/api/apex/koledzy")}catch(e){KOL={koledzy:[],adres_map:"",blad:e.message}}render()}
 function wiazKoledzy(){
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
@@ -310,7 +348,7 @@ function wgraj(){const f=$("#plik").files[0];if(!f){msg("Wybierz plik APK.");ren
 function arkusz(t){const v=document.createElement("div");v.className="veil";
  v.innerHTML=`<div class="sheet" role="dialog"><div class="hd"><h2>Dziennik</h2><span style="flex:1"></span><button type="button" class="b-out" id="zam">Zamknij</button></div><textarea readonly></textarea></div>`;
  v.querySelector("textarea").value=t;document.body.appendChild(v);v.querySelector("#zam").onclick=()=>v.remove();v.onclick=e=>{if(e.target===v)v.remove()}}
-async function odswiez(){clearTimeout(timer);try{D=await api("/api/apex/stan");if(!document.querySelector(".veil")&&!(document.activeElement&&/INPUT/.test(document.activeElement.tagName)))render()}catch(e){$("#app").innerHTML=`<p class="note">Stacja nie odpowiada: ${esc(e.message)}</p>`}
+async function odswiez(){clearTimeout(timer);try{D=await api("/api/apex/stan");if(!document.querySelector(".veil")&&!(document.querySelector("#plik")&&document.querySelector("#plik").files.length)&&!(document.activeElement&&/INPUT/.test(document.activeElement.tagName)))render()}catch(e){$("#app").innerHTML=`<p class="note">Stacja nie odpowiada: ${esc(e.message)}</p>`}
  timer=setTimeout(odswiez,20000)}
 // 1.5.0: wersja Stacji i „Zaktualizuj teraz” (przeniesione ze strony Tab5)
 async function aktStan(){const el=$("#akt");try{const r=await fetch("/api/stan",{cache:"no-store"});const d=await r.json();const a=d.aktualizacja||{};

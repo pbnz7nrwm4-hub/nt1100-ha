@@ -3,6 +3,8 @@
 Strona w sieci domowej i serwer dla aplikacji Apex (tablet z Androidem): wersje APK, klucze, koledzy, mapy, trasy, podgląd mapy.
 Działa w kontenerze „aplikacje” (port 8990).
 
+**1.5.1:** zakładki Stan / Mapy / Ustawienia / Koledzy / Uwagi, panel „Mapy” z paskiem postępu i listą kroków budowy, klucze w zwijanych grupach, potwierdzenia przy „Zapisz” klucz aplikacji i „Zbuduj”, polskie komunikaty błędów, odświeżanie nie kasuje wybranego pliku APK.
+
 **1.5.0:** projekt ekranu Tab5 został zamknięty (28.11.2026), więc zniknęły: wgrywanie esptoolem, „Ratuj ekran”, nagrywanie dziennika
 z USB, dzienniki i historia Tab5, budowy firmware z GitHuba, klucz do budów (`stacja-klucz`), grupa `dialout` i esptool w środowisku
 usługi. Strona główna `/` przekierowuje na `/apex`. „Zaktualizuj teraz” i ostrzeżenie aktualizatora są teraz na dole strony `/apex`.
