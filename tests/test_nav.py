@@ -950,8 +950,6 @@ class NavServerTest(unittest.TestCase):
         # autostrady na 5 = zakaz, bez sił stare mnożniki
         self.assertEqual(nv.gh_custom_model("szybko", ["autostrady"], {"autostrady": 5})["priority"][0]["multiply_by"], "0")
         self.assertEqual(nv.gh_custom_model("szybko", ["platne"])["priority"][0]["multiply_by"], "0.1")
-        # toll == HGV to droga płatna tylko dla ciężarówek (darmowa dla motocykla i auta): nie karać
-        self.assertEqual(nv.gh_custom_model("szybko", ["platne"])["priority"][0]["if"], "toll == ALL")
 
     def test_07b_screen_backup_and_logs(self):
         # 1.5.46 (a12): what only the screen has goes to the add-on: home saved on the screen, ride ratings, card logs

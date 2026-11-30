@@ -1156,8 +1156,7 @@ class Nav:
             pr.append({"if": "surface == GRAVEL || surface == FINE_GRAVEL || surface == COMPACTED",
                        "multiply_by": mul("szutrowe", "0.1")})
         if "platne" in avoid:
-            # toll == HGV to droga płatna tylko dla ciężarówek, czyli darmowa dla motocykla i auta: nie karać
-            pr.append({"if": "toll == ALL", "multiply_by": mul("platne", "0.1")})
+            pr.append({"if": "toll == ALL || toll == HGV", "multiply_by": mul("platne", "0.1")})
         if "autostrady" in avoid:
             pr.append({"if": "road_class == MOTORWAY", "multiply_by": mul("autostrady", "0")})
         if "promy" in avoid:
