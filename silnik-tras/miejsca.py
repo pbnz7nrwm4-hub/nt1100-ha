@@ -27,6 +27,7 @@ GRUPY = {
     "widoki": "Punkty widokowe i wieże",
     "przyroda": "Jaskinie, wodospady, skały",
     "zabytki": "Zabytki i atrakcje",
+    "przelecze": "Przełęcze",      # 30.11: przełęcze i siodła z artykułem w pl.Wikipedii (mountain_pass=yes, natural=saddle)
 }
 # (klucz, wartość) -> grupa; pierwsza pasująca wygrywa
 TAGI = (
@@ -37,6 +38,7 @@ TAGI = (
     (("natural", "cave_entrance"), "przyroda"), (("waterway", "waterfall"), "przyroda"), (("natural", "rock"), "przyroda"),
     (("historic", "archaeological_site"), "zabytki"), (("historic", "monument"), "zabytki"),
     (("historic", "monastery"), "zabytki"), (("historic", "mine"), "zabytki"), (("tourism", "attraction"), "zabytki"),
+    (("mountain_pass", "yes"), "przelecze"), (("natural", "saddle"), "przelecze"),
 )
 FILTR = ["nwr/wikipedia"]
 API = "https://pl.wikipedia.org/w/api.php"
@@ -152,7 +154,7 @@ def opisy(miejsca, cache, pobierz=pobierz_wiki, pauza=0.2, log=print):
     return miejsca
 
 
-NTM_GRUPA = {"zamki": 1, "muzea": 2, "widoki": 3, "przyroda": 4, "zabytki": 5}
+NTM_GRUPA = {"zamki": 1, "muzea": 2, "widoki": 3, "przyroda": 4, "zabytki": 5, "przelecze": 3}   # format NTM1 zna 5 grup: przełęcze jak widoki
 NTM_OPIS_BAJTY = 700   # limit z formatu (długość w u16, ekran czyta do 700 B)
 
 

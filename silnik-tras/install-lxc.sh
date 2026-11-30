@@ -47,10 +47,11 @@ cp "$TU/auto.json" "$KAT/modele/auto.json"
 cp "$TU/build_map.py" "$KAT/bin/build_map.py"
 cp "$TU/mapa-serwer.py" "$KAT/bin/mapa-serwer.py"
 cp "$TU/aktualizuj.sh" "$KAT/bin/aktualizuj.sh"
+cp "$TU/zdrowie.sh" "$KAT/bin/zdrowie.sh"
 cp "$TU/kafelki.sh" "$KAT/bin/kafelki.sh"
 cp "$TU/dem.py" "$KAT/bin/dem.py"
 cp "$TU/pusta_woda.py" "$KAT/bin/pusta_woda.py"
-chmod +x "$KAT/bin/aktualizuj.sh" "$KAT/bin/kafelki.sh"
+chmod +x "$KAT/bin/aktualizuj.sh" "$KAT/bin/kafelki.sh" "$KAT/bin/zdrowie.sh"
 # Ustawienia budowy; zmieniasz w $KAT/obszar.env (np. MAPA_DODATKOWE, MAPA_BUDYNKI).
 if [ ! -s "$KAT/obszar.env" ]; then
   printf 'OBSZAR=%s\nPAMIEC=%s\nPAMIEC_IMPORT=%s\n' "$OBSZAR" "$PAMIEC" "$PAMIEC_IMPORT" > "$KAT/obszar.env"
@@ -114,6 +115,8 @@ cat > /etc/cron.d/nt1100-trasy <<CRON
 15 3 2 * * root $KAT/bin/aktualizuj.sh >> /var/log/nt1100-trasy.log 2>&1
 # codziennie: nowe skrypty i przebudowa mapy na kartę, gdy zmienił się jej format (bez pobierania OSM)
 45 4 * * * root $KAT/bin/aktualizuj.sh --sprawdz >> /var/log/nt1100-trasy.log 2>&1
+# 1.7.17: co minutę żywotność silnika (restart zawieszonej JVM po 3 minutach ciszy; patrz zdrowie.sh)
+* * * * * root $KAT/bin/zdrowie.sh
 CRON
 
 # 1.7.14: dziennik systemowy krótko (dane z zapytań, np. współrzędne w logach silnika i pośredników, nie leżą tygodniami): 7 dni i 100 MB
