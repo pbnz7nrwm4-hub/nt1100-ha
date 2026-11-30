@@ -184,8 +184,8 @@ def priority(e, p):
         l = lv.get(name)
         if not l:
             return default
-        if name == "autostrady" and l >= 5:
-            return 0.0
+        if l >= 5:
+            return 0.0   # 5 = zakaz naprawdę, jak w dodatku i w rdzeniu na ekranie
         return AVOID_LVL[l]
     if "gruntowe" in av and (e.cls == 9 or e.surf == S_DIRT):
         pr *= mul("gruntowe", 0.05)

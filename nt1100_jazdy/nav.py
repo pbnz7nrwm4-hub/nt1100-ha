@@ -26,6 +26,7 @@ import re
 import struct
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -1210,7 +1211,7 @@ class Nav:
         return bool(self.settings()["engine_url"])
 
     # 1.5.50 (spójność z ekranem): siła unikania 1..5 jak na ekranie (groute.cpp avoidFactor, kLvl) – ten sam
-    # mnożnik priorytetu drogi; autostrady na 5 = zakaz. Bez podanej siły zostają dotychczasowe stałe mnożniki.
+    # mnożnik priorytetu drogi; 5 = zakaz (droga wykluczona) dla każdej opcji. Bez podanej siły zostają dotychczasowe stałe mnożniki.
     AVOID_LVL = {1: 0.8, 2: 0.5, 3: 0.25, 4: 0.1, 5: 0.02}
 
     @classmethod
@@ -1252,8 +1253,8 @@ class Nav:
             l = lv.get(name)
             if not l:
                 return default
-            if name == "autostrady" and l >= 5:
-                return "0"
+            if l >= 5:
+                return "0"   # 5 = zakaz naprawdę (wykluczone), jak w rdzeniu na ekranie; wcześniej tylko autostrady
             return str(self.AVOID_LVL[l])
         pr = []
         if variant == "szybko":
@@ -1385,7 +1386,15 @@ class Nav:
             body["alternative_route.max_weight_factor"] = 1.6
             body["alternative_route.max_share_factor"] = 0.6
         with GH_SEM:        # 1.7.16: limit równoległych zapytań (czekanie w kolejce liczy się do czasu odpowiedzi, nie do timeoutu silnika)
-            j = http_json(s["engine_url"] + "/route", body, timeout=GH_TIMEOUT_MS / 1000.0 + 10)
+            try:
+                j = http_json(s["engine_url"] + "/route", body, timeout=GH_TIMEOUT_MS / 1000.0 + 10)
+            except urllib.error.HTTPError as e:
+                # silnik odpowiada 400 z opisem (np. brak połączenia przy zakazach): pokaż go zamiast „HTTP Error 400”
+                try:
+                    msg = (json.loads(e.read()) or {}).get("message") or ""
+                except Exception:
+                    msg = ""
+                raise RuntimeError(msg or ("silnik tras: HTTP %d" % e.code))
         if not j.get("paths"):
             raise RuntimeError(j.get("message") or "silnik nie zwrócił trasy")
         if alternatives and not round_trip_km:
@@ -1579,6 +1588,9 @@ class Nav:
     def engine_error(self, e):
         """Błąd silnika tras po ludzku (zamiast „Errno 111”)."""
         txt = str(e)
+        if "Connection between locations not found" in txt or "Cannot find point" in txt:
+            return ("brak drogi między punktami przy wybranych zakazach – zmniejsz siłę unikania (poniżej 5) "
+                    "albo wyłącz zakaz (autostrady, płatne, szutr, grunt)")
         down = isinstance(e, (ConnectionError, TimeoutError)) or any(
             k in txt for k in ("Connection refused", "Errno 111", "timed out", "No route to host", "Errno 113"))
         if not down:

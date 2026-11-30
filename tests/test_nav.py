@@ -1080,7 +1080,7 @@ class NavServerTest(unittest.TestCase):
         pr = body["custom_model"]["priority"]
         mul = {("MOTORWAY" if "MOTORWAY" in r["if"] else "toll" if "toll" in r["if"] else "grunt"): r["multiply_by"]
                for r in pr if "COBBLESTONE" not in r["if"] and "PAVING_STONES" not in r["if"]}      # bez kar za bruk (1.7.17, zawsze obecne)
-        self.assertEqual(mul, {"MOTORWAY": "0.5", "toll": "0.02", "grunt": "0.05"})   # 2 i 5 z ekranu, gruntowe po staremu
+        self.assertEqual(mul, {"MOTORWAY": "0.5", "toll": "0", "grunt": "0.05"})   # 2 i 5 z ekranu (5 = zakaz), gruntowe po staremu
         nv = srv.navapi.NAV
         route = nv.route(j["route"]["id"])
         self.assertEqual(route["avoid_lvl"], {"autostrady": 2, "platne": 5})
@@ -1089,10 +1089,25 @@ class NavServerTest(unittest.TestCase):
         FakeGraphHopper.calls = []
         mid = route["pts"][len(route["pts"]) // 3]
         nv.reroute(route["id"], mid[0], mid[1])
-        self.assertIn('"0.02"', json.dumps(FakeGraphHopper.calls[0]["custom_model"]["priority"]))
+        self.assertIn({"if": "toll == ALL", "multiply_by": "0"}, FakeGraphHopper.calls[0]["custom_model"]["priority"])
         # autostrady na 5 = zakaz, bez sił stare mnożniki
         self.assertEqual(nv.gh_custom_model("szybko", ["autostrady"], {"autostrady": 5})["priority"][0]["multiply_by"], "0")
         self.assertEqual(nv.gh_custom_model("szybko", ["platne"])["priority"][0]["multiply_by"], "0.1")
+        # poziom 5 = zakaz dla każdej opcji (jak w rdzeniu na ekranie), 4 nadal tylko kara
+        def bez_bruku(model):      # kary za bruk (1.7.17) są zawsze na końcu listy: pomijamy je
+            return [r for r in model["priority"] if "COBBLESTONE" not in r["if"] and "PAVING_STONES" not in r["if"]]
+        for opcja in ("platne", "gruntowe", "szutrowe", "autostrady"):
+            self.assertEqual(bez_bruku(nv.gh_custom_model("szybko", [opcja], {opcja: 5}))[-1]["multiply_by"], "0", opcja)
+        self.assertEqual(bez_bruku(nv.gh_custom_model("szybko", ["szutrowe"], {"szutrowe": 4}))[-1]["multiply_by"], "0.1")
+        # brak drogi przy zakazie: czytelny komunikat zamiast „HTTP Error 400”
+        self.assertIn("zmniejsz siłę unikania", nv.engine_error(RuntimeError("Connection between locations not found")))
+        import io
+        import unittest.mock as mock
+        blad = urllib.error.HTTPError("http://x/route", 400, "Bad Request", {}, io.BytesIO(b'{"message":"Connection between locations not found"}'))
+        with mock.patch.object(nav, "http_json", side_effect=blad):
+            with self.assertRaises(RuntimeError) as cm:
+                nv.gh_route([(50.0, 19.9), (50.02, 19.93)], "szybko", ["platne"], levels={"platne": 5})
+        self.assertIn("Connection between locations", str(cm.exception))
 
     def test_engine_profile_auto_only_when_engine_has_it(self):
         # auto liczy profilem „auto”, ale tylko gdy silnik go ma (GET /info); inaczej „motocykl” jak dotąd
