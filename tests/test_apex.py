@@ -836,6 +836,7 @@ class KluczeTrasKolegow(unittest.TestCase):
         o = a.kolega_wymien_kod(kod)
         self.assertNotIn("ak", o)
         self.assertNotIn("kl", o)   # klucz pola „kl” (klucz tras), nie podciąg losowego klucza map
+        self.assertNotIn("kl", [v for v in o.values() if isinstance(v, str)])   # i wartość klucza dodatku nie wycieka
 
 class PowiatyNaStacji(unittest.TestCase):
     """1.4.15: powiaty.json z katalogu (wpis „powiaty”) trafia na Stację i jest serwowany aplikacji w sieci domowej."""
