@@ -220,6 +220,13 @@ if _APEX:   # 29.11: lody, bary i puby jako podtypy jedzenia w poi.json (restaur
         POI_TAGS += ((("amenity", "pharmacy"), P_PHARMACY), (("amenity", "hospital"), P_HOSPITAL), (("amenity", "atm"), P_ATM))
     if "kemping" in _DOD:
         POI_TAGS += ((("tourism", "camp_site"), P_CAMP),)
+# Urzędy tylko do szukania po nazwie w Apex (30.11, zgłoszenie „Starostwo Powiatowe w Będzinie”: nie było go w spisie miejsc).
+# Trafiają wyłącznie do a_poi.nta: nie do kafli mapy i nie do poi.json, więc mapa nie dostaje nowych ikon ani wagi.
+P_OFFICE, P_POST, P_BANK, P_POLICE, P_COURT = 26, 27, 28, 29, 30
+POI_SZUKANIE = ()
+if _APEX and "urzedy" not in {g for g in os.environ.get("MAPA_POI_BEZ", "").split(",") if g}:
+    POI_SZUKANIE = ((("amenity", "townhall"), P_OFFICE), (("office", "government"), P_OFFICE), (("amenity", "post_office"), P_POST),
+                    (("amenity", "bank"), P_BANK), (("amenity", "police"), P_POLICE), (("amenity", "courthouse"), P_COURT))
 # Paczki (strona serwera map → pakiety.json → MAPA_POI_BEZ): grupy punktów pominięte w tej budowie.
 # Puste = komplet jak dotąd. Mniej punktów nie zmienia formatu mapy, ekran czyta ją tak samo.
 POI_GRUPA = {P_RESTAURANT: "jedzenie", P_CAFE: "jedzenie", P_HOTEL: "noclegi", P_VIEWPOINT: "widoki", P_PASS: "widoki",
@@ -1494,6 +1501,14 @@ def poi_kind(tags):
     return None
 
 
+def search_kind(tags):
+    """Rodzaj miejsca, które jest tylko w spisie do szukania (urzędy, poczta, banki, policja, sądy)."""
+    for (k, v), kind in POI_SZUKANIE:
+        if tags.get(k) == v:
+            return kind
+    return None
+
+
 POI_SUBTYPES = ("restaurant", "fast_food", "cafe", "ice_cream", "bar", "pub")
 # 29.11: rodzaje paczki Apex (toalety, woda, apteki, szpitale, bankomaty, kempingi) trafiają do poi.json także bez adresu i nazwy
 # (położenie + rodzaj): większość toalet i punktów wody w OSM nie ma ani jednego, a „najbliższa toaleta/woda” to ich główne zastosowanie.
@@ -1571,7 +1586,7 @@ def add_poi_index(src, work, out, towns):
     """Spis nazwanych miejsc (a_poi.nta) do szukania po nazwie offline; zwraca [nazwa, bajty, crc32]."""
     t0 = time.time()
     ppbf = os.path.join(work, "miejsca.pbf")
-    run(["osmium", "tags-filter", src] + POI_FILTER + ["-o", ppbf, "--overwrite"])
+    run(["osmium", "tags-filter", src] + POI_FILTER + ["nwr/%s=%s" % kv for kv, _ in POI_SZUKANIE] + ["-o", ppbf, "--overwrite"])
     grid = collections.defaultdict(list)    # miejscowości w oczkach 0,1°
     for name, lat, lon, cnt in towns:
         grid[cell_of(lat, lon)].append((name, lat, lon, cnt))
@@ -1599,13 +1614,16 @@ def add_poi_index(src, work, out, towns):
             f = json.loads(line)
             tags = f.get("properties") or {}
             kind = poi_kind(tags)
+            tylko_szukanie = kind is None
+            if tylko_szukanie:
+                kind = search_kind(tags)
             name = (tags.get("name") or tags.get("brand") or tags.get("operator") or "").strip()
             if kind is None:
                 continue
             pt = feature_point(f.get("geometry") or {})
             if not pt:
                 continue
-            extra = poi_extra(tags, kind)
+            extra = None if tylko_szukanie else poi_extra(tags, kind)
             if extra:
                 extras[(int(round(pt[0] * 1e6)), int(round(pt[1] * 1e6)))] = extra
             if not name:

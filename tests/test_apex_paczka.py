@@ -335,6 +335,18 @@ class PoiRozszerzenia(unittest.TestCase):
         self.assertIsNone(build_map.poi_extra({"amenity": "parking"}, build_map.P_PARKING))
         self.assertIsNone(build_map.poi_extra({"amenity": "parking", "fee": "donation"}, build_map.P_PARKING))
 
+    def test_urzedy_tylko_do_szukania(self):
+        import subprocess
+        kod = ("import build_map as b; print(b.search_kind({'amenity': 'townhall'}), b.search_kind({'office': 'government'}), "
+               "b.poi_kind({'amenity': 'townhall'}), b.search_kind({'amenity': 'fuel'}))")
+        def wynik(**env):
+            e = {k: v for k, v in os.environ.items() if not k.startswith("MAPA_")}
+            e.update(env)
+            return subprocess.run([sys.executable, "-c", kod], cwd=SILNIK, capture_output=True, text=True, env=e).stdout.strip()
+        self.assertEqual("None None None None", wynik())                        # mapa na ekran bez zmian
+        self.assertEqual("26 26 None None", wynik(MAPA_APEX_POI="/tmp/x"))      # w spisie do szukania, nie w kaflach
+        self.assertEqual("None None None None", wynik(MAPA_APEX_POI="/tmp/x", MAPA_POI_BEZ="urzedy"))
+
     def test_podtypy_lody_bar_pub(self):
         for a in ("ice_cream", "bar", "pub"):
             self.assertEqual({"sub": a, "k": 11}, build_map.poi_extra({"amenity": a}, build_map.P_RESTAURANT))
