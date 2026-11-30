@@ -62,13 +62,31 @@ MAP_EXTRA = ("graph", "addr", "lod1", "lod2", "lod3", "lod4", "znaki", "wys", "s
 WX_CACHE = {}  # (lat, lon) zaokrąglone do 0,1° -> (czas, prognoza Open-Meteo)
 WX_LOCK = threading.Lock()
 WX_TTL = 900
-VARIANTS = (("szybko", "Najszybciej"), ("lekko", "Lekko kręto"), ("kreto", "Kręto"), ("bardzo", "Bardzo kręto"))
+VARIANTS = (("szybko", "Najszybciej"), ("kreto", "Kręto"), ("bardzo", "Bardzo kręto"))
+# 1.7.19: wariant „lekko” usunięty (decyzja Adriana 30.11: pomiar pokazał, że nie jest bardziej kręty niż „szybko”, różniła go tylko kara za dystans).
+# Starsze wersje Apex, zapisane trasy i ustawienia mogą go jeszcze przysyłać: traktujemy jak „szybko”. Kod 2 w NTR1 zostaje zarezerwowany.
+VARIANT_ALIAS = {"lekko": "szybko"}
+
+
+def vnorm(v):
+    """Nazwa wariantu bez wariantów wycofanych („lekko” → „szybko”); inne wartości bez zmian."""
+    return VARIANT_ALIAS.get(v, v)
+
+
+def vnorm_list(vs, names=None):
+    """Lista wariantów po normalizacji, bez powtórzeń i tylko znane (domyślnie wszystkie z VARIANTS)."""
+    names = names or [k for k, _ in VARIANTS]
+    out = []
+    for v in (vs or []):
+        v = vnorm(v)
+        if v in names and v not in out:
+            out.append(v)
+    return out
 # trasa z odcinków o różnych wariantach (wybór przy każdym odcinku w planerze)
 MIX = ("mix", "Mój plan")
 # Suwaki wariantów 0–100: glowne = unikanie autostrad i dróg krajowych,
 # zakrety = szukanie dróg krętych, dluzej = zgoda na dłuższą trasę.
 CURVY_DEFAULT = {
-    "lekko": {"glowne": 45, "zakrety": 25, "dluzej": 60},
     "kreto": {"glowne": 90, "zakrety": 80, "dluzej": 60},  # 1.5.28: 60 → 80 (pomiar 6 tras, narzedzia/kretosc_diag.py)
     "bardzo": {"glowne": 100, "zakrety": 100, "dluzej": 60},
 }
@@ -550,8 +568,8 @@ def parse_gpx(data):
 # BMW Motorrad Connected: windingness of the planner -> our variant. Only "medium" is seen in a real file
 # (Adrian's Poprad - Bierun, 8.11); "low"/"high" are the other values of the app's slider (to be checked on
 # a colleague's file).
-BMW_VARIANT = {"low": "lekko", "medium": "kreto", "high": "bardzo"}
-BMW_WIND = {"lekko": "low", "kreto": "medium", "bardzo": "high"}
+BMW_VARIANT = {"low": "szybko", "medium": "kreto", "high": "bardzo"}   # 1.7.19: „low” było „lekko” (wycofane)
+BMW_WIND = {"szybko": "low", "kreto": "medium", "bardzo": "high"}
 BMW_AVOID = {"motorways": "autostrady", "tollRoads": "platne", "dirtRoads": "gruntowe", "ferries": "promy"}
 
 
@@ -661,11 +679,11 @@ def to_gpx_bmw(route):
     for a, b in zip(pts, pts[1:]):
         k = math.cos(math.radians((a[0] + b[0]) / 2))
         length += math.hypot((b[0] - a[0]) * 110540.0, (b[1] - a[1]) * 111320.0 * k)
-    dur = int(times[-1]) if len(times) == len(pts) and times else int(length / 1000.0 / RT_KMH.get(route.get("variant"), 50) * 3600)
+    dur = int(times[-1]) if len(times) == len(pts) and times else int(length / 1000.0 / RT_KMH.get(vnorm(route.get("variant")), 50) * 3600)
     av = set(route.get("avoid") or [])
     def fa(*keys):
         return "forbid" if av & set(keys) else "allow"
-    wind = BMW_WIND.get(route.get("variant"), "low")
+    wind = BMW_WIND.get(vnorm(route.get("variant")), "low")
     out = ["<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>"
            '<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="BMW Motorrad Connected" '
            'xmlns:cnrd="http://www.bmw-motorrad.com/CNRD/1/0">',
@@ -739,7 +757,7 @@ def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-RT_KMH = {"szybko": 62, "lekko": 52, "kreto": 46, "bardzo": 41}  # typowa średnia na trasie okrężnej
+RT_KMH = {"szybko": 62, "kreto": 46, "bardzo": 41}  # typowa średnia na trasie okrężnej
 
 
 def circle(lat, lon, r_m, n=20):
@@ -828,10 +846,10 @@ class Nav:
             "garage_entity": s.get("garage_entity") or "",
             "offroute_m": int(s.get("offroute_m") or 150),
             "free_km": float(s.get("free_km") or 2),
-            "default_variant": s.get("default_variant") or "kreto",
+            "default_variant": vnorm(s.get("default_variant") or "kreto"),
             # tryb pojazdu: w samochodzie trasy „jedź do”, objazdy i powroty liczą się najszybciej
             "vehicle": "auto" if s.get("vehicle") == "auto" else "moto",
-            "go_variant": "szybko" if s.get("vehicle") == "auto" else (s.get("default_variant") or "kreto"),
+            "go_variant": "szybko" if s.get("vehicle") == "auto" else vnorm(s.get("default_variant") or "kreto"),
             "curvy": curvy_sliders(s.get("curvy")),
             "curvy_levels": curvy_levels(s.get("curvy_levels") or CURVY_LEVELS_DEFAULT),
             # 1.7.17 (Adrian 30.11): motocykl domyślnie NIE omija płatnych dróg (omijanie płatnych wydłużało „Najszybciej” o 50–70%); zapisane ustawienie ma pierwszeństwo
@@ -1247,6 +1265,7 @@ class Nav:
         return ev
 
     def gh_custom_model(self, variant, avoid, levels=None):
+        variant = vnorm(variant)
         lv = levels or {}
 
         def mul(name, default):
@@ -1514,7 +1533,7 @@ class Nav:
             legs = None
         seed = int(time.time()) % 1000
         avoid = avoid if avoid is not None else self.avoid_default(s)
-        variants = list(variants or [v for v, _ in VARIANTS])
+        variants = vnorm_list(variants, [v for v, _ in VARIANTS] + [MIX[0]]) or [v for v, _ in VARIANTS]
         if legs and not round_trip_km and len(legs) == len(points) - 1 and MIX[0] not in variants:
             variants.append(MIX[0])
         errors = {}
@@ -1700,7 +1719,7 @@ class Nav:
         if len(points) < 2:
             raise RuntimeError("cel już blisko")
         order = [v for v, _ in VARIANTS]
-        cur = route.get("variant") if route.get("variant") in order else self.settings()["go_variant"]
+        cur = vnorm(route.get("variant")) if vnorm(route.get("variant")) in order else self.settings()["go_variant"]
         k = order.index(cur)
         alt = 0
         if mode == "kreto":

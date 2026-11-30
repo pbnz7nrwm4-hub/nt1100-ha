@@ -4,11 +4,11 @@
 (function(){
 'use strict';
 const NV={data:null,map:null,pts:[],legs:[],skip:[],rt:null,mk:[],lines:[],plan:null,sel:null,mode:'add',poi:null,poiOn:false,shown:null,ready:false,locked:false,fit:null};
-const VCOL={szybko:'#3d8bfd',lekko:'#40c057',kreto:'#f76707',bardzo:'#e03131',mix:'#7950f2'};
+const VCOL={szybko:'#3d8bfd',lekko:'#3d8bfd',kreto:'#f76707',bardzo:'#e03131',mix:'#7950f2'};
 // nazwy wariantów razem z „Mój plan” (trasa z odcinków o różnych wariantach)
 const VARS=()=>NV.data.variants.concat([NV.data.mix||['mix','Mój plan']]);
 const VN=v=>(VARS().find(x=>x[0]===v)||[v,v])[1];
-const SHORT={szybko:'szybko',lekko:'lekko',kreto:'kręto',bardzo:'b. kręto'};
+const SHORT={szybko:'szybko',lekko:'szybko',kreto:'kręto',bardzo:'b. kręto'};
 const AVN={gruntowe:'drogi gruntowe (polne, leśne)',szutrowe:'drogi szutrowe',platne:'drogi płatne',autostrady:'autostrady',promy:'promy'};
 const KIND={1:['fotoradar','#e03131'],2:['odcinkowy pomiar – początek','#e03131'],3:['odcinkowy pomiar – koniec','#e03131'],10:['stacja paliw','#1c7ed6'],11:['restauracja','#f08c00'],12:['kawiarnia','#a0522d'],13:['punkt widokowy','#2f9e44'],14:['przełęcz','#087f5b'],15:['nocleg','#7950f2'],16:['ładowarka','#15aabf'],17:['sklep/serwis moto','#d6336c'],18:['miejsce piknikowe','#94d82d'],90:['ciekawe miejsce','#e8590c']};
 const CATS=[['Stacje','10'],['Jedzenie','11'],['Kawa','12'],['Nocleg','15'],['Widoki','13,14,18'],['Serwis moto','17'],['Ładowarki','16'],['Ciekawe','90']];
@@ -306,7 +306,7 @@ function applyPick(slot,p){addRecent(p);if(slot==='skip'){addSkip(p);return}
 // po wybraniu celu trasa liczy się sama (jak w nawigacji)
 function autoPlan(){if(NV.loop)return;clearTimeout(NV.apT);if(NV.pts.length>=2&&NV.data.engine)NV.apT=setTimeout(plan,200);else clearPlan()}
 // odcinek między punktami: przycisk z wybraną krętością (pusty = jak cała trasa)
-const LDESC={szybko:'główne drogi, najkrócej w czasie',lekko:'boczne drogi, niewiele dłużej',kreto:'szuka zakrętów, wyraźnie dłużej',bardzo:'przełęcze i serpentyny, czas mniej ważny'};
+const LDESC={szybko:'główne drogi, najkrócej w czasie',kreto:'szuka zakrętów, wyraźnie dłużej',bardzo:'przełęcze i serpentyny, czas mniej ważny'};
 function legRow(k){const r=el('div','nleg2');const v=NV.legs[k];const bar=el('span','bar');if(v)bar.style.background=VCOL[v];r.append(bar);
   const b=el('button','lpill');b.type='button';b.title='jak jechać ten odcinek';const i=el('i');i.style.background=v?VCOL[v]:'var(--mut)';b.append(i,(v?VN(v):'odcinek: jak cała trasa')+' ▾');if(v){b.style.borderColor=VCOL[v]}b.onclick=()=>pickLeg(k);r.append(b);return r}
 function legName(k){const N=NV.pts.length;const n=i=>(NV.pts[i]&&NV.pts[i].name)||(i===0?'start':i===N-1?'cel':'punkt '+i);return n(k)+' → '+n(k+1)}

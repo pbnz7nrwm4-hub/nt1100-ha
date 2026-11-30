@@ -780,7 +780,20 @@ class NavServerTest(unittest.TestCase):
                                                              "curvy_levels": [5, 10, 20]})
         self.assertEqual(code, 200, j)
         self.assertEqual(j["curvy"]["kreto"], {"glowne": 0, "zakrety": 100, "dluzej": 100})
-        self.assertEqual(j["curvy"]["lekko"], nav.CURVY_DEFAULT["lekko"])
+        self.assertNotIn("lekko", j["curvy"])   # 1.7.19: wariant wycofany
+        # starszy Apex może jeszcze przysłać suwaki „lekko”: ignorujemy, bez błędu
+        code, j2 = self.jpost(self.pu + "/api/nav/settings", {"curvy": {"lekko": {"glowne": 1, "zakrety": 1, "dluzej": 1},
+                                                                         "kreto": {"glowne": 0, "zakrety": 100, "dluzej": 100}}})
+        self.assertEqual(code, 200, j2)
+        self.assertNotIn("lekko", j2["curvy"])
+        self.assertEqual(j2["curvy"]["kreto"], {"glowne": 0, "zakrety": 100, "dluzej": 100})
+        code, j3 = self.jpost(self.pu + "/api/nav/settings", {"default_variant": "lekko"})
+        self.assertEqual(code, 200, j3)
+        self.assertEqual(j3["default_variant"], "szybko")
+        code, j3 = self.jpost(self.pu + "/api/nav/settings", {"default_variant": "kreto"})   # przywróć dla dalszych testów
+        self.assertEqual(code, 200, j3)
+        self.assertEqual([v for v, _ in nav.VARIANTS], ["szybko", "kreto", "bardzo"])
+        self.assertEqual(nav.vnorm_list(["lekko", "kreto", "szybko", "bardzo"]), ["szybko", "kreto", "bardzo"])
         FakeGraphHopper.calls = []
         pts = [{"lat": 50.0, "lon": 19.9, "name": "A"}, {"lat": 50.005, "lon": 19.9, "name": "B"},
                {"lat": 50.009, "lon": 19.914, "name": "C"}]
@@ -932,7 +945,7 @@ class NavServerTest(unittest.TestCase):
         self.assertNotIn("toll == ALL", r)
         r3 = reguly("szybko", ["gruntowe"], {"gruntowe": 3})
         self.assertEqual(str(nv.AVOID_LVL[3]), r3["road_class == TRACK"])
-        for v in ("szybko", "lekko", "kreto", "bardzo"):
+        for v in ("szybko", "lekko", "kreto", "bardzo"):   # „lekko” = alias „szybko”
             self.assertEqual("0.4", reguly(v, [])["surface == COBBLESTONE"], v)
         self.assertEqual(["gruntowe"], nv.avoid_default({"vehicle": "moto", "avoid": ["gruntowe"], "avoid_auto": ["gruntowe"]}))
 
@@ -974,13 +987,12 @@ class NavServerTest(unittest.TestCase):
         self.assertIs(srv.navapi.route_summary({"id": 1, "pts": [[0, 0], [0, 1]], "dist_m": 1000, "time_s": 60}, False)["zapisana"], False)
 
     def test_06e2_bardzo_krecto_wyraznie_mocniej(self):
-        """1.7.17: „bardzo kręto” wyraźnie mocniej niż „kręto” niż „lekko” (pomiar 30.11: dotąd mediana różnicy 0,2% dystansu)."""
+        """1.7.17: „bardzo kręto” wyraźnie mocniej niż „kręto” (pomiar 30.11: dotąd mediana różnicy 0,2% dystansu)."""
         nv = srv.navapi.NAV
 
         def reguly(variant):
             return {(r.get("if") or r.get("else_if")): r["multiply_by"] for r in nv.gh_custom_model(variant, [])["priority"]}
-        proste = {v: float(reguly(v)["curvature > 0.97"]) for v in ("lekko", "kreto", "bardzo")}
-        self.assertGreater(proste["lekko"], proste["kreto"])
+        proste = {v: float(reguly(v)["curvature > 0.97"]) for v in ("kreto", "bardzo")}
         self.assertGreater(proste["kreto"], proste["bardzo"])
         self.assertLess(proste["bardzo"], 0.6 * proste["kreto"] + 0.01)
         glowna = {v: float(reguly(v)["road_class == PRIMARY"]) for v in ("kreto", "bardzo")}

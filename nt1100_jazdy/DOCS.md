@@ -46,6 +46,9 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Wariant „Lekko” wycofany (1.8.1)
+Decyzja Adriana 30.11: zostają **Najszybciej, Kręto, Bardzo kręto**. Pomiar na trasach z Bierunia pokazał, że „Lekko” nie było bardziej kręte niż „Najszybciej” (46 vs 50, 12 vs 14, 59 vs 55 °/km), a różniła je głównie niższa kara za dystans. Zgodność wsteczna: starsze Apex, zapisane trasy i ustawienia mogą jeszcze przysyłać `lekko` (wariant, odcinki, `default_variant`, suwaki `curvy.lekko`); dodatek traktuje to jako `szybko` (`nav.vnorm`), suwaki `lekko` ignoruje. `POST /api/nav/loop`: bez podanych charakterów liczy `kręto` i `bardzo`, a `lekko` w `variants` jest pomijane. Kod 2 w pliku trasy NTR1 zostaje zarezerwowany. Kary za dystans (`distance_influence`) bez zmian.
+
 ## Zmiany w 1.8.0 (trasa do wybranego urządzenia, zgłaszanie jazdy)
 
 Zasada: o trasie decyduje Apex, dodatek pomaga i proponuje. Jedno pole „bieżąca trasa” przestało służyć do wszystkiego.
@@ -63,7 +66,7 @@ albo null); `POST /api/nav/przesylka` {dev, id, stan: odebrana|pominieta}; `POST
 
 ## Zmiany w 1.7.10
 
-- Apex liczy **pętlę** najpierw w dodatku (czas albo dystans, kierunek, kilka charakterów naraz: lekko, kręto, bardzo kręto, z ustawieniami unikania dróg); telefon liczy sam dopiero, gdy dodatku nie ma. Nowy adres `POST /api/nav/loop` (klucz ekranu).
+- Apex liczy **pętlę** najpierw w dodatku (czas albo dystans, kierunek, kilka charakterów naraz: kręto i bardzo kręto, z ustawieniami unikania dróg); telefon liczy sam dopiero, gdy dodatku nie ma. Nowy adres `POST /api/nav/loop` (klucz ekranu).
 - Podglądy wariantów w „Zmień trasę” (Apex) też liczy najpierw dodatek: `POST /api/nav/goto` z `"preview":true` zapisuje trasę, ale nie robi z niej bieżącej, bez pogody i bez wpisu do ostatnich miejsc.
 - `POST /api/nav/goto` przyjmuje też `legs` (wariant każdego odcinka, np. szybko, potem kręto: trasa „Mój plan”) i `blocks` (miejsca do ominięcia, np. zdarzenia na drodze; koło 60 m zakazane).
 
@@ -251,7 +254,7 @@ dla przeglądarki ze zwykłej mapy OpenStreetMap.
 
 ## Zmiany w 1.5.33 (ekran 5" 2.0.4: odcinki trasy w kolorach wariantów)
 
-Ekran rysuje linię trasy w kolorach odcinków jak panel (szybko niebiesko, lekko kręto zielono, kręto pomarańczowo, bardzo kręto czerwono, fioletowa obwódka „Mojego planu”), na stronie Trasa pokazuje kolejne warianty, a na liście tras szkic wybranej trasy w tych kolorach; działa offline, bo warianty są w paczce trasy na karcie. Droga powrotu liczona bez internetu jest teraz turkusowa, żeby nie myliła się z fioletem planu.
+Ekran rysuje linię trasy w kolorach odcinków jak panel (szybko niebiesko, kręto pomarańczowo, bardzo kręto czerwono, fioletowa obwódka „Mojego planu”), na stronie Trasa pokazuje kolejne warianty, a na liście tras szkic wybranej trasy w tych kolorach; działa offline, bo warianty są w paczce trasy na karcie. Droga powrotu liczona bez internetu jest teraz turkusowa, żeby nie myliła się z fioletem planu.
 
 ## Zmiany w 1.5.32 (warianty odcinków dla ekranu)
 - Paczka trasy dla ekranu niesie wariant trasy i wariant każdego odcinka „Mojego planu” (kręto, szybko…),
@@ -367,7 +370,7 @@ Ekran 5" dotąd czekał na pozycję ze skrzynki, nawet gdy ta jeszcze jej nie mi
 
 - Kontener dokłada do mapy na kartę **graf tras** (pliki `g_*.ntg` obok kwadratów mapy, mapa
   w wersji 3). Z nim ekran 5" będzie liczył trasę sam, bez internetu: z wyborem wariantu (szybko,
-  lekko, kręto, bardzo kręto) i omijania (autostrady, płatne, gruntowe, szutrowe) według tych samych
+  kręto, bardzo kręto) i omijania (autostrady, płatne, gruntowe, szutrowe) według tych samych
   suwaków co planer. Graf ma też jednokierunkowe i zakazy skrętu. Korków offline nie ma; gdy ekran
   ma internet, może zapytać dodatek o trasę z silnika w domu.
 - Kontener sam przebuduje mapę po aktualizacji skryptów (raz, ok. godziny). Mapa na kartę
@@ -499,7 +502,7 @@ wczytywanie plików GPX (np. z Kurvigera).
 - **Punkty**: start (pozycja motocykla z ekranu albo dom), dowolna liczba punktów po drodze
   i cel; wyszukiwanie miejsc, wklejenie linku z Map Google/Apple albo współrzędnych,
   kliknięcie na mapie, przeciąganie punktów.
-- **Warianty**: najszybciej / lekko kręto / kręto / bardzo kręto liczone obok siebie
+- **Warianty**: najszybciej / kręto / bardzo kręto liczone obok siebie
   (km, czas, krętość, fotoradary, deszcz na trasie); omijanie dróg gruntowych (polnych,
   leśnych), szutrowych (publicznych z nawierzchnią szutrową – osobna opcja), płatnych,
   autostrad i promów; trasa okrężna o zadanej długości.
@@ -535,7 +538,7 @@ wczytywanie plików GPX (np. z Kurvigera).
   szukaj zakrętów, dłuższa trasa) i progi opisu krętości w °/km (prosta / lekko kręta /
   kręta / bardzo kręta; dotyczą tras i jazd).
 - **Mój plan**: przy 3 i więcej punktach między każdymi dwoma punktami jest przycisk krętości
-  odcinka; stuknięcie otwiera wybór (najszybciej / lekko kręto / kręto / bardzo kręto / jak cała
+  odcinka; stuknięcie otwiera wybór (najszybciej / kręto / bardzo kręto / jak cała
   trasa), a odcinki na mapie mają kolor wybranego wariantu (np. dojazd szybko, potem bardzo kręto). Dodatek liczy każdy odcinek osobno i skleja je w dodatkową
   trasę „Mój plan” (pierwsza karta, z paskiem udziału wariantów); objazd z ekranu zachowuje wariant pozostałych odcinków.
 - **Mapa po policzeniu jest zablokowana** dla punktów: przesuwasz i powiększasz ją normalnie,
