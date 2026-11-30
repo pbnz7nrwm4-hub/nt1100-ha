@@ -1229,7 +1229,7 @@ class Apex:
 
 KATALOG_URL = "https://raw.githubusercontent.com/pbnz7nrwm4-hub/apex-pobieranie/main/katalog.json"
 AGENT_DOMYSLNY = "http://192.168.1.31:8091/apex-mapy"      # agent map na Macu Studio (ta sama strona, do której prowadzi przycisk „Budowa map (Mac)”)
-MAPY_REGIONY = ["slask", "polska"]
+MAPY_REGIONY = ["polska"]
 # (pole formularza agenta, nazwa, grupa, czy agent już je obsługuje). Pola „nowe” to propozycja nazw dla buildera Maca
 # (wybór Adriana 29.11); builder Maca przyjmuje je od PR 151 / lokalne-ai 41.
 MAPY_WARSTWY = [
