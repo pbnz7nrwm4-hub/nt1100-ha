@@ -62,9 +62,10 @@ def axml(pakiet, vc, vn, utf8):
 def apk(pakiet="pl.nt1100", vc=2, vn="0.2.0", utf8=True, manifest=True):
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
+        # stały znacznik czasu: dwa wywołania apk() w różnych sekundach dają te same bajty (wcześniej test bywał losowo czerwony)
         if manifest:
-            z.writestr("AndroidManifest.xml", axml(pakiet, vc, vn, utf8))
-        z.writestr("classes.dex", b"dex" * 1000)
+            z.writestr(zipfile.ZipInfo("AndroidManifest.xml", (2026, 1, 1, 0, 0, 0)), axml(pakiet, vc, vn, utf8))
+        z.writestr(zipfile.ZipInfo("classes.dex", (2026, 1, 1, 0, 0, 0)), b"dex" * 1000)
     return b.getvalue()
 
 
