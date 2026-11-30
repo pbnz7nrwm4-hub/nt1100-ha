@@ -242,10 +242,11 @@ def drive_check(now=None):
     if tr is None:
         drive_set(status="brak klucza TomTom ani HERE (Ustawienia nawigacji)")
         return "brak klucza"
-    big = [x for x in tr["incidents"] if x["delay_s"] >= 60]
+    big = [x for x in tr["incidents"] if x["delay_s"] >= 60 or x.get("closed")]   # zamknięcie liczy się bez opóźnienia (jak w alternatives)
     delay = sum(x["delay_s"] for x in big)
+    zamk = any(x.get("closed") for x in big)
     hhmm = time.strftime("%H:%M", time.localtime(now))
-    if delay < NAV.settings()["car_alert_min"] * 60:
+    if delay < NAV.settings()["car_alert_min"] * 60 and not zamk:
         drive_set(status="%s: bez korków na trasie przed Tobą" % hhmm + (" (opóźnienie %d min)" % round(delay / 60) if delay >= 60 else ""))
         return "ok"
     first = min(big, key=lambda x: x["km"])
@@ -279,15 +280,19 @@ def drive_check(now=None):
         tr2 = NAV.traffic(alt_id, pos["lat"], pos["lon"]) or {"incidents": []}
         alt_s = alt.get("time_s", 0) + sum(x["delay_s"] for x in tr2["incidents"] if x["delay_s"] >= 60)
         save = rest_s - alt_s
-        if save >= DRIVE_SAVE_S:
+        if save >= DRIVE_SAVE_S or zamk:   # przy zamkniętej drodze objazd wysyłamy zawsze (nie ma czego porównywać)
             link = gpx_link(alt_id)
             alert.update(alt=alt_id, save_s=int(save))
             d = drive() or d
             drive_set(rids=(d.get("rids") or [])[-3:] + [alt_id], alert=alert,
-                      status="%s: korek %d min %s – objazd szybszy o %d min (wysłany)" % (hhmm, round(delay / 60), where, round(save / 60)))
-            SRV.send_notification("Korek %d min %s" % (round(delay / 60), where),
-                                  "Objazd szybszy o ok. %d min (%s km). Dotknij, żeby otworzyć nową trasę, i wybierz „Otwórz w OsmAnd”."
-                                  % (round(save / 60), round(alt["dist_m"] / 1000)),
+                      status=("%s: zamknięta droga %s – objazd wysłany" % (hhmm, where)) if zamk and save < DRIVE_SAVE_S
+                      else "%s: korek %d min %s – objazd szybszy o %d min (wysłany)" % (hhmm, round(delay / 60), where, round(save / 60)))
+            tytul = ("Zamknięta droga %s" % where) if zamk and not delay else "Korek %d min %s" % (round(delay / 60), where)
+            tresc = ("Objazd (%s km). Dotknij, żeby otworzyć nową trasę, i wybierz „Otwórz w OsmAnd”." % round(alt["dist_m"] / 1000)) \
+                if zamk and save < DRIVE_SAVE_S else \
+                ("Objazd szybszy o ok. %d min (%s km). Dotknij, żeby otworzyć nową trasę, i wybierz „Otwórz w OsmAnd”."
+                 % (round(save / 60), round(alt["dist_m"] / 1000)))
+            SRV.send_notification(tytul, tresc,
                                   tag="nt1100_korek", url=link or None, link_text="Otwórz nową trasę")
             return "objazd"
         NAV.delete_route(alt_id)
