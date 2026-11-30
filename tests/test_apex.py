@@ -735,6 +735,24 @@ class ZakladkaKoledzy(unittest.TestCase):
         self.assertIn('id="qr"', self.HTML)            # QR kluczy Stacji dla własnego tabletu zostaje
 
 
+class CoBudowane(unittest.TestCase):
+    """1.4.17: karta „Budowa map” pokazuje, co zawiera trwająca budowa (profil, drzewa MB, wersja skryptów) z pola `budowa` w status.json agenta."""
+    HTML = open(os.path.join(HERE, "..", "stacja", "www", "apex.html"), encoding="utf-8").read()
+
+    def test_karta_pokazuje_pola_budowa(self):
+        a = self.HTML.index("function budowaCo(c){")
+        fn = self.HTML[a:self.HTML.index("function budowaKarta(){")]
+        for fragment in ("skrypty_commit", "skrypty_ref", "drzewa_las_mb", "dodatki_wylaczone", "profil_zamrozony", "ciekawe", "c.poi", "c.budynki"):
+            self.assertIn(fragment, fn, fragment)
+        self.assertIn("g.budowa?budowaCo(g.budowa):", self.HTML)            # tylko gdy agent podaje pole (budowa w toku)
+
+    def test_stan_agenta_przechodzi_w_calosci(self):
+        # mapy_stan przekazuje status.json agenta bez wycinania pól, więc „budowa” z agenta dociera do karty
+        with open(os.path.join(HERE, "..", "stacja", "apex.py"), encoding="utf-8") as f:
+            kod = f.read()
+        self.assertIn('out["agent"] = json.loads(f.read(256 << 10))', kod)
+
+
 class JedenAdresAgenta(unittest.TestCase):
     """1.4.12: jeden „Adres agenta map” zamiast dwóch (strona agenta i status.json)."""
 
