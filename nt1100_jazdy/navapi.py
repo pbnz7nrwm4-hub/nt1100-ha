@@ -729,7 +729,12 @@ def page_get(h, path, q):
             s = NAV.settings()
             avoid = [x for x in q.get("avoid", ",".join(s["avoid"])).split(",") if x]
             t0 = time.time()
-            r = graf.route(NAV.graph, tuple(a), tuple(b), q.get("variant") or s["go_variant"], avoid, s["curvy"])
+            lvl = {}
+            for part in q.get("lvl", "").split(","):   # lvl=platne:5,autostrady:2 (siła unikania z ekranu)
+                k, _, v = part.partition(":")
+                if v.strip().isdigit():
+                    lvl[k.strip()] = int(v)
+            r = graf.route(NAV.graph, tuple(a), tuple(b), q.get("variant") or s["go_variant"], avoid, s["curvy"], lvl)
             if not r:
                 return h.send(200, {"ok": False, "error": "brak drogi w grafie"}) or True
             pts = graf.geometry(NAV.graph, NAV.map, r)
