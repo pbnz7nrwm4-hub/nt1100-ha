@@ -892,6 +892,20 @@ class NavServerTest(unittest.TestCase):
         # starsza trasa bez pola = fałsz
         self.assertIs(srv.navapi.route_summary({"id": 1, "pts": [[0, 0], [0, 1]], "dist_m": 1000, "time_s": 60}, False)["zapisana"], False)
 
+    def test_06e2_bardzo_krecto_wyraznie_mocniej(self):
+        """1.7.17: „bardzo kręto” wyraźnie mocniej niż „kręto” niż „lekko” (pomiar 30.11: dotąd mediana różnicy 0,2% dystansu)."""
+        nv = srv.navapi.NAV
+
+        def reguly(variant):
+            return {(r.get("if") or r.get("else_if")): r["multiply_by"] for r in nv.gh_custom_model(variant, [])["priority"]}
+        proste = {v: float(reguly(v)["curvature > 0.97"]) for v in ("lekko", "kreto", "bardzo")}
+        self.assertGreater(proste["lekko"], proste["kreto"])
+        self.assertGreater(proste["kreto"], proste["bardzo"])
+        self.assertLess(proste["bardzo"], 0.6 * proste["kreto"] + 0.01)
+        glowna = {v: float(reguly(v)["road_class == PRIMARY"]) for v in ("kreto", "bardzo")}
+        self.assertLess(glowna["bardzo"], glowna["kreto"])
+        self.assertEqual("0.6", reguly("bardzo")["road_class == SECONDARY"])
+
     def test_06d_klucz_kolegi_tylko_liczy_i_odwolanie(self):
         """1.7.11: osobny klucz kolegi (wydany ze Stacji, odwoływany): liczy trasy (goto, loop), nic nie zapisuje we wspólnym stanie,
         reszta 403, zarządzanie tylko kluczem ekranu, odwołanie od razu, limit zapytań."""
