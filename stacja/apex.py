@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -146,11 +147,22 @@ def _teraz():
 
 
 def _zapisz_json(p, d, tajny=False):
-    tmp = p + ".tmp"
+    tmp = "%s.%s.tmp" % (p, secrets.token_hex(4))   # unikalna nazwa: równoległe zapisy nie kasują sobie pliku tymczasowego
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if tajny else 0o640)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False)
     os.replace(tmp, p)
+
+
+def _dl(h):
+    """Content-Length jako liczba ≥ 0; nieliczbowy albo ujemny = błąd 400 (zamiast zerwanego połączenia)."""
+    try:
+        n = int(h.headers.get("Content-Length") or 0)
+    except ValueError:
+        raise BladApex("Zły nagłówek Content-Length.")
+    if n < 0:
+        raise BladApex("Zły nagłówek Content-Length.")
+    return n
 
 
 def _wczytaj_json(p, domyslne):
@@ -452,7 +464,7 @@ class Apex:
 
     def przyjmij(self, h, vc_form, vn_form, wymus):
         """Strumieniowy odbiór pliku APK z ciała żądania, walidacja, zapis. Zwraca meta wersji."""
-        n = int(h.headers.get("Content-Length") or 0)
+        n = _dl(h)
         if n <= 0:
             raise BladApex("Pusty plik.")
         if n > MAX_APK:
@@ -531,7 +543,7 @@ class Apex:
 
     # ---- dzienniki z tabletu
     def zapisz_dziennik(self, h, ip):
-        n = int(h.headers.get("Content-Length") or 0)
+        n = _dl(h)
         if n <= 0:
             raise BladApex("Pusty dziennik.")
         if n > MAX_LOG:
@@ -719,33 +731,49 @@ class Apex:
 
     # ---- kopia tras i ulubionych z tabletu
     def zapisz_kopie(self, h):
-        n = int(h.headers.get("Content-Length") or 0)
+        n = _dl(h)
         if n <= 0:
             raise BladApex("Pusta kopia.")
         if n > MAX_KOPIA:
             h.close_connection = True
             raise BladApex("Kopia za duża (limit 2 MB).", 413)
         dane = h.rfile.read(n)
+        if len(dane) != n:
+            raise BladApex("Kopia urwana w trakcie wysyłania.")
         try:
-            json.loads(dane)
+            tresc = json.loads(dane)
         except ValueError:
             raise BladApex("Kopia musi być poprawnym JSON-em.")
+        if not isinstance(tresc, (dict, list)) or not tresc:
+            raise BladApex("Pusta kopia (null albo puste {}) nie zostanie zapisana, żeby nie wyprzeć dobrych.")
         d = os.path.join(self.kat, "kopie")
         os.makedirs(d, mode=0o750, exist_ok=True)
         ts = time.strftime("%Y%m%d-%H%M%S")
         nast = max([_klucz_kopii(x)[1] for x in os.listdir(d) if _klucz_kopii(x)[0] == ts] or [0]) + 1  # nigdy nie używa starego numeru
         nazwa = "kopia-%s.json" % ts if nast == 1 else "kopia-%s-%d.json" % (ts, nast)
-        with open(os.path.join(d, nazwa), "wb") as f:
-            f.write(dane)
-        for stara in sorted(os.listdir(d), key=_klucz_kopii)[:-KOPII]:
-            os.remove(os.path.join(d, stara))
+        with self.blokada:
+            tmp = os.path.join(self.tmp, "kopia-%s.tmp" % secrets.token_hex(4))
+            with open(tmp, "wb") as f:
+                f.write(dane)
+            os.replace(tmp, os.path.join(d, nazwa))   # zapis atomowy: odczyt nigdy nie widzi pół pliku
+            for stara in sorted(os.listdir(d), key=_klucz_kopii)[:-KOPII]:
+                try:
+                    os.remove(os.path.join(d, stara))
+                except OSError:
+                    pass
         return nazwa
 
     def kopie(self):
         d = os.path.join(self.kat, "kopie")
         if not os.path.isdir(d):
             return []
-        return [{"plik": x, "bajty": os.path.getsize(os.path.join(d, x))} for x in sorted(os.listdir(d), key=_klucz_kopii, reverse=True)]
+        out = []
+        for x in sorted(os.listdir(d), key=_klucz_kopii, reverse=True):
+            try:
+                out.append({"plik": x, "bajty": os.path.getsize(os.path.join(d, x))})
+            except OSError:
+                pass   # usunięta przez równoległą rotację
+        return out
 
     def kopia_sciezka(self, nazwa=None):
         l = self.kopie()
@@ -783,8 +811,11 @@ class Apex:
             with urllib.request.urlopen(r, timeout=10) as f:
                 j = json.loads(f.read(2 << 20))
         except urllib.error.HTTPError as e:
+            if e.code >= 500:
+                self._zwroc_places(dzien)   # błąd po stronie Google nie zużywa dobowego limitu
             raise BladApex("Google Places odrzuciło zapytanie (HTTP %d) – sprawdź klucz, włączone Places API (New) i rozliczenia." % e.code, 502)
         except (urllib.error.URLError, OSError, ValueError):
+            self._zwroc_places(dzien)
             raise BladApex("Google Places nie odpowiada.", 502)
         out = []
         for x in j.get("places", []):
@@ -800,6 +831,14 @@ class Apex:
             out.append({"id": x.get("id"), "nazwa": (x.get("displayName") or {}).get("text"), "lat": loc.get("latitude"),
                         "lon": loc.get("longitude"), "ceny": ceny})
         return {"stacje": out, "zapytan_dzis": l["n"], "limit": limit}
+
+    def _zwroc_places(self, dzien):
+        with self.blokada:
+            p = os.path.join(self.kat, "places_licznik.json")
+            l = _wczytaj_json(p, {})
+            if l.get("dzien") == dzien and l.get("n", 0) > 0:
+                l["n"] -= 1
+                _zapisz_json(p, l)
 
     def places_licznik(self):
         l = _wczytaj_json(os.path.join(self.kat, "places_licznik.json"), {})
@@ -1179,9 +1218,13 @@ class Apex:
     # ---- kontakt tabletu
     def odnotuj_kontakt(self, h, ip):
         m = re.match(r"Apex/(\S+)", h.headers.get("User-Agent") or "")
+        stary = self.kontakt or {}
         self.kontakt = {"ts": _teraz(), "ip": ip, "wersja": m.group(1)[:30] if m else None,
                         "sciezka": urlsplit(h.path).path[:60]}
-        _zapisz_json(os.path.join(self.kat, "kontakt.json"), self.kontakt)
+        # na dysk tylko przy zmianie IP/wersji albo co minutę (nie przy każdym żądaniu aplikacji)
+        if stary.get("ip") != ip or stary.get("wersja") != self.kontakt["wersja"] or time.time() - getattr(self, "_kontakt_zapis", 0) > 60:
+            self._kontakt_zapis = time.time()
+            _zapisz_json(os.path.join(self.kat, "kontakt.json"), self.kontakt)
 
 
 KATALOG_URL = "https://raw.githubusercontent.com/pbnz7nrwm4-hub/apex-pobieranie/main/katalog.json"
@@ -1334,6 +1377,7 @@ class _MapyH(BaseHTTPRequestHandler):
     """Osobny, malutki serwer tylko do pobierania map przez publiczny adres (Tailscale Funnel wskazuje na ten port, nie na Stację).
     Dwa adresy, nagłówek X-Klucz-Map = klucz kolegi (odwołalny); nic więcej ze Stacji tędy nie wychodzi."""
     server_version = "ApexMapy"
+    timeout = 120   # bezczynne gniazdo nie trzyma wątku w nieskończoność
     protocol_version = "HTTP/1.0"
 
     def log_message(self, *a):
@@ -1348,11 +1392,11 @@ class _MapyH(BaseHTTPRequestHandler):
         if A is None or urlsplit(self.path).path != "/m/join":
             return _json(self, 404, {"blad": "nie ma"})
         try:
-            n = int(self.headers.get("Content-Length") or 0)
+            n = _dl(self)
             d = json.loads(self.rfile.read(min(n, 2048)) or b"{}")
             if not isinstance(d, dict):
                 raise ValueError
-        except (ValueError, OSError):
+        except (ValueError, OSError, BladApex):
             return _json(self, 400, {"blad": "zle dane"})
         try:
             return _json(self, 200, dict(A.kolega_wymien_kod(d.get("kod")), ok=True))
@@ -1551,13 +1595,15 @@ def _wsp(q):
         r = float(q.get("r", ["5000"])[0])
     except ValueError:
         raise BladApex("Podaj lat, lon (i r w metrach).")
+    if not all(math.isfinite(x) for x in (lat, lon, r)):
+        raise BladApex("Podaj lat, lon (i r w metrach).")
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise BladApex("Złe współrzędne.")
     return lat, lon, r
 
 
 def _cialo(h, limit=65536):
-    n = int(h.headers.get("Content-Length") or 0)
+    n = _dl(h)
     try:
         return json.loads(h.rfile.read(min(n, limit)) or b"{}") if n else {}
     except ValueError:

@@ -400,6 +400,9 @@ class Apex(unittest.TestCase):
             # kopia tras: zapis (JSON), odczyt najnowszej, limit 10, zły JSON
             self.assertEqual(self.zadaj("GET", "/api/nav/apex/kopia", naglowki=K)[0], 404)
             self.assertEqual(self.zadaj("POST", "/api/nav/apex/kopia", b"nie json", K)[0], 400)
+            # puste kopie (null, {}, []) nie wypierają dobrych; promień nan odrzucony
+            for pusta in (b"null", b"{}", b"[]"):
+                self.assertEqual(self.zadaj("POST", "/api/nav/apex/kopia", pusta, K)[0], 400)
             for i in range(12):
                 s, j = self.js("POST", "/api/nav/apex/kopia", json.dumps({"ulubione": [i]}).encode(), K)
                 self.assertEqual(s, 200)
@@ -414,6 +417,7 @@ class Apex(unittest.TestCase):
             self.js("POST", "/api/apex/ustawienia", {"googlePlacesKey": "gp-key", "placesLimitDobowy": 3}, G)
             self.assertTrue(self.js("GET", "/api/nav/apex/config", naglowki=K)[1]["paliwo"])
             self.assertEqual(self.zadaj("GET", "/api/nav/apex/paliwo?lat=x&lon=19", naglowki=K)[0], 400)
+            self.assertEqual(self.zadaj("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=nan", naglowki=K)[0], 400)
             s, j = self.js("GET", "/api/nav/apex/paliwo?lat=50.2&lon=19&r=10000", naglowki=K)
             self.assertEqual(s, 200)
             self.assertEqual(j["stacje"][0]["ceny"], [{"typ": "DIESEL", "cena": 6.19, "waluta": "PLN", "czas": "2026-11-28T10:00:00Z"}])
