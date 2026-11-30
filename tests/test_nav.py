@@ -986,6 +986,15 @@ class NavServerTest(unittest.TestCase):
         # starsza trasa bez pola = fałsz
         self.assertIs(srv.navapi.route_summary({"id": 1, "pts": [[0, 0], [0, 1]], "dist_m": 1000, "time_s": 60}, False)["zapisana"], False)
 
+    def test_06e1_szybko_kara_za_dystans_30(self):
+        """1.8.2: „szybko” ma karę za dystans 30 s/km (było 70: wybierało krótszą, ale wolniejszą trasę, pomiar Bieruń→Wrocław);
+        graf offline liczy tak samo, „kręto”/„bardzo” bez zmian (ok. 31)."""
+        nv = srv.navapi.NAV
+        self.assertEqual(30, nv.gh_custom_model("szybko", [])["distance_influence"])
+        self.assertEqual(30, nv.gh_custom_model("lekko", [])["distance_influence"])   # alias wycofanego wariantu
+        self.assertEqual(31, nv.gh_custom_model("kreto", [])["distance_influence"])
+        self.assertEqual(30, srv.navapi.graf.params("szybko")["di"])
+
     def test_06e2_bardzo_krecto_wyraznie_mocniej(self):
         """1.7.17: „bardzo kręto” wyraźnie mocniej niż „kręto” (pomiar 30.11: dotąd mediana różnicy 0,2% dystansu)."""
         nv = srv.navapi.NAV

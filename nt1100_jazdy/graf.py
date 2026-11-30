@@ -29,6 +29,7 @@ SNAP_M = 1500.0        # najdalej tyle od drogi może być start i cel
 MAX_SETTLED = 3000000  # zabezpieczenie: tyle węzłów najwyżej
 
 VARIANTS = ("szybko", "kreto", "bardzo")
+DI_SZYBKO = 30   # jak nav.DI_SZYBKO (kara za dystans „szybko”, s/km)
 VARIANT_ALIAS = {"lekko": "szybko"}   # wariant wycofany 30.11 (jak w nav.py)
 AVOID = ("autostrady", "platne", "gruntowe", "szutrowe", "promy")
 
@@ -149,7 +150,7 @@ def params(variant="szybko", avoid=(), curvy=None, levels=None):
         if k in AVOID and 1 <= v <= 5:
             p["lvl"][k] = v
     if variant == "szybko":
-        p["di"] = 70
+        p["di"] = DI_SZYBKO
     else:
         sl = (curvy or {})[variant]
         p["g"], p["z"] = sl["glowne"] / 100.0, sl["zakrety"] / 100.0
