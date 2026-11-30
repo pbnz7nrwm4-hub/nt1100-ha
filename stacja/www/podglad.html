@@ -32,6 +32,7 @@ a{color:var(--acc)}
  <h1>Podgląd mapy Apex</h1>
  <p class="note" id="info">Wczytuję paczkę ze Stacji…</p>
  <div class="row"><button id="dz" class="on">Dzień</button><button id="nc">Noc</button><button id="moto" class="on">Motocykl</button><button id="auto">Samochód</button><button id="d3">Widok 3D</button></div>
+ <div class="row"><button id="kat">Katowice</button><button id="pol">Cała Polska</button></div>
  <p class="note">Ten sam styl i kafle co w Apex. Aplikacja dorysowuje sama tylko drzewa (pokazane tu tak samo), trasę i swoje znaczniki.</p>
  <h2 class="note" style="font-weight:700">Warstwy paczki</h2>
  <div id="warstwy"></div>
@@ -69,7 +70,7 @@ function dodajDrzewa(){const src=Object.keys(map.getStyle().sources).find(s=>(ma
 // Sprawdzenie kafli wprost: nagłówek PMTiles z map.zip (zakres bajtów), zakres zoomu i obszar paczki; błędy mapy na stronie.
 // Licznik kafli wczytanych przez mapę: od razu widać, czy kafle dochodzą (stan nad mapą, nie w ucinanym panelu).
 let KAFLE=0,BLEDY=0,OSTATNI="";
-function pokazStan(){const d=$("#stan");d.innerHTML=esc(OSTATNI)+'<br>Wczytane kafle: '+KAFLE+(BLEDY?' · <span class="msg">błędy: '+BLEDY+'</span>':'')+(map?' · zoom '+map.getZoom().toFixed(1):'')}
+function pokazStan(){const d=$("#stan");d.innerHTML=esc(OSTATNI)+'<br>Wczytane kafle: '+KAFLE+(BLEDY?' · <span class="msg">błędy: '+BLEDY+'</span>':'')+(map?' · zoom '+map.getZoom().toFixed(1):'')+(map&&map.getZoom()<6?'<br><span class="msg">Za daleko: drogi, miejsca i budynki są w paczce od większego zbliżenia (droga od z11, szczegóły od z15,5). Przybliż do Polski (przyciski Katowice / Cała Polska).</span>':'')}
 async function diagnoza(){const d={set textContent(t){OSTATNI=t;pokazStan()},set innerHTML(t){OSTATNI=t.replace(/<[^>]+>/g,"");BLEDY++;pokazStan()}};try{
  const r=await fetch("/api/apex/podglad/map.pmtiles",{headers:{Range:"bytes=0-126"},cache:"no-store"});
  const b=new Uint8Array(await r.arrayBuffer());const magia=String.fromCharCode(...b.slice(0,7));
@@ -95,6 +96,8 @@ async function start(){try{const st=await wczytaj();
  else map.setStyle(st)}catch(e){$("#info").innerHTML='<span class="msg">'+esc(e.message)+"</span>"}}
 const prz=(a,b,f)=>{$(a).onclick=()=>{$(a).classList.add("on");$(b).classList.remove("on");f();start()}};
 prz("#dz","#nc",()=>NOC=false);prz("#nc","#dz",()=>NOC=true);prz("#moto","#auto",()=>TRYB="moto");prz("#auto","#moto",()=>TRYB="car");
+$("#kat").onclick=()=>map&&map.flyTo({center:[19.02,50.26],zoom:10});
+$("#pol").onclick=()=>map&&map.flyTo({center:[19.4,52.0],zoom:6});
 $("#d3").onclick=()=>{const on=$("#d3").classList.toggle("on");map&&map.easeTo({pitch:on?60:0})};
 start();
 </script>
