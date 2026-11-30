@@ -370,13 +370,59 @@ load();
 
 
 class H(SimpleHTTPRequestHandler):
+    timeout = 60     # 1.7.16: gniazdo klienta (odczyt i wysyłanie, każda operacja osobno): wolny klient, który nic nie pobiera, nie trzyma wątku w nieskończoność
+
     def log_message(self, *a):
         pass
 
     def end_headers(self):
         if not getattr(self, "_cache_set", False):
             self.send_header("Cache-Control", "no-cache")
+            self.send_header("Accept-Ranges", "bytes")
         super().end_headers()
+
+    def _zakres(self, sciezka):
+        """Range dla plików statycznych (map.zip 3,6 GB, kafelki.pmtiles): wznowienie pobierania od bajtu (206). True, gdy obsłużono."""
+        rng = (self.headers.get("Range") or "").strip()
+        fs = self.translate_path(self.path)
+        if not rng or not os.path.isfile(fs):
+            return False
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng)
+        rozm = os.path.getsize(fs)
+        if not m or not (m.group(1) or m.group(2)):
+            return False                        # nietypowy zakres: zwykła odpowiedź 200 (cały plik)
+        if m.group(1):
+            od = int(m.group(1))
+            do = min(int(m.group(2)), rozm - 1) if m.group(2) else rozm - 1
+        else:                                   # bytes=-N: ostatnie N bajtów
+            od, do = max(0, rozm - int(m.group(2))), rozm - 1
+        if od >= rozm or od > do:
+            self.send_response(416)
+            self.send_header("Content-Range", "bytes */%d" % rozm)
+            self.send_header("Content-Length", "0")
+            self._cache_set = True
+            self.end_headers()
+            return True
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(fs))
+        self.send_header("Content-Range", "bytes %d-%d/%d" % (od, do, rozm))
+        self.send_header("Content-Length", str(do - od + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-cache")
+        self._cache_set = True
+        self.end_headers()
+        if self.command == "HEAD":
+            return True
+        with open(fs, "rb") as f:
+            f.seek(od)
+            reszta = do - od + 1
+            while reszta > 0:
+                kawalek = f.read(min(262144, reszta))
+                if not kawalek:
+                    break
+                self.wfile.write(kawalek)
+                reszta -= len(kawalek)
+        return True
 
     def _send(self, code, body, ctype, extra=None):
         self.send_response(code)
@@ -437,10 +483,32 @@ class H(SimpleHTTPRequestHandler):
             if pm.tile_comp == 2:
                 extra["Content-Encoding"] = "gzip"
             return self._send(200, data, "application/x-protobuf", extra)
+        if self._zakres(path):
+            return None
         return super().do_GET()
+
+
+def _head_z_zakresem(self):
+    if self._zakres(self.path.split("?", 1)[0]):
+        return None
+    return SimpleHTTPRequestHandler.do_HEAD(self)
+
+
+H.do_HEAD = _head_z_zakresem
+
+
+class Serwer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """Zerwane połączenie klienta (LTE, zamknięta aplikacja) to normalna sprawa, nie powód do tracebacka w dzienniku."""
+        wyjatek = sys.exc_info()[1]
+        if isinstance(wyjatek, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
 
 
 if __name__ == "__main__":
     root, port = sys.argv[1], int(sys.argv[2])
     os.makedirs(os.path.join(root, "mapa"), exist_ok=True)
-    ThreadingHTTPServer(("0.0.0.0", port), partial(H, directory=root)).serve_forever()
+    Serwer(("0.0.0.0", port), partial(H, directory=root)).serve_forever()
