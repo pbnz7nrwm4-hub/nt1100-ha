@@ -28,7 +28,8 @@ NEAR_M = 8000.0        # drogi boczne tylko tyle od startu i celu
 SNAP_M = 1500.0        # najdalej tyle od drogi może być start i cel
 MAX_SETTLED = 3000000  # zabezpieczenie: tyle węzłów najwyżej
 
-VARIANTS = ("szybko", "lekko", "kreto", "bardzo")
+VARIANTS = ("szybko", "kreto", "bardzo")
+VARIANT_ALIAS = {"lekko": "szybko"}   # wariant wycofany 30.11 (jak w nav.py)
 AVOID = ("autostrady", "platne", "gruntowe", "szutrowe", "promy")
 
 
@@ -137,6 +138,7 @@ AVOID_LVL = {1: 0.8, 2: 0.5, 3: 0.25, 4: 0.1, 5: 0.02}
 
 def params(variant="szybko", avoid=(), curvy=None, levels=None):
     """Ustawienia liczenia jak w dodatku: curvy = settings()["curvy"] (suwaki 0–100); levels = {nazwa: 1..5}."""
+    variant = VARIANT_ALIAS.get(variant, variant)
     variant = variant if variant in VARIANTS else "szybko"
     p = {"variant": variant, "avoid": set(a for a in (avoid or ()) if a in AVOID), "lvl": {}}
     for k, v in (levels or {}).items():

@@ -312,8 +312,10 @@ def nav_settings_apply(j):
             v = str(j[k] or "").strip()
             if k.endswith("_url") and v and not re.fullmatch(r"https?://[^\s/]+(:\d+)?(/[^\s]*)?", v):
                 return "zly adres: " + k
-            if k == "default_variant" and v not in [x for x, _ in nav.VARIANTS]:
-                return "zly wariant"
+            if k == "default_variant":
+                v = nav.vnorm(v)   # „lekko” z starszego Apex → „szybko”
+                if v not in [x for x, _ in nav.VARIANTS]:
+                    return "zly wariant"
             cur[k] = v[:200]
     for k, (lo, hi) in NAV_LIMITS.items():
         if k in j:
@@ -351,6 +353,8 @@ def nav_settings_apply(j):
         cur["free_km"] = v
     if "curvy" in j:
         c = j["curvy"]
+        if isinstance(c, dict):
+            c = {k: x for k, x in c.items() if k not in nav.VARIANT_ALIAS}   # suwaki wycofanego „lekko” ignorujemy
         if not isinstance(c, dict) or any(v not in nav.CURVY_DEFAULT or not isinstance(x, dict) for v, x in c.items()):
             return "zle suwaki krętości"
         for x in c.values():
@@ -513,10 +517,10 @@ def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=N
         raise ValueError("nie znam pozycji motocykla ani domu (ustaw dom w zakładce Nawigacja)")
     s = NAV.settings()
     mid = [{"lat": p["lat"], "lon": p["lon"], "name": str(p.get("name") or "")[:40]} for p in (via or [])][:8]
-    v = variant or s["go_variant"]
+    v = nav.vnorm(variant or s["go_variant"])
     av = [a for a in avoid if a in graf.AVOID] if isinstance(avoid, list) else NAV.avoid_default(s)
     stops = [start] + mid + [{"lat": place["lat"], "lon": place["lon"], "name": place["name"]}]
-    leg_names = [x for x in (legs or []) if x in [k for k, _ in nav.VARIANTS]]
+    leg_names = [nav.vnorm(x) for x in (legs or []) if nav.vnorm(x) in [k for k, _ in nav.VARIANTS]]
     if leg_names and len(leg_names) == len(stops) - 1:
         v = nav.MIX[0]
     else:
@@ -848,13 +852,14 @@ def page_post(h, path, q, body):
                              "name": str(sp.get("name") or "")[:40]})
             if len(points) < 2 and not rt and not rtm:
                 return h.send(400, {"error": "podaj cel"}) or True
-            variants = [v for v in (j.get("variants") or []) if v in [x for x, _ in nav.VARIANTS]] or None
+            variants = nav.vnorm_list(j.get("variants")) or None
             avoid = j.get("avoid") if isinstance(j.get("avoid"), list) else None
             legs = j.get("legs")
             if legs is not None:
                 names = [x for x, _ in nav.VARIANTS]
-                if not isinstance(legs, list) or len(legs) != len(points) - 1 or any(v not in names for v in legs):
+                if not isinstance(legs, list) or len(legs) != len(points) - 1 or any(nav.vnorm(v) not in names for v in legs):
                     return h.send(400, {"error": "zły wariant odcinka"}) or True
+                legs = [nav.vnorm(v) for v in legs]
                 if len(set(legs)) < 2:
                     legs = None  # wszystkie odcinki tak samo = zwykły wariant
             routes, errors = NAV.plan(points, variants, avoid, str(j.get("name") or "")[:40], rt, SRV.num(j.get("heading")),
@@ -1495,10 +1500,10 @@ def goto_kolega(j):
         if isinstance(p, list) and len(p) >= 2 and SRV.num(p[0]) is not None and SRV.num(p[1]) is not None:
             mid.append({"lat": SRV.num(p[0]), "lon": SRV.num(p[1]), "name": str(p[2])[:40] if len(p) > 2 else ""})
     names = [k for k, _ in nav.VARIANTS]
-    v = j.get("variant") if j.get("variant") in names else s["go_variant"]
+    v = nav.vnorm(j.get("variant")) if nav.vnorm(j.get("variant")) in names else s["go_variant"]
     av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.avoid_default(s)
     stops = [start] + mid + [{"lat": place["lat"], "lon": place["lon"], "name": place["name"]}]
-    leg_names = [x for x in (j.get("legs") or []) if x in names] if isinstance(j.get("legs"), list) else []
+    leg_names = [nav.vnorm(x) for x in (j.get("legs") or []) if nav.vnorm(x) in names] if isinstance(j.get("legs"), list) else []
     if leg_names and len(leg_names) == len(stops) - 1:
         v = nav.MIX[0]
     else:
@@ -1524,7 +1529,8 @@ def loop_kolega(j):
     if mins is not None and not 30 <= mins <= 480:
         raise ValueError("czas pętli 30 min – 8 h")
     names = [x for x, _ in nav.VARIANTS]
-    variants = [x for x in (j.get("variants") or []) if x in names][:3] or ["lekko", "kreto", "bardzo"]
+    # pętla: charaktery kręto i bardzo kręto; wycofane „lekko” w variants ignorujemy (nie zamieniamy na „szybko”)
+    variants = nav.vnorm_list([x for x in (j.get("variants") or []) if x not in nav.VARIANT_ALIAS], names)[:3] or ["kreto", "bardzo"]
     av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.avoid_default(NAV.settings())
     routes, errors = NAV.plan([{"lat": lat, "lon": lon, "name": "Pętla"}], variants, av, "Pętla", km, SRV.num(j.get("heading")),
                               with_weather=False, round_trip_min=mins, levels=nav.Nav.avoid_levels(j.get("avoid_lvl")))
@@ -1908,7 +1914,7 @@ def screen_post(h, path, q, body):
             if mins is not None and not 30 <= mins <= 480:
                 return h.send(400, {"ok": False, "error": "czas pętli 30 min – 8 h"}) or True
             names = [x for x, _ in nav.VARIANTS]
-            variants = [v for v in (j.get("variants") or []) if v in names][:3] or ["lekko", "kreto", "bardzo"]
+            variants = nav.vnorm_list([x for x in (j.get("variants") or []) if x not in nav.VARIANT_ALIAS], names)[:3] or ["kreto", "bardzo"]
             av = [a for a in j["avoid"] if a in graf.AVOID] if isinstance(j.get("avoid"), list) else NAV.avoid_default(NAV.settings())
             heading = SRV.num(j.get("heading"))
             routes, errors = NAV.plan([{"lat": lat, "lon": lon, "name": "Pętla"}], variants, av, "Pętla", km, heading,
