@@ -61,7 +61,7 @@ def silnik(url, a, b, timeout=40):
     """Trasa z GraphHoppera tak, jak pyta dodatek w wariancie „szybko” (nav.gh_route)."""
     body = {"points": [[a[1], a[0]], [b[1], b[0]]], "profile": "motocykl", "locale": "pl", "instructions": True,
             "points_encoded": False, "calc_points": True, "elevation": False, "ch.disable": True,
-            "custom_model": {"priority": [], "distance_influence": 70}}
+            "custom_model": {"priority": [], "distance_influence": 30}}
     t0 = time.time()
     try:
         rq = urllib.request.Request(url.rstrip("/") + "/route", json.dumps(body).encode(), {"Content-Type": "application/json"})

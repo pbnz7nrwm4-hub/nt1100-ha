@@ -46,6 +46,9 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## „Najszybciej”: kara za dystans 30 s/km (1.8.2)
+Decyzja Adriana 30.11 po pomiarze (Bieruń→Wrocław/Łódź): przy 70 s/km silnik wybierał trasy krótsze o 14–18 km, ale wolniejsze o 10–18 min. Teraz `distance_influence` dla „szybko” to 30 (`nav.DI_SZYBKO`, ten sam w `graf.py`, `silnik-tras/siec.py` i w rdzeniu telefonu/ekranu). „Kręto” i „Bardzo kręto” bez zmian (ok. 31). Sieć skrótów na karcie ekranu (`siec.py`) liczy teraz tak samo, więc wymaga przebudowy mapy, żeby ekran zgadzał się z dodatkiem.
+
 ## Wariant „Lekko” wycofany (1.8.1)
 Decyzja Adriana 30.11: zostają **Najszybciej, Kręto, Bardzo kręto**. Pomiar na trasach z Bierunia pokazał, że „Lekko” nie było bardziej kręte niż „Najszybciej” (46 vs 50, 12 vs 14, 59 vs 55 °/km), a różniła je głównie niższa kara za dystans. Zgodność wsteczna: starsze Apex, zapisane trasy i ustawienia mogą jeszcze przysyłać `lekko` (wariant, odcinki, `default_variant`, suwaki `curvy.lekko`); dodatek traktuje to jako `szybko` (`nav.vnorm`), suwaki `lekko` ignoruje. `POST /api/nav/loop`: bez podanych charakterów liczy `kręto` i `bardzo`, a `lekko` w `variants` jest pomijane. Kod 2 w pliku trasy NTR1 zostaje zarezerwowany. Kary za dystans (`distance_influence`) bez zmian.
 

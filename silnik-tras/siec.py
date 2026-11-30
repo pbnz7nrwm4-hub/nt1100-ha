@@ -109,7 +109,7 @@ def r3(v):
 
 def prm(pr):
     p = {"variant": pr["variant"], "avoid": pr["avoid"], "lvl": tuple(min(5, x) for x in pr.get("lvl", (0, 0, 0, 0))),
-         "g": 0.0, "z": 0.0, "di": 70}
+         "g": 0.0, "z": 0.0, "di": 30}   # „szybko”: 30 s/km (od 30.11, jak nav.DI_SZYBKO)
     if pr["variant"] != 1:
         main, bends, longer = pr["suwaki"]
         p["g"], p["z"] = main / 100.0, bends / 100.0

@@ -65,6 +65,7 @@ WX_TTL = 900
 VARIANTS = (("szybko", "Najszybciej"), ("kreto", "Kręto"), ("bardzo", "Bardzo kręto"))
 # 1.7.19: wariant „lekko” usunięty (decyzja Adriana 30.11: pomiar pokazał, że nie jest bardziej kręty niż „szybko”, różniła go tylko kara za dystans).
 # Starsze wersje Apex, zapisane trasy i ustawienia mogą go jeszcze przysyłać: traktujemy jak „szybko”. Kod 2 w NTR1 zostaje zarezerwowany.
+DI_SZYBKO = 30   # kara za dystans „Najszybciej” w s/km (silnik, graf.py, siec.py i rdzeń ekranu/Apex muszą liczyć tak samo)
 VARIANT_ALIAS = {"lekko": "szybko"}
 
 
@@ -1319,7 +1320,7 @@ class Nav:
         pr.append({"if": "surface == COBBLESTONE", "multiply_by": "0.4"})
         pr.append({"if": "surface == PAVING_STONES", "multiply_by": "0.75"})
         if variant == "szybko":
-            di = 70
+            di = DI_SZYBKO   # 1.8.2: 30 s/km (było 70; Adrian 30.11 po pomiarze: kara za dystans wybierała krótszą, ale wolniejszą trasę)
         else:
             # dluzej 0 = jak najkrócej (70), 100 = długość prawie bez znaczenia (5)
             di = int(round(70 - 0.65 * self.settings()["curvy"][variant]["dluzej"]))
