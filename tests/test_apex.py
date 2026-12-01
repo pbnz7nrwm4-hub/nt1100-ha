@@ -651,30 +651,21 @@ class MapaNaStacji(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         return srv
 
-    def test_harmonogram_ciekawych_walidacja_i_polecenia_agenta(self):
-        a = apex.Apex(tempfile.mkdtemp(prefix="apex-hm-"))
-        wyslane = []
-        a._agent_post = lambda sciezka, pola: wyslane.append((sciezka, dict(pola))) or "ok"
-        a.mapy_harmonogram(True, "1", "1", "6")
-        self.assertEqual(("/akcja", {"op": "harmonogram", "wlaczony": "tak", "dzien": "1", "od": "1", "do": "6"}), wyslane[-1])
-        for zle in ((True, "0", 1, 6), (True, "29", 1, 6), (True, 1, 6, 6), (True, 1, 1, 25), (True, "x", 1, 6)):
-            with self.assertRaises(apex.BladApex):
-                a.mapy_harmonogram(*zle)
-        for op in ("ciekawe_teraz", "ciekawe_zatwierdz", "ciekawe_odrzuc"):
-            a.mapy_akcja(op, "", False)
-            self.assertEqual({"op": op}, wyslane[-1][1])
-        with self.assertRaises(apex.BladApex):
-            a.mapy_akcja("ciekawe_cos", "", False)
-
-    def test_parametr_mapy_trafia_do_agenta_i_zla_nazwa_odpada(self):
+    def test_polecenia_nowego_api_agenta_i_ksztalt_pol(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-pp-"))
         wyslane = []
         a._agent_post = lambda sciezka, pola: wyslane.append((sciezka, dict(pola))) or "ok"
-        a.mapy_parametr("ciekawe_prog", 35)
-        self.assertEqual(("/akcja", {"op": "parametr", "pid": "ciekawe_prog", "wartosc": "35"}), wyslane[-1])
-        for zly in ("", "Ciekawe", "a" * 41, "x; rm", None):
+        a.mapy_polecenie("parametr_ustaw", {"id": "ciekawe_prog", "wartosc": 35})
+        self.assertEqual(("/akcja", {"op": "parametr_ustaw", "id": "ciekawe_prog", "wartosc": "35"}), wyslane[-1])
+        a.mapy_polecenie("zadanie_uruchom", {"id": "ciekawe-miesiecznie", "potwierdzam": True, "ignorowane": 1})
+        self.assertEqual({"op": "zadanie_uruchom", "id": "ciekawe-miesiecznie", "potwierdzam": "tak"}, wyslane[-1][1])
+        a.mapy_polecenie("parametr_cofnij", {"wpis": "3"})
+        self.assertEqual({"op": "parametr_cofnij", "wpis": "3"}, wyslane[-1][1])
+        for op, pola in (("publikuj", {}), ("parametr_ustaw", {"id": "x; rm"}), ("parametr_cofnij", {"wpis": "abc"}), ("", {})):
             with self.assertRaises(apex.BladApex):
-                a.mapy_parametr(zly, 1)
+                a.mapy_polecenie(op, pola)
+        a.mapy_akcja("ciekawe_zatwierdz", "", False)
+        self.assertEqual({"op": "ciekawe_zatwierdz"}, wyslane[-1][1])
 
     def test_adres_agenta_domyslny_i_z_dopisanym_apex_mapy(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-ag-"))

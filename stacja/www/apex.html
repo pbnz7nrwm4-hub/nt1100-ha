@@ -283,26 +283,28 @@ function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="n
  <div class="kv" style="margin-top:10px"><span>Mapa na Stacji</span><span>${mo?esc((mo.region||"")+" "+(mo.built||""))+" · "+rozm(mo.bytes):"brak"}</span>${pb.stan?`<span>Pobieranie</span><span>${esc(pb.stan)}${pb.stan==="pobieram"&&pb.bytes?" "+Math.round(100*(pb.pobrano||0)/pb.bytes)+"%":""}${pb.blad?" · "+esc(pb.blad):""}</span>`:""}</div>
  <div class="kv"><span>Powiaty na Stacji</span><span>${ms.powiaty?esc(ms.powiaty.liczba||"")+" · "+esc(ms.powiaty.data||"")+" · "+rozm(ms.powiaty.bytes):"brak"}${ms.powiaty_blad?" · "+esc(ms.powiaty_blad):""}</span></div>
  <div class="row2"><button type="button" class="b-out" id="bmmapa">Pobierz mapę i powiaty z katalogu na Stację</button></div>
- <p class="note">Stacja co 30 min sprawdza katalog i po publikacji sama pobiera nowszą mapę Polski (sprawdza SHA-256, stara paczka służy do końca).</p>${wdrozoneKarta(b)}${harmonogramKarta(g)}${parametryKarta(g)}`}
+ <p class="note">Stacja co 30 min sprawdza katalog i po publikacji sama pobiera nowszą mapę Polski (sprawdza SHA-256, stara paczka służy do końca).</p>${wdrozoneKarta(b)}${harmonogramKarta(b)}${parametryKarta(b)}`}
 const CIST={bezczynne:"nic się nie liczy",liczy:"liczy się teraz",czeka_na_decyzje:"czeka na Twoją decyzję",zatwierdzona:"zatwierdzona, czeka na publikację",odrzucona:"odrzucona",blad:"błąd"};
-function harmonogramKarta(g){const hm=((g||{}).harmonogramy||{}).ciekawe_miesiecznie,cm=(g||{}).ciekawe_miesiac||{};if(!hm)return "";
- const st=cm.status||"bezczynne",l=cm.liczby||{};
- return `<section class="card" style="margin-top:12px"><h2>Ciekawe miejsca: odświeżanie co miesiąc</h2>
- <p class="note">Raz w miesiącu Mac przelicza listę ciekawych miejsc z OSM, Wikidata i rejestru zabytków, porównuje z poprzednim miesiącem i robi paczkę próbną. Niczego nie publikuje: decyzja jest Twoja.</p>
- <div class="kv"><span>Stan</span><span>${esc(CIST[st]||st)}${cm.uruchomiono?" · "+esc(cm.uruchomiono):""}</span>
+const NASTEPNE=iso=>{if(!iso)return "—";try{return new Date(iso).toLocaleString("pl-PL",{dateStyle:"medium",timeStyle:"short"})}catch(e){return iso}};
+function harmonogramKarta(b){const g=(b||{}).agent||{},hz=((b||{}).harmonogram||{}).zadania;if(!hz||!hz.length)return "";const cm=g.ciekawe_miesiac||{},st=cm.status||"bezczynne",l=cm.liczby||{};
+ const zajety=g.status==="buduje"||g.status==="publikuje"||st==="liczy";
+ let h=`<section class="card" style="margin-top:12px"><h2>Harmonogram zadań</h2><p class="note">Co agent robi sam i kiedy. Zadania cykliczne nigdy niczego nie publikują: publikacja jest tylko po Twoim kliknięciu „Opublikuj”.</p>`;
+ for(const z of hz){const tm=z.termin||{},opis=tm.typ==="miesiac"?`dzień ${esc(tm.dzien)} miesiąca, noc ${esc(tm.godzina)}–${esc(tm.do)}`:`noc ${esc(tm.od)}–${esc(tm.do)}`,o=z.ostatnie||{};
+  h+=`<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid #8883"><div class="row2"><b>${esc(z.nazwa)}</b> <span class="pill ${z.wlaczone?"ok":""}"><i></i>${z.wlaczone?"włączone":"wyłączone"}${z.dziala_teraz?" · liczy się teraz":""}</span></div>
+  <div class="note">${esc(z.opis)}</div><div class="kv"><span>Termin</span><span>${opis}</span><span>Następne</span><span>${esc(NASTEPNE(z.nastepne))}</span><span>Ostatnie</span><span>${o.start?esc(o.start)+(o.wynik?" · "+esc(o.wynik):""):"jeszcze nie było"}${o.raport_id?` · raport ${esc(o.raport_id)}`:""}</span></div>
+  <div class="row2"><button type="button" class="b-out" data-zad="${esc(z.id)}" data-zop="${z.wlaczone?"zadanie_wylacz":"zadanie_wlacz"}">${z.wlaczone?"Wyłącz":"Włącz"}</button><button type="button" class="b-out" data-zad="${esc(z.id)}" data-zop="zadanie_uruchom"${zajety?" disabled":""}>Uruchom teraz</button></div></div>`}
+ h+=`<h3 style="margin:14px 0 4px">Ciekawe miejsca: ostatnie odświeżenie</h3><div class="kv"><span>Stan</span><span>${esc(CIST[st]||st)}${cm.uruchomiono?" · "+esc(cm.uruchomiono):""}</span>
  ${cm.liczby?`<span>Wpisów</span><span>${esc(l.wybrane)} ciekawych, ${esc(l.do_miejsca_poi)} w „Miejscach”${l.wykluczonych_recznie?", wykluczonych ręcznie "+esc(l.wykluczonych_recznie):""}</span>`:""}
- ${(cm.alarmy||[]).length?`<span>Alarm &gt; 20%</span><span class="msg">${esc(cm.alarmy.join("; "))}</span>`:""}
- ${cm.raport?`<span>Raport różnic</span><span>${esc(cm.raport)}</span>`:""}${cm.blad?`<span>Błąd</span><span>${esc(cm.blad)}</span>`:""}</div>
- <p class="note">Dzień, okno nocne i inne ustawienia tego odświeżania są niżej w karcie „Parametry”.</p>
- <div class="row2"><button type="button" class="b-out" id="hmteraz"${st==="liczy"||(g.status==="buduje"||g.status==="publikuje")?" disabled":""}>Odśwież teraz (próbna paczka)</button>
- ${st==="czeka_na_decyzje"?`<button type="button" class="b-main" id="hmtak">Zatwierdź próbną (gotowa do publikacji)</button><button type="button" class="b-out" id="hmnie">Odrzuć</button>`:""}</div>
- ${st==="czeka_na_decyzje"?'<p class="note">„Zatwierdź” podmienia zbudowaną paczkę na próbną i ustawia ją jako gotową do publikacji. Samo opublikowanie to osobny przycisk „Opublikuj” wyżej.</p>':""}</section>`}
-function parametryKarta(g){const L=(g||{}).parametry;if(!L||!L.length)return "";let grupa="",h='<section class="card" style="margin-top:12px"><h2>Parametry</h2><p class="note">Tu zmieniasz ustawienia budowy map i odświeżania ciekawych miejsc bez pytania programisty. Każdy parametr ma opis, co robi, i informację, od kiedy działa. „Domyślnie” to wartość fabryczna.</p>';
- for(const p of L){if(p.grupa!==grupa){grupa=p.grupa;h+=`<h3 style="margin:14px 0 4px">${esc(grupa)}</h3>`}
-  const v=p.wartosc,def=p.typ==="tak_nie"?(p.domyslna?"tak":"nie"):p.domyslna;
-  const pole=p.typ==="tak_nie"?`<input type="checkbox" data-pp="${esc(p.id)}" ${v?"checked":""}>`:p.typ==="liczba"?`<input type="number" data-pp="${esc(p.id)}" min="${esc(p.min)}" max="${esc(p.max)}" value="${esc(v)}" style="width:90px"> ${esc(p.jednostka)}`:`<input type="text" data-pp="${esc(p.id)}" value="${esc(v)}" style="width:220px">`;
-  h+=`<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid #8883"><div class="row2"><b>${esc(p.nazwa)}</b> ${pole} <button type="button" class="b-out" data-ppz="${esc(p.id)}">Zapisz</button></div>
-  <div class="note">${esc(p.opis)}</div><div class="note">Domyślnie: ${esc(def)}${p.typ==="liczba"?" "+esc(p.jednostka)+" · zakres "+esc(p.min)+"–"+esc(p.max):""} · działa: ${esc(p.kiedy)}</div></div>`}
+ ${(cm.alarmy||[]).length?`<span>Alarm &gt; 20%</span><span class="msg">${esc(cm.alarmy.join("; "))}</span>`:""}${cm.raport?`<span>Raport różnic</span><span>${esc(cm.raport)}</span>`:""}${cm.blad?`<span>Błąd</span><span>${esc(cm.blad)}</span>`:""}</div>
+ ${st==="czeka_na_decyzje"?`<div class="row2"><button type="button" class="b-main" id="hmtak">Zatwierdź próbną (gotowa do publikacji)</button><button type="button" class="b-out" id="hmnie">Odrzuć</button></div><p class="note">„Zatwierdź” podmienia zbudowaną paczkę na próbną, ustawia ją jako gotową do publikacji i przesuwa punkt odniesienia dla następnego miesiąca. Samo opublikowanie to osobny przycisk „Opublikuj” wyżej. „Odrzuć” niczego nie zmienia.</p>`:""}</section>`;return h}
+function parametryKarta(b){const L=(((b||{}).parametry)||{}).grupy,hist=(((b||{}).parametry)||{}).historia||[];if(!L||!L.length)return "";
+ let h='<section class="card" style="margin-top:12px"><h2>Parametry</h2><p class="note">Tu zmieniasz ustawienia budowy map i odświeżania ciekawych miejsc bez pytania programisty. Każdy parametr ma opis, zakres i informację, od kiedy działa. „Domyślna” przywraca wartość fabryczną; każda zmiana trafia do historii i można ją cofnąć.</p>';
+ for(const gr of L){h+=`<h3 style="margin:14px 0 4px">${esc(gr.nazwa)}</h3>`;
+  for(const p of gr.parametry){const v=p.wartosc,tk=p.typ==="przelacznik",def=tk?(p.domyslna?"tak":"nie"):p.domyslna,kiedy=p.kiedy==="od_razu"?"od razu":"po następnej budowie";
+   const pole=tk?`<input type="checkbox" data-pp="${esc(p.id)}" ${v?"checked":""}>`:p.typ==="liczba"?`<input type="number" data-pp="${esc(p.id)}" min="${esc(p.min)}" max="${esc(p.max)}" value="${esc(v)}" style="width:100px"> ${esc(p.jednostka)}`:`<input type="text" data-pp="${esc(p.id)}" value="${esc(v)}" style="width:220px">`;
+   h+=`<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid #8883"><div class="row2"><b>${esc(p.nazwa)}</b> ${pole} <button type="button" class="b-out" data-ppz="${esc(p.id)}">Zapisz</button><button type="button" class="b-link" data-ppd="${esc(p.id)}">Domyślna</button></div>
+   <div class="note">${esc(p.opis)}</div><div class="note">Domyślnie: ${esc(def)}${p.typ==="liczba"?" "+esc(p.jednostka)+" · zakres "+esc(p.min)+"–"+esc(p.max):""} · działa: ${kiedy}</div></div>`}}
+ if(hist.length)h+=`<h3 style="margin:14px 0 4px">Historia zmian</h3><div class="kv">`+hist.slice(0,10).map(w=>`<span>${esc(w.kiedy)}</span><span>${esc(w.id)}: ${esc(String(w.bylo))} → ${esc(String(w.jest))} <button type="button" class="b-link" data-ppc="${esc(w.n)}">Cofnij</button></span>`).join("")+`</div>`;
  return h+"</section>"}
 function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budowa||{},pk=g.paczka||{},cm=g.ciekawe_miesiac||{},hm=((g.harmonogramy||{}).ciekawe_miesiecznie)||{},wyd=((b||{}).opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
  return `<section class="card" style="margin-top:12px"><h2>Co jest wdrożone</h2><div class="kv">
@@ -310,7 +312,7 @@ function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budow
  <span>Ostatnia budowa mapy</span><span>${pk.data?esc(pk.data)+" · "+rozm(pk.bytes||0):"brak"}</span>
  <span>Opublikowana u kolegów</span><span>${wyd?esc(wyd.data)+" · "+rozm(wyd.bytes):"brak"}</span>
  <span>Stan budowy</span><span>${esc(BMSTAN[g.status]||g.status||"?")}</span>
- <span>Samodzielne budowanie</span><span>${(((g.parametry||[]).find(p=>p.id==="auto")||{}).wartosc)?"włączone (w oknie nocnym)":"wyłączone (tylko ręcznie)"}</span>
+ <span>Samodzielne budowanie</span><span>${(((((b||{}).parametry||{}).grupy||[]).flatMap(x=>x.parametry).find(p=>p.id==="auto")||{}).wartosc)?"włączone (w oknie nocnym)":"wyłączone (tylko ręcznie)"}</span>
  <span>Odświeżanie ciekawych</span><span>${hm.wlaczony?"co miesiąc, dzień "+esc(hm.dzien)+", noc "+esc(hm.okno?hm.okno[0]+"–"+hm.okno[1]:""):"wyłączone"} · ostatnio: ${esc(CIST[cm.status||"bezczynne"]||cm.status)}</span></div>
  <p class="note">Wersja dodatku w HA i stan grafu silnika tras (data importu) nie są jeszcze tu widoczne: dodatek sprawdzisz w HA, a import grafu robi się ręcznym skryptem na Macu.</p></section>`}
 function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
@@ -324,10 +326,12 @@ function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
  on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{BM=null;render()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
  on("#bmpubtak",()=>zrob("/api/apex/mapy-akcja",{op:"publikuj",region:BMR,potwierdzam:true}));
- on("#hmteraz",()=>{if(!confirm("Przeliczyć ciekawe miejsca teraz? Mac będzie liczył kilkadziesiąt minut (bez publikacji)."))return;zrob("/api/apex/mapy-akcja",{op:"ciekawe_teraz"})});
  on("#hmtak",()=>{if(!confirm("Zatwierdzić próbną paczkę jako gotową do publikacji? Nie opublikuje jej jeszcze."))return;zrob("/api/apex/mapy-akcja",{op:"ciekawe_zatwierdz"})});
  on("#hmnie",()=>zrob("/api/apex/mapy-akcja",{op:"ciekawe_odrzuc"}));
- document.querySelectorAll("[data-ppz]").forEach(bt=>bt.onclick=()=>{const id=bt.dataset.ppz,el=document.querySelector('[data-pp="'+id+'"]');zrob("/api/apex/mapy-parametr",{pid:id,wartosc:el.type==="checkbox"?(el.checked?"tak":"nie"):el.value})})}
+ document.querySelectorAll("[data-zop]").forEach(bt=>bt.onclick=()=>{const op=bt.dataset.zop,id=bt.dataset.zad;if(op==="zadanie_uruchom"&&!confirm("Uruchomić to zadanie teraz? Mac będzie liczył kilkadziesiąt minut (bez publikacji)."))return;zrob("/api/apex/mapy-polecenie",{op,id,potwierdzam:op==="zadanie_uruchom"})});
+ document.querySelectorAll("[data-ppz]").forEach(bt=>bt.onclick=()=>{const id=bt.dataset.ppz,el=document.querySelector('[data-pp="'+id+'"]');zrob("/api/apex/mapy-polecenie",{op:"parametr_ustaw",id,wartosc:el.type==="checkbox"?(el.checked?"tak":"nie"):el.value})});
+ document.querySelectorAll("[data-ppd]").forEach(bt=>bt.onclick=()=>zrob("/api/apex/mapy-polecenie",{op:"parametr_domyslny",id:bt.dataset.ppd}));
+ document.querySelectorAll("[data-ppc]").forEach(bt=>bt.onclick=()=>zrob("/api/apex/mapy-polecenie",{op:"parametr_cofnij",wpis:bt.dataset.ppc}))}
 async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(naStronie()&&!document.activeElement.matches?.("input"))render()}
 let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/agent-status")}catch(e){AGS={ustawiony:true,ok:false,blad:e.message}}if(naStronie()&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches("input")))render()}
 function agentStan(){const g=AGS;if(!g||g.ustawiony===undefined)return '<p class="note">Sprawdzam agenta…</p>';if(!g.ustawiony)return "";

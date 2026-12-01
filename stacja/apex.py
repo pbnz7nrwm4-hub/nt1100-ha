@@ -1158,6 +1158,8 @@ class Apex:
             out["agent_blad"] = str(e)
         except (urllib.error.URLError, OSError, ValueError):
             out["agent_blad"] = "agent map nie odpowiada"
+        out["harmonogram"] = self.agent_json("harmonogram.json")
+        out["parametry"] = self.agent_json("parametry.json")
         try:
             with urllib.request.urlopen(KATALOG_URL, timeout=6) as f:
                 k = json.loads(f.read(256 << 10))
@@ -1197,21 +1199,33 @@ class Apex:
             f.append(("potwierdzam", "tak"))
         return self._agent_post("/akcja", f)
 
-    def mapy_harmonogram(self, wlaczony, dzien, od, do):
-        """Comiesięczne odświeżenie „Ciekawe” w agencie map (dzień 1–28, okno nocne od–do); agent waliduje i zapisuje w swojej konfiguracji."""
-        try:
-            dzien, od, do = int(dzien), int(od), int(do)
-        except (TypeError, ValueError):
-            raise BladApex("Dzień i godziny muszą być liczbami.")
-        if not 1 <= dzien <= 28 or not 0 <= od < do <= 24:
-            raise BladApex("Dzień 1–28, okno nocne: początek mniejszy od końca (0–24).")
-        return self._agent_post("/akcja", [("op", "harmonogram"), ("wlaczony", "tak" if wlaczony else "nie"), ("dzien", str(dzien)), ("od", str(od)), ("do", str(do))])
+    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij")
 
-    def mapy_parametr(self, pid, wartosc):
-        """Zmiana jednego parametru budowy/odświeżania w agencie map (walidacja i opisy są po stronie agenta)."""
-        if not re.fullmatch(r"[a-z_]{2,40}", pid or ""):
-            raise BladApex("Nieznany parametr.")
-        return self._agent_post("/akcja", [("op", "parametr"), ("pid", pid), ("wartosc", str(wartosc)[:80])])
+    def mapy_polecenie(self, op, pola):
+        """Polecenia nowego API agenta map (harmonogram, zadania, parametry z historią). Walidację zakresów i opisy robi agent; Stacja sprawdza tylko kształt."""
+        if op not in self.POLECENIA_AGENTA:
+            raise BladApex("Nieznane polecenie.")
+        f = [("op", op)]
+        for k in ("id", "wartosc", "wpis", "dzien", "okno_od", "okno_do"):
+            if pola.get(k) not in (None, ""):
+                w = str(pola[k])[:80]
+                if k == "id" and not re.fullmatch(r"[a-z_-]{2,40}", w):
+                    raise BladApex("Nieznany identyfikator.")
+                if k == "wpis" and not w.isdigit():
+                    raise BladApex("Numer wpisu historii musi być liczbą.")
+                f.append((k, w))
+        if pola.get("potwierdzam") is True:
+            f.append(("potwierdzam", "tak"))
+        return self._agent_post("/akcja", f)
+
+    def agent_json(self, nazwa):
+        """GET <agent>/<nazwa> jako JSON albo None (stary agent bez nowego API odpowie 404: widok się wtedy chowa)."""
+        try:
+            with urllib.request.urlopen(self._agent_baza() + "/" + nazwa, timeout=6) as f:
+                d = json.loads(f.read(512 << 10))
+            return d if isinstance(d, dict) else None
+        except (BladApex, urllib.error.URLError, OSError, ValueError):
+            return None
 
     # ---- stan usług
     def stan_uslug(self):
@@ -1695,12 +1709,9 @@ def _gui(h, metoda, path, q):
     if metoda == "POST" and r == "/mapy-akcja":
         d = _cialo(h)
         return _json(h, 200, {"ok": True, "odp": A.mapy_akcja(str(d.get("op") or ""), str(d.get("region") or ""), d.get("potwierdzam") is True)})
-    if metoda == "POST" and r == "/mapy-parametr":
+    if metoda == "POST" and r == "/mapy-polecenie":
         d = _cialo(h)
-        return _json(h, 200, {"ok": True, "odp": A.mapy_parametr(str(d.get("pid") or ""), d.get("wartosc"))})
-    if metoda == "POST" and r == "/mapy-harmonogram":
-        d = _cialo(h)
-        return _json(h, 200, {"ok": True, "odp": A.mapy_harmonogram(d.get("wlaczony") is True, d.get("dzien"), d.get("od"), d.get("do"))})
+        return _json(h, 200, {"ok": True, "odp": A.mapy_polecenie(str(d.get("op") or ""), d)})
     if metoda == "POST" and r == "/mapa-pobierz":
         d = _cialo(h)
         region = str(d.get("region") or "polska")
