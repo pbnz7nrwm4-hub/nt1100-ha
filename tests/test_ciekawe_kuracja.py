@@ -61,5 +61,18 @@ class Kuracja(unittest.TestCase):
         self.assertEqual(1, rap["wybrane"])
 
 
+class Porownanie(unittest.TestCase):
+    def test_doszlo_wypadlo_i_straty(self):
+        import ciekawe_porownaj as cp
+        a = {"n": "A", "lat": 50.0, "lon": 19.0, "k": "zamki", "t": "opis", "z": "https://x", "s": 60}
+        b = {"n": "B", "lat": 50.1, "lon": 19.1, "k": "widoki", "s": 40}
+        c = {"n": "C", "lat": 50.2, "lon": 19.2, "k": "muzea", "s": 35}
+        doszlo, wypadlo, straty = cp.porownaj([a, b], [dict(a, t="", z=""), c])
+        self.assertEqual(["C"], [r["n"] for r in doszlo])
+        self.assertEqual(["B"], [r["n"] for r in wypadlo])
+        self.assertEqual(["opis", "zdjęcie"], sorted(co for co, _ in straty))
+        self.assertIn("doszło 1, wypadło 1", cp.raport([a, b], [a, c]))
+
+
 if __name__ == "__main__":
     unittest.main()
