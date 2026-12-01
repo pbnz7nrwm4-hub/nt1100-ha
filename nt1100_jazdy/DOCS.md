@@ -733,3 +733,6 @@ Zmierzone 30.11 na żywym silniku (38 tras × 4 warianty, ok. 500 zapytań). Ka�
 - **Czujnik i alarm silnika tras:** `binary_sensor.nt1100_silnik_tras` (on/off, atrybut `przebudowa`), sprawdzany co minutę; po 3 minutach niedostępności (poza przebudową w kontenerze) powiadomienie, drugie po powrocie. W kontenerze `zdrowie.sh` (cron) restartuje zawieszony silnik.
 - **Nie zrobione:** `motorcycle=no` (GraphHopper 10.0 nie ma `motorcycle_access`: test importu na kopii dał „Unknown encoded value”; wymaga GraphHopper 11), ETA wg krętości (EV `curvature` na krętych odcinkach to 0,88–1,0, bo graf dzieli je na krótkie krawędzie; potrzebne dane z rzeczywistych przejazdów).
 - **Spójność z urządzeniem:** router na urządzeniu (`groute.cpp`, `siec.py`, `graf.py`) liczy po staremu („bardzo kręto”, tracki, bruk): gdy ekran albo telefon liczy sam, wynik może różnić się od dodatku. Wyrównanie wymaga zmiany w firmware i przebudowy mapy.
+
+## Kara „Najszybciej” jako parametr (1.8.3)
+`POST /api/nav/settings` z `{"nav": {"di_szybko": 0–100}}` (s/km, domyślnie 30) zmienia karę za dystans w dodatku od razu. Sieć skrótów na ekranie i rdzeń Apex mają wartość wpisaną do paczki mapy, więc ekran zgodzi się z dodatkiem dopiero po przebudowie mapy. Stacja ustawia to za PIN-em i prowadzi dziennik zmian.

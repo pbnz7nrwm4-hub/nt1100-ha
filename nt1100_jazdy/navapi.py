@@ -36,7 +36,7 @@ NAV = None
 PLANS = {}  # token -> (czas, lista tras) z ostatnich planowań
 HOME_ENTITY_RE = re.compile(r"(cover|button|switch|lock)\.[a-z0-9_]+")
 CALENDAR_ENTITY_RE = re.compile(r"calendar\.[a-z0-9_]+")
-NAV_LIMITS = {"lean_popup_deg": (5, 60), "traffic_min": (1, 60), "offroute_m": (50, 1000), "car_alert_min": (2, 30)}
+NAV_LIMITS = {"di_szybko": (0, 100), "lean_popup_deg": (5, 60), "traffic_min": (1, 60), "offroute_m": (50, 1000), "car_alert_min": (2, 30)}
 RECENT_MAX = 12
 
 
