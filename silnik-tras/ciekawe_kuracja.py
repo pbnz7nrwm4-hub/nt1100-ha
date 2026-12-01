@@ -130,20 +130,29 @@ def wikidata_hurtowo(tytuly, qidy, cache_path):
     t2q, q2d = cache.get("t2q", {}), cache.get("q2d", {})
 
     def get(url):
-        for proba in range(3):
+        for proba in range(6):
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": UA})
                 with urllib.request.urlopen(req, timeout=60) as r:
                     return json.load(r)
+            except urllib.error.HTTPError as e:      # 429/503: uprzejmie czekamy tyle, ile prosi serwer (Retry-After), inaczej narastająco
+                czekaj = int(e.headers.get("Retry-After") or 0) if str(e.headers.get("Retry-After") or "").isdigit() else 0
+                time.sleep(max(czekaj, 10 * (proba + 1)))
             except (urllib.error.URLError, OSError, ValueError):
-                time.sleep(2 * (proba + 1))
+                time.sleep(5 * (proba + 1))
         return None
+
+    def zapisz():
+        try:
+            json.dump({"t2q": t2q, "q2d": q2d}, open(cache_path, "w", encoding="utf-8"), ensure_ascii=False)
+        except OSError:
+            pass
     brak = [t for t in tytuly if t not in t2q]
     for i in range(0, len(brak), 50):
         part = brak[i:i + 50]
-        j = get("https://pl.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&redirects=1&format=json&titles="
+        j = get("https://pl.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&redirects=1&format=json&maxlag=5&titles="
                 + urllib.parse.quote("|".join(part)))
-        if j is None:
+        if j is None or "error" in j:
             continue
         mapa = {}
         for norm in (j.get("query", {}).get("normalized") or []):
@@ -158,23 +167,22 @@ def wikidata_hurtowo(tytuly, qidy, cache_path):
                 t2q[t] = q
         for t in part:
             t2q.setdefault(t, "")
-        time.sleep(0.5)
+        zapisz()
+        time.sleep(1.5)
     wszystkie = sorted(set(q for q in list(t2q.values()) + list(qidy) if q))
     brak = [q for q in wszystkie if q not in q2d]
     for i in range(0, len(brak), 50):
         part = brak[i:i + 50]
-        j = get("https://www.wikidata.org/w/api.php?action=wbgetentities&props=sitelinks|claims&format=json&ids=" + "|".join(part))
-        if j is None:
+        j = get("https://www.wikidata.org/w/api.php?action=wbgetentities&props=sitelinks|claims&format=json&maxlag=5&ids=" + "|".join(part))
+        if j is None or "error" in j:
             continue
         for q, e in (j.get("entities") or {}).items():
             sl = sum(1 for s in (e.get("sitelinks") or {}) if s.endswith("wiki") and s not in ("commonswiki", "specieswiki", "metawiki", "wikidatawiki"))
             cl = e.get("claims") or {}
             q2d[q] = {"sl": sl, "her": 22 if "P1435" in cl else 0, "p18": 1 if "P18" in cl else 0}
-        time.sleep(0.5)
-    try:
-        json.dump({"t2q": t2q, "q2d": q2d}, open(cache_path, "w", encoding="utf-8"), ensure_ascii=False)
-    except OSError:
-        pass
+        zapisz()
+        time.sleep(1.5)
+    zapisz()
     return t2q, q2d
 
 
