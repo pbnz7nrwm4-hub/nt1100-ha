@@ -319,13 +319,29 @@ def wiersze_wiki(miejsca):
 POLA_WYJSCIA = ("n", "lat", "lon", "k", "t", "z", "w", "d", "sl", "wd", "her", "ele", "kr", "src", "s")
 
 
-def zbuduj(miejsca, osm_jsonl, pbf, cache, tmp, bbox=None, wikidata=True, prog=PROG):
+def wczytaj_wykluczenia(sciezka):
+    """Plik wykluczeń (zachowywany między budowami): lista wpisów {"n": nazwa, "lat": .., "lon": ..} ręcznie uznanych za niewłaściwe; dopasowanie po nazwie
+    i położeniu (ok. 50 m). Brak pliku = brak wykluczeń."""
+    try:
+        return [w for w in json.load(open(sciezka, encoding="utf-8")) if isinstance(w, dict) and "lat" in w and "lon" in w]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def czy_wykluczony(r, wyk):
+    return any((w.get("n") or "").strip().lower() == r["n"].strip().lower() and haversine_m(r["lat"], r["lon"], w["lat"], w["lon"]) <= DEDUP_PUNKT_M for w in wyk)
+
+
+def zbuduj(miejsca, osm_jsonl, pbf, cache, tmp, bbox=None, wikidata=True, prog=PROG, wykluczenia=""):
     """Zwraca (ciekawe, miejsca_poi, raport). Bez sieci i bez PBF kuracja liczy się na tym, co jest (zubożona punktacja)."""
     rows = wiersze_wiki(miejsca)
     if osm_jsonl and os.path.isfile(osm_jsonl):
         rows += wiersze_osm(osm_jsonl)
     if bbox:
         rows = [r for r in rows if bbox[0] <= r["lat"] <= bbox[2] and bbox[1] <= r["lon"] <= bbox[3]]
+    wyk = wczytaj_wykluczenia(wykluczenia) if wykluczenia else []
+    if wyk:
+        rows = [r for r in rows if not czy_wykluczony(r, wyk)]
     for i, r in enumerate(rows):
         r["_id"] = i
     if wikidata:
@@ -351,5 +367,5 @@ def zbuduj(miejsca, osm_jsonl, pbf, cache, tmp, bbox=None, wikidata=True, prog=P
     poi = [{"n": r["n"], "lat": r["lat"], "lon": r["lon"], "k": {"cross": "krzyze", "shrine": "kapliczki", "ruins": "ruiny"}.get(r.get("sub"), r["k"])}
            for r in rows if r["_id"] not in ids and r["n"]]
     raport = {"wejscie": len(rows), "wybrane": len(wyj), "do_miejsca_poi": len(poi), "prog": prog, "statystyki": dict(stat),
-              "wedlug_grup": dict(collections.Counter(r["k"] for r in wyj)), "wedlug_zrodla": dict(collections.Counter(r.get("src") for r in wyj))}
+              "wykluczonych_recznie": len(wyk), "wedlug_grup": dict(collections.Counter(r["k"] for r in wyj)), "wedlug_zrodla": dict(collections.Counter(r.get("src") for r in wyj))}
     return wyj, poi, raport

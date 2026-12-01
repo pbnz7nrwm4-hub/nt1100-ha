@@ -152,7 +152,8 @@ def main():
             # kuracja „Ciekawe” (docs/apex-360/PROJEKT-ciekawe-kuracja.md): ciekawe.json tylko z wyjątkami, reszta do miejsca-poi.json
             import ciekawe_kuracja
             wyj, poi_rows, rk = ciekawe_kuracja.zbuduj(wszystkie, arg("--osm-ciekawe"), arg("--pbf-kr"), arg("--wikidata-cache") or os.path.join(pack, "..", "wikidata-cache.json"),
-                                                       os.path.dirname(os.path.abspath(pack)), bbox, wikidata=os.environ.get("MAPA_APEX_WIKIDATA", "1") != "0")
+                                                       os.path.dirname(os.path.abspath(pack)), bbox, wikidata=os.environ.get("MAPA_APEX_WIKIDATA", "1") != "0",
+                                                       wykluczenia=os.environ.get("MAPA_APEX_CIEKAWE_WYKLUCZENIA", ""))
             raport["ciekawe"] = rk
             if wyj:
                 with open(os.path.join(pack, "ciekawe.json"), "w", encoding="utf-8") as f:

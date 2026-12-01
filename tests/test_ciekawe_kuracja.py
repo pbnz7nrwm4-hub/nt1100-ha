@@ -73,6 +73,22 @@ class Porownanie(unittest.TestCase):
         self.assertEqual(["opis", "zdjęcie"], sorted(co for co, _ in straty))
         self.assertIn("doszło 1, wypadło 1", cp.raport([a, b], [a, c]))
 
+    def test_alarm_powyzej_20_procent(self):
+        import ciekawe_porownaj as cp
+        stare = [{"n": "m%d" % i, "lat": 50.0 + i * 0.01, "lon": 19.0, "k": "zamki"} for i in range(100)]
+        self.assertEqual([], cp.alarmy(stare, stare[:85]))                   # -15%: bez alarmu
+        self.assertTrue(cp.alarmy(stare, stare[:70]))                        # -30%: alarm ogółem i w grupie
+        self.assertIn("ALARM", cp.raport(stare, stare[:70]))
+
+    def test_wykluczenia_zachowane_miedzy_budowami(self):
+        import json, tempfile
+        m = {"n": "Zamek", "g": "zamki", "lat": 50.0, "lon": 19.0, "t": "Zamek", "o": "Zamek w mieście – barokowy pałac z XVII wieku", "z": "https://x", "d": 30000}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+            json.dump([{"n": "zamek", "lat": 50.0002, "lon": 19.0}], f)
+        wyj, poi, rap = ck.zbuduj([m], "", "", "", "/tmp", None, wikidata=False, wykluczenia=f.name)
+        self.assertEqual([], wyj); self.assertEqual(1, rap["wykluczonych_recznie"])
+        os.unlink(f.name)
+
 
 if __name__ == "__main__":
     unittest.main()
