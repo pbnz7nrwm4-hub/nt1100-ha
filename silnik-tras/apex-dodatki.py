@@ -148,27 +148,42 @@ def main():
     if miejsca and os.path.isfile(miejsca):
         with open(miejsca, encoding="utf-8") as f:
             wszystkie = json.load(f).get("miejsca") or []
-        rows = ciekawe(wszystkie, bbox, grupy)
-        osm_grupy = set(x for x in arg("--osm-grupy").split(",") if x) if arg("--osm-ciekawe") else set()
-        if osm_grupy and os.path.isfile(arg("--osm-ciekawe")):
-            rows += ciekawe_osm(arg("--osm-ciekawe"), osm_grupy)
-        wg = {}
-        for r in rows:
-            wg[r["k"]] = wg.get(r["k"], 0) + 1
-        maks = int(os.environ.get("MAPA_APEX_CIEKAWE_MAKS", "80000" if osm_grupy else "20000"))
-        rows, ucieto = ogranicz(rows, maks)
-        raport["ciekawe"] = {"wpisow": len(rows), "z_zrodla": len(wszystkie), "wedlug_grup": wg, "ucietych": ucieto,
-                             "grupy": sorted(grupy) if grupy is not None else "wszystkie"}
-        if ucieto:
-            raport["ostrzezenia"].append("ciekawe miejsca: ucięto %d wpisów ponad limit %d (zostały te z najdłuższym opisem)" % (ucieto, maks))
-        if grupy is not None and "przelecze" in grupy and not wg.get("przelecze"):
-            raport["ostrzezenia"].append("grupa „przełęcze” jest włączona, ale źródło (miejsca.json z kontenera 100) jej jeszcze nie zawiera")
-        if bbox:
-            print("apex: ciekawe miejsca w obszarze %s: %d z %d" % (",".join("%g" % x for x in bbox), len(rows), len(wszystkie)))
-        if rows:
-            with open(os.path.join(pack, "ciekawe.json"), "w", encoding="utf-8") as f:
-                json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
-            print("apex: ciekawe.json %d miejsc" % len(rows))
+        if os.environ.get("MAPA_APEX_KURACJA") == "1":
+            # kuracja „Ciekawe” (docs/apex-360/PROJEKT-ciekawe-kuracja.md): ciekawe.json tylko z wyjątkami, reszta do miejsca-poi.json
+            import ciekawe_kuracja
+            wyj, poi_rows, rk = ciekawe_kuracja.zbuduj(wszystkie, arg("--osm-ciekawe"), arg("--pbf-kr"), arg("--wikidata-cache") or os.path.join(pack, "..", "wikidata-cache.json"),
+                                                       os.path.dirname(os.path.abspath(pack)), bbox, wikidata=os.environ.get("MAPA_APEX_WIKIDATA", "1") != "0",
+                                                       wykluczenia=os.environ.get("MAPA_APEX_CIEKAWE_WYKLUCZENIA", ""))
+            raport["ciekawe"] = rk
+            if wyj:
+                with open(os.path.join(pack, "ciekawe.json"), "w", encoding="utf-8") as f:
+                    json.dump(wyj, f, ensure_ascii=False, separators=(",", ":"))
+            if poi_rows:
+                with open(os.path.join(pack, "miejsca-poi.json"), "w", encoding="utf-8") as f:
+                    json.dump(poi_rows, f, ensure_ascii=False, separators=(",", ":"))
+            print("apex: kuracja: ciekawe.json %d wpisów, miejsca-poi.json %d wpisów" % (len(wyj), len(poi_rows)))
+        else:
+            rows = ciekawe(wszystkie, bbox, grupy)
+            osm_grupy = set(x for x in arg("--osm-grupy").split(",") if x) if arg("--osm-ciekawe") else set()
+            if osm_grupy and os.path.isfile(arg("--osm-ciekawe")):
+                rows += ciekawe_osm(arg("--osm-ciekawe"), osm_grupy)
+            wg = {}
+            for r in rows:
+                wg[r["k"]] = wg.get(r["k"], 0) + 1
+            maks = int(os.environ.get("MAPA_APEX_CIEKAWE_MAKS", "80000" if osm_grupy else "20000"))
+            rows, ucieto = ogranicz(rows, maks)
+            raport["ciekawe"] = {"wpisow": len(rows), "z_zrodla": len(wszystkie), "wedlug_grup": wg, "ucietych": ucieto,
+                                 "grupy": sorted(grupy) if grupy is not None else "wszystkie"}
+            if ucieto:
+                raport["ostrzezenia"].append("ciekawe miejsca: ucięto %d wpisów ponad limit %d (zostały te z najdłuższym opisem)" % (ucieto, maks))
+            if grupy is not None and "przelecze" in grupy and not wg.get("przelecze"):
+                raport["ostrzezenia"].append("grupa „przełęcze” jest włączona, ale źródło (miejsca.json z kontenera 100) jej jeszcze nie zawiera")
+            if bbox:
+                print("apex: ciekawe miejsca w obszarze %s: %d z %d" % (",".join("%g" % x for x in bbox), len(rows), len(wszystkie)))
+            if rows:
+                with open(os.path.join(pack, "ciekawe.json"), "w", encoding="utf-8") as f:
+                    json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
+                print("apex: ciekawe.json %d miejsc" % len(rows))
     path = os.path.join(pack, "manifest.json")
     with open(path, encoding="utf-8") as f:
         manifest = json.load(f)

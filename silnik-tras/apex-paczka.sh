@@ -81,6 +81,16 @@ if [ -n "${MAPA_APEX_CIEKAWE_DODATKOWE:-}" ]; then
     OBSZAR+=(--osm-ciekawe "$TMP/ciekawe-osm.jsonl" --osm-grupy "$MAPA_APEX_CIEKAWE_DODATKOWE")
   fi
 fi
+# kuracja „Ciekawe” (MAPA_APEX_KURACJA=1, projekt docs/apex-360/PROJEKT-ciekawe-kuracja.md): do OSM dochodzą widoki, przełęcze, szczyty, wodospady, jaskinie,
+# muzea, zamki, dwory i zabytki z rejestru (ciekawe_kuracja.py wybiera wyjątki i rozdziela resztę do miejsca-poi.json); krętość dróg z całego PBF
+if [ "${MAPA_APEX_KURACJA:-}" = "1" ]; then
+  echo "$(date '+%F %T') apex: kuracja ciekawych miejsc (OSM + Wikidata + krętość dróg)"
+  osmium tags-filter "$SRC" nwr/tourism=viewpoint,museum,attraction nwr/mountain_pass=yes nwr/natural=saddle,waterfall,cave_entrance,peak nwr/waterway=waterfall \
+    nwr/historic=castle,manor,palace,fort,ruins,wayside_cross,wayside_shrine nwr/castle_type nwr/heritage nwr/heritage:operator nwr/man_made=lighthouse,tower \
+    -o "$TMP/ciekawe-osm.pbf" --overwrite
+  osmium export "$TMP/ciekawe-osm.pbf" -f geojsonseq -o "$TMP/ciekawe-osm.jsonl" --overwrite
+  OBSZAR+=(--osm-ciekawe "$TMP/ciekawe-osm.jsonl" --pbf-kr "$SRC" --wikidata-cache "${APEX_WIKIDATA_CACHE:-$TMP/wikidata-cache.json}")
+fi
 # grupy ciekawych miejsc z profilu (MAPA_APEX_CIEKAWE_GRUPY: lista po przecinku, „-” = bez ciekawych, brak = wszystkie)
 [ -n "${MAPA_APEX_CIEKAWE_GRUPY:-}" ] && OBSZAR+=(--grupy "$MAPA_APEX_CIEKAWE_GRUPY")
 python3 "$BIN/apex-dodatki.py" "$TMP/paczka" --poi "$POI" --miejsca "$WWW/miejsca.json" \
@@ -90,7 +100,7 @@ python3 "$BIN/apex-dodatki.py" "$TMP/paczka" --poi "$POI" --miejsca "$WWW/miejsc
 [ -n "${APEX_PROFIL:-}" ] && [ -s "$APEX_PROFIL" ] && cp "$APEX_PROFIL" "$TMP/paczka/profil.json"
 echo "$(date '+%F %T') apex: zip"
 ( cd "$TMP/paczka" && DODATKI=""
-  for f in poi.json ciekawe.json profil.json; do [ -s "$f" ] && DODATKI="$DODATKI $f"; done
+  for f in poi.json ciekawe.json miejsca-poi.json profil.json; do [ -s "$f" ] && DODATKI="$DODATKI $f"; done
   zip -0 -q -r "$TMP/map.zip" manifest.json map.pmtiles style.json style-moto-day.json style-moto-night.json style-car-day.json style-car-night.json glyphs core $DODATKI )
 BYTES=$(wc -c < "$TMP/map.zip" | tr -d " ")
 SHA=$(if command -v sha256sum >/dev/null; then sha256sum "$TMP/map.zip"; else shasum -a 256 "$TMP/map.zip"; fi | cut -d' ' -f1)
