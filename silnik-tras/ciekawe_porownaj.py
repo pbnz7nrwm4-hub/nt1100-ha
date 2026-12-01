@@ -8,6 +8,7 @@ zniknął opis (t) lub zdjęcie (z) albo link (w), liczby wg grup i źródeł. T
 """
 import collections
 import json
+import os
 import sys
 
 
@@ -29,11 +30,12 @@ def porownaj(stare, nowe):
     return doszlo, wypadlo, straty
 
 
-PROG_ALARMU = 0.20      # alarm, gdy liczba wpisów (ogółem albo w grupie z ≥ 20 wpisami) zmieni się o więcej niż 20%
+PROG_ALARMU = float(os.environ.get("MAPA_APEX_CIEKAWE_ALARM_PROC", "20")) / 100.0      # alarm, gdy liczba wpisów (ogółem albo w grupie z ≥ 20 wpisami) zmieni się o więcej niż 20%
 
 
-def alarmy(stare, nowe, prog=PROG_ALARMU):
+def alarmy(stare, nowe, prog=None):
     """Lista komunikatów: zmiana liczby wpisów o więcej niż prog ogółem albo w którejś grupie (grupy z mniej niż 20 wpisami pomijane)."""
+    prog = PROG_ALARMU if prog is None else prog
     out = []
     if stare and abs(len(nowe) - len(stare)) / len(stare) > prog:
         out.append("ogółem: %d → %d (%+.0f%%)" % (len(stare), len(nowe), 100.0 * (len(nowe) - len(stare)) / len(stare)))

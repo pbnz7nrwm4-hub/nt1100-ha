@@ -15,9 +15,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PROG = 30
+PROG = int(os.environ.get("MAPA_APEX_CIEKAWE_PROG", "30"))                 # próg punktów wyjątkowości
 KOMORKA_LAT, KOMORKA_LON = 0.09, 0.14        # ok. 10×10 km w Polsce
-LIMIT_KOMORKI = 10
+LIMIT_KOMORKI = int(os.environ.get("MAPA_APEX_CIEKAWE_LIMIT_KOMORKI", "10"))   # max wpisów w komórce 10×10 km
 DEDUP_PUNKT_M, DEDUP_NAZWA_M = 50, 1000
 TYP = {"zamki": 18, "przelecze": 16, "widoki": 14, "przyroda": 12, "muzea": 10, "zabytki": 6, "atrakcje": 4, "krzyze": 0}
 GRUPY_MOTO = ("widoki", "przelecze", "przyroda")

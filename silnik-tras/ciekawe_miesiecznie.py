@@ -5,7 +5,7 @@ robi raport różnic (z alarmem przy zmianie > 20%) i próbną paczkę. NICZEGO 
     ciekawe_miesiecznie.py KATALOG_STANU PBF MIEJSCA.json [MAP.zip]
 
 KATALOG_STANU zachowuje się między budowami: wykluczenia.json (ręcznie wykluczone miejsca: [{"n":..,"lat":..,"lon":..}]), wikidata-cache.json,
-ciekawe-poprzedni.json (stan z ostatniego uruchomienia), raporty/RRRR-MM.md, probka/ (ciekawe.json, miejsca-poi.json, raport.json, map-probna.zip).
+ciekawe-poprzedni.json (ostatni ZAAKCEPTOWANY stan; zmienia go dopiero decyzja Adriana), raporty/RRRR-MM.md, probka/ (ciekawe.json, miejsca-poi.json, raport.json, map-probna.zip).
 Z MAP.zip (ostatnia zbudowana paczka) powstaje map-probna.zip: kopia z podmienionym ciekawe.json i dodanym miejsca-poi.json (kafle nie są liczone ponownie).
 """
 import json
@@ -67,10 +67,8 @@ def main(stan, pbf, miejsca_json, mapa_zip=""):
     json.dump(rap, open(os.path.join(probka, "raport.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     if mapa_zip and os.path.isfile(mapa_zip):
         podmien_w_zip(mapa_zip, os.path.join(probka, "map-probna.zip"), {"ciekawe.json": cj.encode("utf-8"), "miejsca-poi.json": pj.encode("utf-8")})
-    odn = os.path.join(stan, "ciekawe-poprzedni.json")
-    if os.path.isfile(odn):
-        shutil.copyfile(odn, odn + ".bak")      # odrzucenie próbnej paczki przywraca ten punkt odniesienia
-    shutil.copyfile(os.path.join(probka, "ciekawe.json"), odn)   # stan odniesienia dla następnego miesiąca
+    # stan odniesienia (ciekawe-poprzedni.json) zmienia się DOPIERO po akceptacji (ciekawe_zatwierdz w agencie): do tego czasu następne
+    # porównania liczone są względem ostatniego zaakceptowanego miesiąca; kandydat leży w probka/ciekawe.json
     print(txt[:2000])
     print("alarmy:", rap["alarmy"] or "brak", "| paczka próbna (niepublikowana):", os.path.join(probka, "map-probna.zip"))
 
