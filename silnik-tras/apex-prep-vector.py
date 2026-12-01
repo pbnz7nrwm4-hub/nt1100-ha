@@ -8,7 +8,7 @@ Schemat (źródło warstw w stylach Apex):
                               APEX_BUDYNKI=uproszczone: odrzuca budynki poniżej APEX_BUDYNKI_MIN_M2 (domyślnie 40) i nie niesie wysokości (h=6);
                               APEX_BUDYNKI=wyl: bez budynków; pelne lub brak zmiennej: jak dotąd
   landcover(class)            wood grass farmland wetland residential industrial park
-  water(class) waterway(class) rail() place(name,class) poi(name,amenity,fee | highway=traffic_signals)   poi: punkty i powierzchnie (środek), fee = yes/no tylko dla parkingów
+  water(class) waterway(class) rail() place(name,class) poi(name,amenity,fee | highway=traffic_signals; stacja paliw: name = nazwa, a bez niej marka lub operator)   poi: punkty i powierzchnie (środek), fee = yes/no tylko dla parkingów
   Dodatki profilu (29.11, włączane zmiennymi środowiskowymi z agenta map):
   tree()                      drzewa: punkty natural=tree i punkty co ~12 m wzdłuż szpalerów natural=tree_row (APEX_SZPALERY=1);
                               APEX_DRZEWA_PAS_M=150 + APEX_ROADS_JSONL=plik: tylko punkty w pasie ok. 150 m od dróg
@@ -287,6 +287,8 @@ def main(kind, src, dst):
                 g = centroid(g)
                 if g is None: continue
             props = {"amenity": p.get("amenity"), "name": p.get("name", "")}
+            if p.get("amenity") == "fuel" and not props["name"]:   # stacja bez nazwy: marka albo operator (etykieta na mapie)
+                props["name"] = (p.get("brand") or p.get("operator") or "").strip()
             if p.get("amenity") == "parking" and p.get("fee") in ("yes", "no"): props["fee"] = p["fee"]
         if props is not None:
             feat = {"type": "Feature", "properties": props, "geometry": g}

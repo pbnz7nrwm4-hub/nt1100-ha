@@ -1515,11 +1515,16 @@ POI_SUBTYPES = ("restaurant", "fast_food", "cafe", "ice_cream", "bar", "pub")
 # Bez tego do paczki wchodziło ok. 1% toalet (208 z ok. 23 000) i 1,4% punktów wody (33 z ok. 2 300).
 APEX_BEZ_ADRESU = frozenset((P_TOILET, P_WATER, P_PHARMACY, P_HOSPITAL, P_ATM, P_CAMP))
 APEX_NAZWA_Z_TYPU = {P_TOILET: "Toaleta", P_WATER: "Woda pitna", P_PHARMACY: "Apteka", P_HOSPITAL: "Szpital", P_ATM: "Bankomat", P_CAMP: "Kemping"}
+# 1.12: jedzenie (11, 12), widoki (13), przełęcze (14), miejsca piknikowe (18) i parkingi (19) też dostają nazwę w poi.json (OSM: name, brand, operator).
+# Bez nazwy w OSM: widoki, przełęcze i piknik dostają nazwę z typu (żeby były na liście „w pobliżu”); jedzenie i parkingi zostają bez nazwy,
+# a parking nadal trafia do pliku tylko z nazwą albo informacją o opłacie (setki tysięcy parkingów bez żadnej).
+APEX_Z_NAZWA = frozenset((P_RESTAURANT, P_CAFE, P_VIEWPOINT, P_PASS, P_PICNIC, P_PARKING))
+APEX_NAZWA_Z_TYPU_DODATKOWE = {P_VIEWPOINT: "Punkt widokowy", P_PASS: "Przełęcz", P_PICNIC: "Miejsce piknikowe"}
 
 
 APEX_MARKA = os.environ.get("MAPA_APEX_MARKA", "1") != "0"                # marka stacji (profil: paliwo_marka)
 APEX_OPLATA = os.environ.get("MAPA_APEX_PARKING_OPLATA", "1") != "0"      # płatny/bezpłatny parking (profil: parkingi_platne)
-POI_PRIORYTET = {P_FUEL: 0, P_RESTAURANT: 1, P_CAFE: 1, P_PARKING: 2}     # przy przekroczeniu limitu zostają pierwsze: stacje, jedzenie, parkingi, reszta
+POI_PRIORYTET = {P_FUEL: 0, P_RESTAURANT: 1, P_CAFE: 1, P_PASS: 1, P_VIEWPOINT: 1, P_PARKING: 2, P_PICNIC: 2}     # przy przekroczeniu limitu zostają pierwsze: stacje, jedzenie, parkingi, reszta
 
 
 def poi_extra(tags, kind=None):
@@ -1546,13 +1551,17 @@ def poi_extra(tags, kind=None):
     if kind in APEX_BEZ_ADRESU:      # nazwa: z OSM (name, brand, operator), a bez niej z typu („Toaleta”, „Woda pitna”…)
         nazwa = (tags.get("name") or tags.get("brand") or tags.get("operator") or "").strip()
         out["name"] = (nazwa or APEX_NAZWA_Z_TYPU[kind])[:80]
+    if kind in APEX_Z_NAZWA:
+        nazwa = (tags.get("name") or tags.get("brand") or tags.get("operator") or "").strip() or APEX_NAZWA_Z_TYPU_DODATKOWE.get(kind, "")
+        if nazwa:
+            out["name"] = nazwa[:80]
     if kind is not None and (out or kind in APEX_BEZ_ADRESU):
         out["k"] = kind
     return out or None
 
 
 def write_poi_extras(extras, path):
-    """poi.json: tablica rekordów {latE6, lonE6, addr?, sub?, brand?, fee?, name? (rodzaje 20–25), k?}, klucz = współrzędne punktu jak w mapie (×1e6).
+    """poi.json: tablica rekordów {latE6, lonE6, addr?, sub?, brand?, fee?, name? (rodzaje 11–14, 18, 19 i 20–25), k?}, klucz = współrzędne punktu jak w mapie (×1e6).
     Limity aplikacji (MAPA_APEX_POI_MAKS wpisów, MAPA_APEX_POI_MAKS_MB): przy przekroczeniu zostają najważniejsze (stacje, jedzenie,
     parkingi, reszta; w grupie z adresem przed bez), a liczby trafiają do <path>.raport.json (nie ma cichego ucięcia)."""
     maks = int(os.environ.get("MAPA_APEX_POI_MAKS", "300000"))
