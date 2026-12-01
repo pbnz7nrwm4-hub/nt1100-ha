@@ -1330,7 +1330,7 @@ class Nav:
         pr.append({"if": "surface == COBBLESTONE", "multiply_by": "0.4"})
         pr.append({"if": "surface == PAVING_STONES", "multiply_by": "0.75"})
         if variant == "szybko":
-            di = self.settings()["di_szybko"]   # domyślnie DI_SZYBKO; 1.8.3 parametr w GUI Stacji. 1.8.2: 30 s/km (było 70; Adrian 30.11 po pomiarze: kara za dystans wybierała krótszą, ale wolniejszą trasę)
+            di = self.settings().get("di_szybko", DI_SZYBKO)   # domyślnie DI_SZYBKO; 1.8.3 parametr w GUI Stacji. 1.8.2: 30 s/km (było 70; Adrian 30.11 po pomiarze: kara za dystans wybierała krótszą, ale wolniejszą trasę)
         else:
             # dluzej 0 = jak najkrócej (70), 100 = długość prawie bez znaczenia (5)
             di = int(round(70 - 0.65 * self.settings()["curvy"][variant]["dluzej"]))
