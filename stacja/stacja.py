@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import apex  # serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu, mapy, koledzy)
 
-WERSJA = "1.5.1"
+WERSJA = "1.5.2"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 AKT_JEDNOSTKA = os.environ.get("STACJA_AKT_JEDNOSTKA", "/etc/systemd/system/stacja-aktualizacja.path")
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")

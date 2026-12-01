@@ -651,6 +651,21 @@ class MapaNaStacji(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         return srv
 
+    def test_harmonogram_ciekawych_walidacja_i_polecenia_agenta(self):
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-hm-"))
+        wyslane = []
+        a._agent_post = lambda sciezka, pola: wyslane.append((sciezka, dict(pola))) or "ok"
+        a.mapy_harmonogram(True, "1", "1", "6")
+        self.assertEqual(("/akcja", {"op": "harmonogram", "wlaczony": "tak", "dzien": "1", "od": "1", "do": "6"}), wyslane[-1])
+        for zle in ((True, "0", 1, 6), (True, "29", 1, 6), (True, 1, 6, 6), (True, 1, 1, 25), (True, "x", 1, 6)):
+            with self.assertRaises(apex.BladApex):
+                a.mapy_harmonogram(*zle)
+        for op in ("ciekawe_teraz", "ciekawe_zatwierdz", "ciekawe_odrzuc"):
+            a.mapy_akcja(op, "", False)
+            self.assertEqual({"op": op}, wyslane[-1][1])
+        with self.assertRaises(apex.BladApex):
+            a.mapy_akcja("ciekawe_cos", "", False)
+
     def test_adres_agenta_domyslny_i_z_dopisanym_apex_mapy(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-ag-"))
         self.assertEqual(apex.AGENT_DOMYSLNY, a._agent_baza())

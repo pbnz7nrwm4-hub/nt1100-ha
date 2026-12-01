@@ -1184,10 +1184,10 @@ class Apex:
         return self._agent_post("/profil", f)
 
     def mapy_akcja(self, op, region, potwierdzam):
-        if op not in ("buduj_wymus", "buduj", "wstrzymaj", "wznow", "publikuj"):
+        if op not in ("buduj_wymus", "buduj", "wstrzymaj", "wznow", "publikuj", "ciekawe_teraz", "ciekawe_zatwierdz", "ciekawe_odrzuc"):
             raise BladApex("Nieznane polecenie.")
         f = [("op", op)]
-        if op not in ("wstrzymaj", "wznow"):
+        if op not in ("wstrzymaj", "wznow", "ciekawe_teraz", "ciekawe_zatwierdz", "ciekawe_odrzuc"):
             if region not in MAPY_REGIONY:
                 raise BladApex("Nieznany region.")
             f.append(("id", region))
@@ -1196,6 +1196,16 @@ class Apex:
                 raise BladApex("Publikacja wymaga potwierdzenia.")
             f.append(("potwierdzam", "tak"))
         return self._agent_post("/akcja", f)
+
+    def mapy_harmonogram(self, wlaczony, dzien, od, do):
+        """Comiesięczne odświeżenie „Ciekawe” w agencie map (dzień 1–28, okno nocne od–do); agent waliduje i zapisuje w swojej konfiguracji."""
+        try:
+            dzien, od, do = int(dzien), int(od), int(do)
+        except (TypeError, ValueError):
+            raise BladApex("Dzień i godziny muszą być liczbami.")
+        if not 1 <= dzien <= 28 or not 0 <= od < do <= 24:
+            raise BladApex("Dzień 1–28, okno nocne: początek mniejszy od końca (0–24).")
+        return self._agent_post("/akcja", [("op", "harmonogram"), ("wlaczony", "tak" if wlaczony else "nie"), ("dzien", str(dzien)), ("od", str(od)), ("do", str(do))])
 
     # ---- stan usług
     def stan_uslug(self):
@@ -1679,6 +1689,9 @@ def _gui(h, metoda, path, q):
     if metoda == "POST" and r == "/mapy-akcja":
         d = _cialo(h)
         return _json(h, 200, {"ok": True, "odp": A.mapy_akcja(str(d.get("op") or ""), str(d.get("region") or ""), d.get("potwierdzam") is True)})
+    if metoda == "POST" and r == "/mapy-harmonogram":
+        d = _cialo(h)
+        return _json(h, 200, {"ok": True, "odp": A.mapy_harmonogram(d.get("wlaczony") is True, d.get("dzien"), d.get("od"), d.get("do"))})
     if metoda == "POST" and r == "/mapa-pobierz":
         d = _cialo(h)
         region = str(d.get("region") or "polska")
