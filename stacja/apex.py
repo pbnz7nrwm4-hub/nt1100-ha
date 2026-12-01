@@ -1158,6 +1158,8 @@ class Apex:
             out["agent_blad"] = str(e)
         except (urllib.error.URLError, OSError, ValueError):
             out["agent_blad"] = "agent map nie odpowiada"
+        out["harmonogram"] = self.agent_json("harmonogram.json")
+        out["parametry"] = self.agent_json("parametry.json")
         try:
             with urllib.request.urlopen(KATALOG_URL, timeout=6) as f:
                 k = json.loads(f.read(256 << 10))
@@ -1184,10 +1186,10 @@ class Apex:
         return self._agent_post("/profil", f)
 
     def mapy_akcja(self, op, region, potwierdzam):
-        if op not in ("buduj_wymus", "buduj", "wstrzymaj", "wznow", "publikuj"):
+        if op not in ("buduj_wymus", "buduj", "wstrzymaj", "wznow", "publikuj", "ciekawe_teraz", "ciekawe_zatwierdz", "ciekawe_odrzuc"):
             raise BladApex("Nieznane polecenie.")
         f = [("op", op)]
-        if op not in ("wstrzymaj", "wznow"):
+        if op not in ("wstrzymaj", "wznow", "ciekawe_teraz", "ciekawe_zatwierdz", "ciekawe_odrzuc"):
             if region not in MAPY_REGIONY:
                 raise BladApex("Nieznany region.")
             f.append(("id", region))
@@ -1196,6 +1198,34 @@ class Apex:
                 raise BladApex("Publikacja wymaga potwierdzenia.")
             f.append(("potwierdzam", "tak"))
         return self._agent_post("/akcja", f)
+
+    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij")
+
+    def mapy_polecenie(self, op, pola):
+        """Polecenia nowego API agenta map (harmonogram, zadania, parametry z historią). Walidację zakresów i opisy robi agent; Stacja sprawdza tylko kształt."""
+        if op not in self.POLECENIA_AGENTA:
+            raise BladApex("Nieznane polecenie.")
+        f = [("op", op)]
+        for k in ("id", "wartosc", "wpis", "dzien", "okno_od", "okno_do"):
+            if pola.get(k) not in (None, ""):
+                w = str(pola[k])[:80]
+                if k == "id" and not re.fullmatch(r"[a-z_-]{2,40}", w):
+                    raise BladApex("Nieznany identyfikator.")
+                if k == "wpis" and not w.isdigit():
+                    raise BladApex("Numer wpisu historii musi być liczbą.")
+                f.append((k, w))
+        if pola.get("potwierdzam") is True:
+            f.append(("potwierdzam", "tak"))
+        return self._agent_post("/akcja", f)
+
+    def agent_json(self, nazwa):
+        """GET <agent>/<nazwa> jako JSON albo None (stary agent bez nowego API odpowie 404: widok się wtedy chowa)."""
+        try:
+            with urllib.request.urlopen(self._agent_baza() + "/" + nazwa, timeout=6) as f:
+                d = json.loads(f.read(512 << 10))
+            return d if isinstance(d, dict) else None
+        except (BladApex, urllib.error.URLError, OSError, ValueError):
+            return None
 
     # ---- stan usług
     def stan_uslug(self):
@@ -1679,6 +1709,9 @@ def _gui(h, metoda, path, q):
     if metoda == "POST" and r == "/mapy-akcja":
         d = _cialo(h)
         return _json(h, 200, {"ok": True, "odp": A.mapy_akcja(str(d.get("op") or ""), str(d.get("region") or ""), d.get("potwierdzam") is True)})
+    if metoda == "POST" and r == "/mapy-polecenie":
+        d = _cialo(h)
+        return _json(h, 200, {"ok": True, "odp": A.mapy_polecenie(str(d.get("op") or ""), d)})
     if metoda == "POST" and r == "/mapa-pobierz":
         d = _cialo(h)
         region = str(d.get("region") or "polska")

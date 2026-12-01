@@ -651,6 +651,22 @@ class MapaNaStacji(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         return srv
 
+    def test_polecenia_nowego_api_agenta_i_ksztalt_pol(self):
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-pp-"))
+        wyslane = []
+        a._agent_post = lambda sciezka, pola: wyslane.append((sciezka, dict(pola))) or "ok"
+        a.mapy_polecenie("parametr_ustaw", {"id": "ciekawe_prog", "wartosc": 35})
+        self.assertEqual(("/akcja", {"op": "parametr_ustaw", "id": "ciekawe_prog", "wartosc": "35"}), wyslane[-1])
+        a.mapy_polecenie("zadanie_uruchom", {"id": "ciekawe-miesiecznie", "potwierdzam": True, "ignorowane": 1})
+        self.assertEqual({"op": "zadanie_uruchom", "id": "ciekawe-miesiecznie", "potwierdzam": "tak"}, wyslane[-1][1])
+        a.mapy_polecenie("parametr_cofnij", {"wpis": "3"})
+        self.assertEqual({"op": "parametr_cofnij", "wpis": "3"}, wyslane[-1][1])
+        for op, pola in (("publikuj", {}), ("parametr_ustaw", {"id": "x; rm"}), ("parametr_cofnij", {"wpis": "abc"}), ("", {})):
+            with self.assertRaises(apex.BladApex):
+                a.mapy_polecenie(op, pola)
+        a.mapy_akcja("ciekawe_zatwierdz", "", False)
+        self.assertEqual({"op": "ciekawe_zatwierdz"}, wyslane[-1][1])
+
     def test_adres_agenta_domyslny_i_z_dopisanym_apex_mapy(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-ag-"))
         self.assertEqual(apex.AGENT_DOMYSLNY, a._agent_baza())
