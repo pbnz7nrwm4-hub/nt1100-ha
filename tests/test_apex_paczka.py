@@ -47,6 +47,19 @@ class PoiExtra(unittest.TestCase):
         self.assertIsNone(build_map.poi_extra({"amenity": "parking"}, 19))               # parkingi nadal tylko z opłatą
         self.assertIsNone(build_map.poi_extra({"tourism": "hotel"}, 15))                 # pozostałe rodzaje bez adresu: bez zmian (tylko w indeksie nazw)
 
+    def test_rodzaje_11_12_13_14_18_19_maja_nazwy(self):
+        pe = build_map.poi_extra
+        self.assertEqual({"sub": "restaurant", "name": "Pizzeria Roma", "k": 11}, pe({"amenity": "restaurant", "name": "Pizzeria Roma"}, 11))
+        self.assertEqual({"sub": "cafe", "name": "Kawa", "k": 12}, pe({"amenity": "cafe", "name": "Kawa"}, 12))
+        self.assertIsNone(pe({"amenity": "restaurant"}, 11))                                            # jedzenie bez nazwy i adresu: bez wpisu
+        self.assertEqual({"name": "Skałka", "k": 13}, pe({"tourism": "viewpoint", "name": "Skałka"}, 13))
+        self.assertEqual({"name": "Punkt widokowy", "k": 13}, pe({"tourism": "viewpoint"}, 13))         # bez nazwy: z typu
+        self.assertEqual({"name": "Przełęcz", "k": 14}, pe({"mountain_pass": "yes"}, 14))
+        self.assertEqual({"name": "Miejsce piknikowe", "k": 18}, pe({"tourism": "picnic_site"}, 18))
+        self.assertEqual({"name": "Parking Rynek", "k": 19}, pe({"amenity": "parking", "name": "Parking Rynek"}, 19))
+        self.assertEqual({"fee": "yes", "k": 19}, pe({"amenity": "parking", "fee": "yes"}, 19))        # bez nazwy: jak dotąd tylko z opłatą
+        self.assertEqual({"brand": "Orlen", "k": 10}, pe({"amenity": "fuel", "brand": "Orlen"}, 10))
+
     def test_plik_ma_klucz_wspolrzednych_mapy(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "poi.json")
