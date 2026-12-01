@@ -22,7 +22,7 @@ Pliki: jeden na blok 1° i typ trasy, np. sa_490_190.nto = kwadraty 49,0–49,9�
 
 Format .nto (little endian):
   nagłówek 24 B: "NTO1", wersja u8 (1), typ trasy u8, wariant u8, omijanie u8 (bity), siły omijania 4 × u8,
-                suwaki (główne, zakręty, dłużej) 3 × u8, 0 u8, lat10 i16, lon10 i16 (róg SW bloku), 0 × 4
+                suwaki (główne, zakręty, dłużej) 3 × u8, kara za dystans „szybko” u8 (s/km; 30 = DI_SZYBKO, 0 = nie dotyczy / stara paczka), lat10 i16, lon10 i16 (róg SW bloku), 0 × 4
   spis 100 × (offset u32, długość u32): kwadrat (lat10 + i, lon10 + j) pod numerem i*10 + j; długość 0 = brak
   rekord kwadratu: liczba węzłów sieci n u32, przeskoków ms u32, krawędzi między kwadratami mx u32,
                    liczba wszystkich węzłów grafu kwadratu u32, cechy dróg głównych kwadratu u32 (CECHY),
@@ -47,7 +47,8 @@ NODE = struct.Struct("<iiII")
 EDGE = struct.Struct("<bbIHBBBBBBIHH")
 RESTR = struct.Struct("<IIIB")
 # nagłówek pliku sieci: "NTO1", wersja, typ trasy, wariant, omijanie (bity), siły omijania ×4, suwaki ×3, lat10, lon10
-OHEAD = struct.Struct("<4sBBBB4B3Bxhh4x")
+OHEAD = struct.Struct("<4sBBBB4B3BBhh4x")
+DI_SZYBKO = 30   # jak nav.DI_SZYBKO; bajt 15 nagłówka, rdzeń odrzuca paczkę z inną wartością (D11 Apex)
 ARC = struct.Struct("<bbIfIB")
 SC = struct.Struct("<HfB")
 FORMAT = 1
@@ -109,7 +110,7 @@ def r3(v):
 
 def prm(pr):
     p = {"variant": pr["variant"], "avoid": pr["avoid"], "lvl": tuple(min(5, x) for x in pr.get("lvl", (0, 0, 0, 0))),
-         "g": 0.0, "z": 0.0, "di": 30}   # „szybko”: 30 s/km (od 30.11, jak nav.DI_SZYBKO)
+         "g": 0.0, "z": 0.0, "di": DI_SZYBKO}   # „szybko”: 30 s/km (od 30.11, jak nav.DI_SZYBKO)
     if pr["variant"] != 1:
         main, bends, longer = pr["suwaki"]
         p["g"], p["z"] = main / 100.0, bends / 100.0
@@ -361,7 +362,7 @@ def build(directory, out_dir=None, profiles=None, log=lambda m: print(m, flush=T
                         index += struct.pack("<II", 0, 0)
             pf = PROFILES[n]
             data = OHEAD.pack(b"NTO1", FORMAT, PROFILE_NO[n], pf["variant"], pf["avoid"], *pf["lvl"],
-                              *pf.get("suwaki", (0, 0, 0)), bk[0], bk[1]) + bytes(index) + bytes(body)
+                              *pf.get("suwaki", (0, 0, 0)), DI_SZYBKO if pf["variant"] == 1 else 0, bk[0], bk[1]) + bytes(index) + bytes(body)
             name = "%s_%d_%d.nto" % (n, bk[0], bk[1])
             with open(os.path.join(out_dir, name), "wb") as f:
                 f.write(data)
