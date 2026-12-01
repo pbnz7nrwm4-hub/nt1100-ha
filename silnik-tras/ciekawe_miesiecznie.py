@@ -67,7 +67,10 @@ def main(stan, pbf, miejsca_json, mapa_zip=""):
     json.dump(rap, open(os.path.join(probka, "raport.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     if mapa_zip and os.path.isfile(mapa_zip):
         podmien_w_zip(mapa_zip, os.path.join(probka, "map-probna.zip"), {"ciekawe.json": cj.encode("utf-8"), "miejsca-poi.json": pj.encode("utf-8")})
-    shutil.copyfile(os.path.join(probka, "ciekawe.json"), os.path.join(stan, "ciekawe-poprzedni.json"))   # stan odniesienia dla następnego miesiąca
+    odn = os.path.join(stan, "ciekawe-poprzedni.json")
+    if os.path.isfile(odn):
+        shutil.copyfile(odn, odn + ".bak")      # odrzucenie próbnej paczki przywraca ten punkt odniesienia
+    shutil.copyfile(os.path.join(probka, "ciekawe.json"), odn)   # stan odniesienia dla następnego miesiąca
     print(txt[:2000])
     print("alarmy:", rap["alarmy"] or "brak", "| paczka próbna (niepublikowana):", os.path.join(probka, "map-probna.zip"))
 
