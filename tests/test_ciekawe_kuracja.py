@@ -21,13 +21,13 @@ class Kuracja(unittest.TestCase):
 
     def test_przelecz_przy_krecej_drodze_przechodzi_bez_opisu(self):
         wyb, st = ck.kuracja([wiersz(0, "Przełęcz Salmopolska", "przelecze", ele=934, kr=80),
-                              wiersz(1, "Przełęcz Prosta", "przelecze", ele=300, kr=0)])
+                              wiersz(1, "Przełęcz Prosta", "przelecze", ele=300, kr=0)], prog=30)
         self.assertEqual(["Przełęcz Salmopolska"], [r["n"] for r in wyb])
         self.assertEqual(32, wyb[0]["s"])
 
     def test_wiki_z_opisem_i_zdjeciem_przechodzi_krzyz_nie(self):
         zamek = wiersz(0, "Zamek", "zamki", w="https://pl.wikipedia.org/wiki/Z", t="Zamek w mieście – barokowy pałac z XVII wieku", z="https://x", d=30000, sl=10, src="wiki")
-        wyb, st = ck.kuracja([zamek, wiersz(1, "Krzyż przydrożny", "krzyze")])
+        wyb, st = ck.kuracja([zamek, wiersz(1, "Krzyż przydrożny", "krzyze")], prog=30)
         self.assertEqual(["Zamek"], [r["n"] for r in wyb])
 
     def test_dedup_50m_i_nazwa_1km(self):
@@ -35,14 +35,14 @@ class Kuracja(unittest.TestCase):
         b = dict(a, _id=1, lat=a["lat"] + 0.0002)     # ok. 22 m
         c = dict(a, _id=2, lat=a["lat"] + 0.004)      # ok. 440 m, ta sama nazwa
         d = dict(a, _id=3, lat=a["lat"] + 0.02)       # ok. 2,2 km: zostaje
-        wyb, st = ck.kuracja([a, b, c, d])
+        wyb, st = ck.kuracja([a, b, c, d], prog=30, limit_komorki=10)
         self.assertEqual(2, len(wyb))
         self.assertEqual(2, st["duplikaty"])
 
     def test_limit_komorki(self):
         rows = [wiersz(i, "Przełęcz %d" % i, "przelecze", ele=900, kr=90, lat=50.0 + i * 0.002, lon=19.0) for i in range(15)]
         for r in rows: r["lat"] = 50.0 + r["_id"] * 0.002
-        wyb, st = ck.kuracja(rows)
+        wyb, st = ck.kuracja(rows, prog=30, limit_komorki=10)
         self.assertEqual(10, len(wyb))
         self.assertEqual(5, st["limit_komorki"])
 
@@ -55,7 +55,7 @@ class Kuracja(unittest.TestCase):
 
     def test_zbuduj_dzieli_na_ciekawe_i_miejsca_poi(self):
         miejsca = [{"n": "Zamek", "g": "zamki", "lat": 50.0, "lon": 19.0, "t": "Zamek", "o": "Zamek w mieście – barokowy pałac z XVII wieku", "z": "https://x", "d": 30000}]
-        wyj, poi, rap = ck.zbuduj(miejsca, "", "", "", "/tmp", None, wikidata=False)
+        wyj, poi, rap = ck.zbuduj(miejsca, "", "", "", "/tmp", None, wikidata=False, prog=30)
         self.assertEqual(1, len(wyj)); self.assertEqual("Zamek", wyj[0]["n"]); self.assertIn("s", wyj[0])
         self.assertEqual([], poi)
         self.assertEqual(1, rap["wybrane"])

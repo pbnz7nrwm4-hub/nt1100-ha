@@ -15,9 +15,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PROG = int(os.environ.get("MAPA_APEX_CIEKAWE_PROG", "30"))                 # próg punktów wyjątkowości
+PROG = int(os.environ.get("MAPA_APEX_CIEKAWE_PROG", "60"))                 # próg punktów wyjątkowości
 KOMORKA_LAT, KOMORKA_LON = 0.09, 0.14        # ok. 10×10 km w Polsce
-LIMIT_KOMORKI = int(os.environ.get("MAPA_APEX_CIEKAWE_LIMIT_KOMORKI", "10"))   # max wpisów w komórce 10×10 km
+LIMIT_KOMORKI = int(os.environ.get("MAPA_APEX_CIEKAWE_LIMIT_KOMORKI", "1"))   # max wpisów w komórce 10×10 km (osobno dla widoków/przełęczy/przyrody i dla reszty)
 DEDUP_PUNKT_M, DEDUP_NAZWA_M = 50, 1000
 TYP = {"zamki": 18, "przelecze": 16, "widoki": 14, "przyroda": 12, "muzea": 10, "zabytki": 6, "atrakcje": 4, "krzyze": 0}
 GRUPY_MOTO = ("widoki", "przelecze", "przyroda")
@@ -109,7 +109,7 @@ def kuracja(rows, prog=PROG, limit_komorki=LIMIT_KOMORKI):
         grid_n[(int(r["lat"] / 0.02), int(r["lon"] / 0.03))].append(r)
     kom, wybrane = collections.Counter(), []
     for r in zost:                                    # zost jest posortowane malejąco po punktach
-        c = (int(r["lat"] / KOMORKA_LAT), int(r["lon"] / KOMORKA_LON))
+        c = (int(r["lat"] / KOMORKA_LAT), int(r["lon"] / KOMORKA_LON), r["k"] in GRUPY_MOTO)     # osobny budżet komórki dla widoków, przełęczy i przyrody (moto)
         if kom[c] >= limit_komorki:
             stat["limit_komorki"] += 1
             continue
