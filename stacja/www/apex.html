@@ -283,7 +283,7 @@ function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="n
  <div class="kv" style="margin-top:10px"><span>Mapa na Stacji</span><span>${mo?esc((mo.region||"")+" "+(mo.built||""))+" · "+rozm(mo.bytes):"brak"}</span>${pb.stan?`<span>Pobieranie</span><span>${esc(pb.stan)}${pb.stan==="pobieram"&&pb.bytes?" "+Math.round(100*(pb.pobrano||0)/pb.bytes)+"%":""}${pb.blad?" · "+esc(pb.blad):""}</span>`:""}</div>
  <div class="kv"><span>Powiaty na Stacji</span><span>${ms.powiaty?esc(ms.powiaty.liczba||"")+" · "+esc(ms.powiaty.data||"")+" · "+rozm(ms.powiaty.bytes):"brak"}${ms.powiaty_blad?" · "+esc(ms.powiaty_blad):""}</span></div>
  <div class="row2"><button type="button" class="b-out" id="bmmapa">Pobierz mapę i powiaty z katalogu na Stację</button></div>
- <p class="note">Stacja co 30 min sprawdza katalog i po publikacji sama pobiera nowszą mapę Polski (sprawdza SHA-256, stara paczka służy do końca).</p>${harmonogramKarta(g)}`}
+ <p class="note">Stacja co 30 min sprawdza katalog i po publikacji sama pobiera nowszą mapę Polski (sprawdza SHA-256, stara paczka służy do końca).</p>${wdrozoneKarta(b)}${harmonogramKarta(g)}${parametryKarta(g)}`}
 const CIST={bezczynne:"nic się nie liczy",liczy:"liczy się teraz",czeka_na_decyzje:"czeka na Twoją decyzję",zatwierdzona:"zatwierdzona, czeka na publikację",odrzucona:"odrzucona",blad:"błąd"};
 function harmonogramKarta(g){const hm=((g||{}).harmonogramy||{}).ciekawe_miesiecznie,cm=(g||{}).ciekawe_miesiac||{};if(!hm)return "";
  const st=cm.status||"bezczynne",l=cm.liczby||{};
@@ -293,12 +293,26 @@ function harmonogramKarta(g){const hm=((g||{}).harmonogramy||{}).ciekawe_miesiec
  ${cm.liczby?`<span>Wpisów</span><span>${esc(l.wybrane)} ciekawych, ${esc(l.do_miejsca_poi)} w „Miejscach”${l.wykluczonych_recznie?", wykluczonych ręcznie "+esc(l.wykluczonych_recznie):""}</span>`:""}
  ${(cm.alarmy||[]).length?`<span>Alarm &gt; 20%</span><span class="msg">${esc(cm.alarmy.join("; "))}</span>`:""}
  ${cm.raport?`<span>Raport różnic</span><span>${esc(cm.raport)}</span>`:""}${cm.blad?`<span>Błąd</span><span>${esc(cm.blad)}</span>`:""}</div>
- <div class="row2"><label><input type="checkbox" id="hmwl" ${hm.wlaczony?"checked":""}> włączone</label> dzień <input id="hmdz" type="number" min="1" max="28" value="${esc(hm.dzien)}" style="width:60px">
- w nocy od <input id="hmod" type="number" min="0" max="23" value="${esc(hm.okno[0])}" style="width:60px"> do <input id="hmdo" type="number" min="1" max="24" value="${esc(hm.okno[1])}" style="width:60px"> godz.
- <button type="button" class="b-out" id="hmzap">Zapisz harmonogram</button></div>
+ <p class="note">Dzień, okno nocne i inne ustawienia tego odświeżania są niżej w karcie „Parametry”.</p>
  <div class="row2"><button type="button" class="b-out" id="hmteraz"${st==="liczy"||(g.status==="buduje"||g.status==="publikuje")?" disabled":""}>Odśwież teraz (próbna paczka)</button>
  ${st==="czeka_na_decyzje"?`<button type="button" class="b-main" id="hmtak">Zatwierdź próbną (gotowa do publikacji)</button><button type="button" class="b-out" id="hmnie">Odrzuć</button>`:""}</div>
  ${st==="czeka_na_decyzje"?'<p class="note">„Zatwierdź” podmienia zbudowaną paczkę na próbną i ustawia ją jako gotową do publikacji. Samo opublikowanie to osobny przycisk „Opublikuj” wyżej.</p>':""}</section>`}
+function parametryKarta(g){const L=(g||{}).parametry;if(!L||!L.length)return "";let grupa="",h='<section class="card" style="margin-top:12px"><h2>Parametry</h2><p class="note">Tu zmieniasz ustawienia budowy map i odświeżania ciekawych miejsc bez pytania programisty. Każdy parametr ma opis, co robi, i informację, od kiedy działa. „Domyślnie” to wartość fabryczna.</p>';
+ for(const p of L){if(p.grupa!==grupa){grupa=p.grupa;h+=`<h3 style="margin:14px 0 4px">${esc(grupa)}</h3>`}
+  const v=p.wartosc,def=p.typ==="tak_nie"?(p.domyslna?"tak":"nie"):p.domyslna;
+  const pole=p.typ==="tak_nie"?`<input type="checkbox" data-pp="${esc(p.id)}" ${v?"checked":""}>`:p.typ==="liczba"?`<input type="number" data-pp="${esc(p.id)}" min="${esc(p.min)}" max="${esc(p.max)}" value="${esc(v)}" style="width:90px"> ${esc(p.jednostka)}`:`<input type="text" data-pp="${esc(p.id)}" value="${esc(v)}" style="width:220px">`;
+  h+=`<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid #8883"><div class="row2"><b>${esc(p.nazwa)}</b> ${pole} <button type="button" class="b-out" data-ppz="${esc(p.id)}">Zapisz</button></div>
+  <div class="note">${esc(p.opis)}</div><div class="note">Domyślnie: ${esc(def)}${p.typ==="liczba"?" "+esc(p.jednostka)+" · zakres "+esc(p.min)+"–"+esc(p.max):""} · działa: ${esc(p.kiedy)}</div></div>`}
+ return h+"</section>"}
+function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budowa||{},pk=g.paczka||{},cm=g.ciekawe_miesiac||{},hm=((g.harmonogramy||{}).ciekawe_miesiecznie)||{},wyd=((b||{}).opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
+ return `<section class="card" style="margin-top:12px"><h2>Co jest wdrożone</h2><div class="kv">
+ <span>Skrypty budowy</span><span>${bd.skrypty_commit?esc(bd.skrypty_commit)+" ("+esc(bd.skrypty_ref||"")+")":"jeszcze nie ustalone"}</span>
+ <span>Ostatnia budowa mapy</span><span>${pk.data?esc(pk.data)+" · "+rozm(pk.bytes||0):"brak"}</span>
+ <span>Opublikowana u kolegów</span><span>${wyd?esc(wyd.data)+" · "+rozm(wyd.bytes):"brak"}</span>
+ <span>Stan budowy</span><span>${esc(BMSTAN[g.status]||g.status||"?")}</span>
+ <span>Samodzielne budowanie</span><span>${(((g.parametry||[]).find(p=>p.id==="auto")||{}).wartosc)?"włączone (w oknie nocnym)":"wyłączone (tylko ręcznie)"}</span>
+ <span>Odświeżanie ciekawych</span><span>${hm.wlaczony?"co miesiąc, dzień "+esc(hm.dzien)+", noc "+esc(hm.okno?hm.okno[0]+"–"+hm.okno[1]:""):"wyłączone"} · ostatnio: ${esc(CIST[cm.status||"bezczynne"]||cm.status)}</span></div>
+ <p class="note">Wersja dodatku w HA i stan grafu silnika tras (data importu) nie są jeszcze tu widoczne: dodatek sprawdzisz w HA, a import grafu robi się ręcznym skryptem na Macu.</p></section>`}
 function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  document.querySelectorAll("[data-bmr]").forEach(x=>x.onclick=()=>{BMR=x.dataset.bmr;BMW=null;BMP=false;ladujBudowe()});
  document.querySelectorAll("[data-bmw]").forEach(x=>x.onchange=()=>{x.checked?BMW.pola.add(x.dataset.bmw):BMW.pola.delete(x.dataset.bmw)});
@@ -310,10 +324,10 @@ function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
  on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{BM=null;render()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
  on("#bmpubtak",()=>zrob("/api/apex/mapy-akcja",{op:"publikuj",region:BMR,potwierdzam:true}));
- on("#hmzap",()=>zrob("/api/apex/mapy-harmonogram",{wlaczony:$("#hmwl").checked,dzien:$("#hmdz").value,od:$("#hmod").value,do:$("#hmdo").value},"Harmonogram zapisany."));
  on("#hmteraz",()=>{if(!confirm("Przeliczyć ciekawe miejsca teraz? Mac będzie liczył kilkadziesiąt minut (bez publikacji)."))return;zrob("/api/apex/mapy-akcja",{op:"ciekawe_teraz"})});
  on("#hmtak",()=>{if(!confirm("Zatwierdzić próbną paczkę jako gotową do publikacji? Nie opublikuje jej jeszcze."))return;zrob("/api/apex/mapy-akcja",{op:"ciekawe_zatwierdz"})});
- on("#hmnie",()=>zrob("/api/apex/mapy-akcja",{op:"ciekawe_odrzuc"}))}
+ on("#hmnie",()=>zrob("/api/apex/mapy-akcja",{op:"ciekawe_odrzuc"}));
+ document.querySelectorAll("[data-ppz]").forEach(bt=>bt.onclick=()=>{const id=bt.dataset.ppz,el=document.querySelector('[data-pp="'+id+'"]');zrob("/api/apex/mapy-parametr",{pid:id,wartosc:el.type==="checkbox"?(el.checked?"tak":"nie"):el.value})})}
 async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(naStronie()&&!document.activeElement.matches?.("input"))render()}
 let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/agent-status")}catch(e){AGS={ustawiony:true,ok:false,blad:e.message}}if(naStronie()&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches("input")))render()}
 function agentStan(){const g=AGS;if(!g||g.ustawiony===undefined)return '<p class="note">Sprawdzam agenta…</p>';if(!g.ustawiony)return "";

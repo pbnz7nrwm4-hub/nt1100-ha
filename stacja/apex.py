@@ -1207,6 +1207,12 @@ class Apex:
             raise BladApex("Dzień 1–28, okno nocne: początek mniejszy od końca (0–24).")
         return self._agent_post("/akcja", [("op", "harmonogram"), ("wlaczony", "tak" if wlaczony else "nie"), ("dzien", str(dzien)), ("od", str(od)), ("do", str(do))])
 
+    def mapy_parametr(self, pid, wartosc):
+        """Zmiana jednego parametru budowy/odświeżania w agencie map (walidacja i opisy są po stronie agenta)."""
+        if not re.fullmatch(r"[a-z_]{2,40}", pid or ""):
+            raise BladApex("Nieznany parametr.")
+        return self._agent_post("/akcja", [("op", "parametr"), ("pid", pid), ("wartosc", str(wartosc)[:80])])
+
     # ---- stan usług
     def stan_uslug(self):
         out = {}
@@ -1689,6 +1695,9 @@ def _gui(h, metoda, path, q):
     if metoda == "POST" and r == "/mapy-akcja":
         d = _cialo(h)
         return _json(h, 200, {"ok": True, "odp": A.mapy_akcja(str(d.get("op") or ""), str(d.get("region") or ""), d.get("potwierdzam") is True)})
+    if metoda == "POST" and r == "/mapy-parametr":
+        d = _cialo(h)
+        return _json(h, 200, {"ok": True, "odp": A.mapy_parametr(str(d.get("pid") or ""), d.get("wartosc"))})
     if metoda == "POST" and r == "/mapy-harmonogram":
         d = _cialo(h)
         return _json(h, 200, {"ok": True, "odp": A.mapy_harmonogram(d.get("wlaczony") is True, d.get("dzien"), d.get("od"), d.get("do"))})

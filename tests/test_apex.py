@@ -666,6 +666,16 @@ class MapaNaStacji(unittest.TestCase):
         with self.assertRaises(apex.BladApex):
             a.mapy_akcja("ciekawe_cos", "", False)
 
+    def test_parametr_mapy_trafia_do_agenta_i_zla_nazwa_odpada(self):
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-pp-"))
+        wyslane = []
+        a._agent_post = lambda sciezka, pola: wyslane.append((sciezka, dict(pola))) or "ok"
+        a.mapy_parametr("ciekawe_prog", 35)
+        self.assertEqual(("/akcja", {"op": "parametr", "pid": "ciekawe_prog", "wartosc": "35"}), wyslane[-1])
+        for zly in ("", "Ciekawe", "a" * 41, "x; rm", None):
+            with self.assertRaises(apex.BladApex):
+                a.mapy_parametr(zly, 1)
+
     def test_adres_agenta_domyslny_i_z_dopisanym_apex_mapy(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-ag-"))
         self.assertEqual(apex.AGENT_DOMYSLNY, a._agent_baza())
