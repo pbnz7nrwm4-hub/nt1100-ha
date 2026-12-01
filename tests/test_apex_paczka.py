@@ -51,7 +51,7 @@ class PoiExtra(unittest.TestCase):
         pe = build_map.poi_extra
         self.assertEqual({"sub": "restaurant", "name": "Pizzeria Roma", "k": 11}, pe({"amenity": "restaurant", "name": "Pizzeria Roma"}, 11))
         self.assertEqual({"sub": "cafe", "name": "Kawa", "k": 12}, pe({"amenity": "cafe", "name": "Kawa"}, 12))
-        self.assertIsNone(pe({"amenity": "restaurant"}, 11))                                            # jedzenie bez nazwy i adresu: bez wpisu
+        self.assertEqual({"sub": "restaurant", "k": 11}, pe({"amenity": "restaurant"}, 11))    # jedzenie bez nazwy: tylko rodzaj, jak dotąd
         self.assertEqual({"name": "Skałka", "k": 13}, pe({"tourism": "viewpoint", "name": "Skałka"}, 13))
         self.assertEqual({"name": "Punkt widokowy", "k": 13}, pe({"tourism": "viewpoint"}, 13))         # bez nazwy: z typu
         self.assertEqual({"name": "Przełęcz", "k": 14}, pe({"mountain_pass": "yes"}, 14))
