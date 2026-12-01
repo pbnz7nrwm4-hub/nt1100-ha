@@ -65,6 +65,15 @@ WX_TTL = 900
 VARIANTS = (("szybko", "Najszybciej"), ("kreto", "Kręto"), ("bardzo", "Bardzo kręto"))
 # 1.7.19: wariant „lekko” usunięty (decyzja Adriana 30.11: pomiar pokazał, że nie jest bardziej kręty niż „szybko”, różniła go tylko kara za dystans).
 # Starsze wersje Apex, zapisane trasy i ustawienia mogą go jeszcze przysyłać: traktujemy jak „szybko”. Kod 2 w NTR1 zostaje zarezerwowany.
+def di_szybko_val(v):
+    """Kara za dystans „Najszybciej” z ustawień (s/km, 0–100); zła wartość = domyślna DI_SZYBKO."""
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return DI_SZYBKO
+    return v if 0 <= v <= 100 else DI_SZYBKO
+
+
 DI_SZYBKO = 30   # kara za dystans „Najszybciej” w s/km (silnik, graf.py, siec.py i rdzeń ekranu/Apex muszą liczyć tak samo)
 VARIANT_ALIAS = {"lekko": "szybko"}
 
@@ -851,6 +860,7 @@ class Nav:
             # tryb pojazdu: w samochodzie trasy „jedź do”, objazdy i powroty liczą się najszybciej
             "vehicle": "auto" if s.get("vehicle") == "auto" else "moto",
             "go_variant": "szybko" if s.get("vehicle") == "auto" else vnorm(s.get("default_variant") or "kreto"),
+            "di_szybko": di_szybko_val(s.get("di_szybko")),
             "curvy": curvy_sliders(s.get("curvy")),
             "curvy_levels": curvy_levels(s.get("curvy_levels") or CURVY_LEVELS_DEFAULT),
             # 1.7.17 (Adrian 30.11): motocykl domyślnie NIE omija płatnych dróg (omijanie płatnych wydłużało „Najszybciej” o 50–70%); zapisane ustawienie ma pierwszeństwo
@@ -1320,7 +1330,7 @@ class Nav:
         pr.append({"if": "surface == COBBLESTONE", "multiply_by": "0.4"})
         pr.append({"if": "surface == PAVING_STONES", "multiply_by": "0.75"})
         if variant == "szybko":
-            di = DI_SZYBKO   # 1.8.2: 30 s/km (było 70; Adrian 30.11 po pomiarze: kara za dystans wybierała krótszą, ale wolniejszą trasę)
+            di = self.settings()["di_szybko"]   # domyślnie DI_SZYBKO; 1.8.3 parametr w GUI Stacji. 1.8.2: 30 s/km (było 70; Adrian 30.11 po pomiarze: kara za dystans wybierała krótszą, ale wolniejszą trasę)
         else:
             # dluzej 0 = jak najkrócej (70), 100 = długość prawie bez znaczenia (5)
             di = int(round(70 - 0.65 * self.settings()["curvy"][variant]["dluzej"]))
