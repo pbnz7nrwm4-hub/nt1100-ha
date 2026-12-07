@@ -303,12 +303,14 @@ class SavedRoutes:
 
     def owner_deliver(self, sid, raw):
         """Send the EXACT saved revision to an authorized device via the existing owner_enqueue."""
-        j = strict_json(raw, ('request_id', 'device_id'))
+        j = strict_json(raw, ('request_id', 'device_id'), ('blob_sha256',))
         req, device = cuid(j['request_id']), uid(j['device_id'])
         with self.w.ledger.lock:
             self._enabled()
             e = self._entry(self.w._load(), cuid(sid), None)
             need(not e['archived'], 'archived_saved', 409)
+            if 'blob_sha256' in j:
+                need(digest(j['blob_sha256']) == e['blob_sha256'], 'revision_conflict', 409)
             return self.w.owner_enqueue(req, device, e['route_id'], e['revision'])
 
     def rows(self, s, include_test=False):

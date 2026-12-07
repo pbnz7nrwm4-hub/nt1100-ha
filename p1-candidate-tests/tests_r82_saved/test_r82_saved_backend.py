@@ -19,6 +19,14 @@ class FakeNav:
     def index(self):return copy.deepcopy(self.idx)
     def route(self,rid):return copy.deepcopy(self.rows.get(rid))
     def route_path(self,rid,ext):return str(self.root/f'{rid}.{ext}')
+    def library_routes(self):
+        # R8.2.1: minimal faithful stand-in of Nav.library_routes() (one projection: sections + effective_saved/referenced)
+        sec={k:[] for k in ('saved','in_use','review','technical','archive')};idx=self.index()
+        for r in sorted(idx['routes'],key=lambda r:-r['id']):
+            es=r.get('zapisana') is True or r.get('library_user_saved') is True;ref=idx.get('current')==r['id']
+            x=dict(r,referenced=ref,effective_saved=es,library_meta_version=r.get('library_meta_version') or 0,refs={'active':['current'] if ref else [],'durable':[]})
+            sec['archive' if r.get('library_archived') is True and not ref else 'saved' if es and r.get('library_archived') is not True else 'in_use' if ref else 'technical' if r.get('library_technical') is True and r.get('zapisana') is False else 'review'].append(x)
+        return {'schema':1,'sections':sec,'deletion_allowed':False,'ride_history':[],'refs_unknown':[]}
     def save(self,rid,version,blob=A,saved=True,name='Synthetic route'):
         b=bytearray(blob);struct.pack_into('<II',b,8,rid,version);b=bytes(b)
         Path(self.route_path(rid,'ntr')).write_bytes(b);self.rows[rid]={'id':rid,'version':version,'zapisana':saved,'blob':b}
@@ -356,7 +364,7 @@ class Library(Base):
         rows={r['key']:r for r in v['rows']};self.assertEqual(len(rows),len(v['rows']))
         sec=lambda kind,s_:[r for r in v['rows'] if r['row_kind']==kind and r['section']==s_]
         self.assertEqual(len(sec('v2_saved','saved')),3);self.assertTrue(all(r['section']!='saved' for r in v['rows'] if r['row_kind']=='v2_owner'))
-        self.assertEqual(rows['legacy:7']['section'],'saved');self.assertEqual(rows['legacy:8']['section'],'review');self.assertTrue(rows['legacy:8']['in_use']);self.assertEqual(rows['legacy:9']['section'],'technical');self.assertEqual(rows['legacy:10']['section'],'archive')
+        self.assertEqual(rows['legacy:7']['section'],'saved');self.assertEqual(rows['legacy:8']['section'],'in_use');self.assertTrue(rows['legacy:8']['in_use']);self.assertEqual(rows['legacy:9']['section'],'technical');self.assertEqual(rows['legacy:10']['section'],'archive')
         self.assertEqual([r['key'] for r in v['rows']].count('legacy:8'),1)       # in_use is a mark, not a second row
         for k in ('sections','legacy','deletion_allowed','legacy_included'):self.assertIn(k,v)
         for k in ('saved','in_use','review','technical','archive','ride_history'):self.assertIn(k,v['sections'])
@@ -379,7 +387,7 @@ class Library(Base):
         self.n.save(5,1,A,name='Synthetic route');v=self.own('GET','library')[1];self.assertIn('legacy:5',[r['key'] for r in v['rows']])
         # same version but altered file on disk: link not exact
         self.n.save(4,100);v=self.own('GET','library')[1];self.assertEqual(next(r for r in v['rows'] if r['key']=='legacy:4')['link_state'],'exact')
-        self.n.rows[4]['blob']=B;v=self.own('GET','library')[1];self.assertEqual(next(r for r in v['rows'] if r['key']=='legacy:4')['link_state'],'exact')   # file unchanged on disk -> still exact; index/JSON unchanged
+        self.n.rows[4]['blob']=B;v=self.own('GET','library')[1];self.assertEqual(next(r for r in v['rows'] if r['key']=='legacy:4')['link_state'],'mismatch')   # R8.2.1: pack_ntr(route)!=NTR on disk -> not exact, even though the file itself is unchanged
         Path(self.n.route_path(4,'ntr')).write_bytes(B);v=self.own('GET','library')[1];self.assertEqual(next(r for r in v['rows'] if r['key']=='legacy:4')['link_state'],'mismatch')
     def test_U03_owner_authorization(self):
         for hdr in ((),(('X-Apex-Owner','wrong'*8),)):

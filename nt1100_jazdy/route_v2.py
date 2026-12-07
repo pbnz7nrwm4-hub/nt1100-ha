@@ -252,6 +252,32 @@ class WireService:
                 return {'ok': True, 'delivery': self._public_delivery(d)}
             return self._txn(s, 'owner', 'enqueue', request, sha(canonical([device, route_id, revision])), change)
 
+    def owner_revision_blob(self, route_id, revision):
+        """R8.2.1: owner-only read of the EXACT bytes of one v2 artifact revision (normal profile only; archived
+        revisions stay readable). The same 404 for unknown, foreign-profile and missing revisions."""
+        uid(route_id); integer(revision, 1)
+        with self.ledger.lock:
+            s = self._load()
+            r = s['routes'].get(route_id)
+            need(r is not None and r.get('profile', 'normal') != 'test' and str(revision) in r['revisions'], 'not_found', 404)
+            rec = r['revisions'][str(revision)]
+            data = self.ledger._checked_blob(rec)
+            return 200, data, {'Content-Type': 'application/octet-stream', 'X-Route-Id': route_id, 'X-Revision': str(revision),
+                               'X-Blob-Sha256': rec['blob_sha256'], 'X-Geometry-Sha256': rec['geometry_sha256']}
+
+    def owner_revision_deliver(self, route_id, revision, raw):
+        """R8.2.1: deliver the EXACT revision (blob SHA is a required CAS) via the existing owner_enqueue,
+        which enforces the profile pairing (normal artifact never reaches a test device)."""
+        j = strict_json(raw, ('request_id', 'device_id', 'blob_sha256'))
+        req, device, want = uid(j['request_id']), uid(j['device_id']), digest(j['blob_sha256'])
+        uid(route_id); integer(revision, 1)
+        with self.ledger.lock:
+            s = self._load()
+            r = s['routes'].get(route_id)
+            need(r is not None and r.get('profile', 'normal') != 'test' and str(revision) in r['revisions'], 'not_found', 404)
+            need(r['revisions'][str(revision)]['blob_sha256'] == want, 'revision_conflict', 409)
+            return self.owner_enqueue(req, device, route_id, revision)
+
     def owner_expire(self, request, device, delivery_id):
         """Explicit owner-side expiry, no TTL and no automatic deletion."""
         uid(device); uid(delivery_id)

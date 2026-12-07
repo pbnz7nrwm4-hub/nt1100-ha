@@ -550,25 +550,38 @@ async function shareGpx(id,name,osm,bmw){const r=await fetch('api/nav/gpx?id='+i
   const u=URL.createObjectURL(file);const a=document.createElement('a');a.href=u;a.download=fn;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
 
 /* ---- zapisane trasy */
-/* ---- R8.2 helpers: odblokowanie zapisów v2 (RAM), NTR1, bloby właściciela */
-/* R8.2: klucz właściciela tylko w RAM tej karty (bez trwałego magazynu przeglądarki, adresu URL i logów). Znika po odświeżeniu strony albo „Zablokuj”. */
-const OWN={key:'',lib:null,status:'locked',busy:false};
+/* ---- R8.2.1 helpers: odblokowanie zapisów v2 (RAM), NTR1, bloby właściciela */
+/* R8.2: klucz właściciela tylko w RAM tej karty (bez trwałego magazynu przeglądarki, adresu URL i logów). Znika po odświeżeniu strony albo „Zablokuj”.
+   R8.2.1: `rows` (schema 2) to jedyny kontrakt wspólnej biblioteki. gen = generacja odczytu, scope = zakres właściciela (zmienia się przy blokadzie i nowym kluczu);
+   odpowiedź z innej generacji/zakresu jest ignorowana, więc spóźniona odpowiedź nigdy nie odblokuje panelu ani nie przywróci cache. */
+const OWN={key:'',lib:null,status:'locked',busy:false,gen:0,scope:0,nvRef:null,refreshing:false};
 const OWN_MSG={locked:'Zapisy v2 wymagają autoryzacji. Poniżej trasy zapisane na tym serwerze (legacy).',ok:'Zapisy v2 odblokowane (tylko w tej karcie, do odświeżenia strony).',
   partial:'Widok częściowy: część zapisów v2 może być niewidoczna. Nic nie zostało ukryte jako zbędne.',denied:'Klucz nieprawidłowy albo wygasł. Zapisy v2 ukryte.',
-  disabled:'Zapisy v2 są wyłączone w konfiguracji serwera.',unsupported:'Serwer nie udostępnia wspólnej biblioteki (schema 2). Widoczne tylko trasy legacy.',error:'Nie udało się odczytać zapisów v2. Ukryte do ponownego odczytu.'};
-function ownerLock(status){OWN.key='';OWN.lib=null;OWN.status=status||'locked'}
-async function ownerCall(path,body){if(!OWN.key)throw new Error('owner_required');
-  const h={'X-Apex-Owner':OWN.key};if(body!==undefined)h['Content-Type']='application/json';
+  disabled:'Zapisy v2 są wyłączone w konfiguracji serwera.',unsupported:'Serwer nie udostępnia wspólnej biblioteki (schema 2). Widoczne tylko trasy legacy.',
+  mismatch:'Niezgodny kontrakt biblioteki (schema/rows). Widoczne tylko trasy legacy, zapisy v2 ukryte.',error:'Nie udało się odczytać zapisów v2. Ukryte do ponownego odczytu.'};
+const SECTIONS=['saved','in_use','review','technical','archive'];
+function ownerLock(status){OWN.gen++;OWN.scope++;OWN.key='';OWN.lib=null;OWN.status=status||'locked'}
+function ownerSetKey(k){OWN.gen++;OWN.scope++;OWN.key=k;OWN.lib=null;OWN.status='locked'}
+async function ownerCall(path,body,key){const k=key===undefined?OWN.key:key;if(!k)throw new Error('owner_required');
+  const h={'X-Apex-Owner':k};if(body!==undefined)h['Content-Type']='application/json';
   const r=await fetch(path.startsWith('api/')?path:'api/nav/p1/'+path,{method:body===undefined?'GET':'POST',headers:h,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error'});
   let j=null;try{j=await r.json()}catch(e){}return {ok:r.ok,status:r.status,json:j,res:r}}
-async function ownerLoad(){OWN.lib=null;if(!OWN.key){OWN.status='locked';return}
-  try{const r=await ownerCall('library');
+/* kontrakt: schema 2, rows[] z unikalnym key, row_kind i section z zamkniętych list; nic poza `rows` nie buduje widoku */
+function rowsValid(j){if(!j||j.schema!==2||!Array.isArray(j.rows))return false;const seen={};
+  for(const r of j.rows){if(!r||typeof r!=='object'||typeof r.key!=='string'||seen[r.key])return false;seen[r.key]=1;
+    if(r.row_kind!=='legacy'&&r.row_kind!=='v2_owner'&&r.row_kind!=='v2_saved')return false;if(SECTIONS.indexOf(r.section)<0)return false}return true}
+async function ownerLoad(keep){const gen=++OWN.gen,scope=OWN.scope,key=OWN.key,nv=NV.data;if(!keep)OWN.lib=null;
+  if(!key){OWN.lib=null;OWN.status='locked';return}
+  const live=()=>gen===OWN.gen&&scope===OWN.scope&&key===OWN.key;
+  try{const r=await ownerCall('library',undefined,key);
+    if(!live())return;
     if(r.status===401||r.status===403){ownerLock('denied');return}
-    if(r.status===503&&r.json&&r.json.code==='v2_unavailable'){OWN.key='';OWN.status='disabled';return}
-    if(!r.ok||!r.json||r.json.ok===false){OWN.status='error';return}
-    if(r.json.schema!==2||!r.json.sections){OWN.status='unsupported';return}
-    OWN.lib=r.json;OWN.status=r.json.projection_status&&r.json.projection_status!=='complete'?'partial':'ok'}
-  catch(e){OWN.status='error';OWN.lib=null}}
+    if(r.status===503&&r.json&&r.json.code==='v2_unavailable'){ownerLock('disabled');return}
+    if(!r.ok||!r.json||r.json.ok===false){OWN.lib=null;OWN.status='error';return}
+    if(r.json.schema!==2){OWN.lib=null;OWN.status='unsupported';return}
+    if(!rowsValid(r.json)){OWN.lib=null;OWN.status='mismatch';return}
+    OWN.lib=r.json;OWN.nvRef=nv;OWN.status=(r.json.partial===true||(r.json.projection_status&&r.json.projection_status!=='complete'))?'partial':'ok'}
+  catch(e){if(live()){OWN.status='error';OWN.lib=null}}}
 function newReq(){return (typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():null}
 /* NTR1: walidacja układu i skrótu; geometria do podglądu pochodzi wyłącznie z tych bajtów, nic nie jest planowane od nowa */
 function parseNtr(buf){const dv=new DataView(buf);if(buf.byteLength<70||dv.getUint32(0,false)!==0x4e545231)throw new Error('to nie jest trasa NTR1');
@@ -576,12 +589,26 @@ function parseNtr(buf){const dv=new DataView(buf);if(buf.byteLength<70||dv.getUi
   if(np<2||np>20000||70+np*14+nt*40+nl*8+nc*8+nw*12+nwp*40!==buf.byteLength)throw new Error('uszkodzona trasa (rozmiar)');
   const pts=[],cum=[];for(let i=0;i<np;i++){const o=70+i*14;pts.push([dv.getInt32(o,true)/1e6,dv.getInt32(o+4,true)/1e6]);cum.push(dv.getUint32(o+8,true))}
   return {pts,cum,dist_m:cum[np-1]}}
-async function ownerBlob(r){const x=await fetch(r.blob_url,{headers:{'X-Apex-Owner':OWN.key},cache:'no-store',redirect:'error'});if(!x.ok)throw new Error('nie udało się pobrać trasy');
-  const buf=await x.arrayBuffer();if(!(typeof crypto!=='undefined'&&crypto.subtle))throw new Error('brak weryfikacji skrótu w tej przeglądarce');
+async function ownerBlob(r){const scope=OWN.scope,key=OWN.key;
+  const x=await fetch(r.blob_url,{headers:{'X-Apex-Owner':key},cache:'no-store',redirect:'error'});if(scope!==OWN.scope)throw new Error('klucz zmieniony');
+  if(!x.ok)throw new Error('nie udało się pobrać trasy');
+  const buf=await x.arrayBuffer();if(scope!==OWN.scope)throw new Error('klucz zmieniony');
+  if(!(typeof crypto!=='undefined'&&crypto.subtle))throw new Error('brak weryfikacji skrótu w tej przeglądarce');
   const h=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf))).map(b=>b.toString(16).padStart(2,'0')).join('');
+  if(scope!==OWN.scope)throw new Error('klucz zmieniony');
   if(!r.blob_sha256||h!==r.blob_sha256)throw new Error('skrót trasy nie zgadza się z zapisem');return parseNtr(buf)}
 const effSaved=r=>r.effective_saved!==undefined?r.effective_saved===true:(r.zapisana===true||r.library_user_saved===true);
 let RC=null;
+async function refreshAll(){NV.data=await J('api/nav/routes');if(OWN.key)await ownerLoad(true);routesCard(null)}
+function legacyCan(r){const arch=r.library_archived===true||r.archived===true;return {show:true,send:true,gpx:true,keep:!effSaved(r)&&!arch,archive:!arch&&!r.referenced,restore:arch}}
+function fallbackRows(d){const L=d.library&&d.library.schema===1&&d.library.sections?d.library:null;if(!L)return null;const rows=[];
+  for(const k of SECTIONS)for(const r of (L.sections[k]||[]))rows.push(Object.assign({},r,{row_kind:'legacy',key:'legacy:'+r.id,section:k,archived:r.library_archived===true,in_use:r.referenced===true,current:r.id===d.current}));
+  return {rows,history:L.ride_history||[],devices:[]}}
+const devName=dv=>dv.name||('urządzenie '+String(dv.device_id).slice(0,8));
+const rowTime=r=>r.created?r.created*1000:(r.saved_at_ms||0);
+async function ownerResult(x,scope){if(scope!==OWN.scope)throw new Error('klucz zmieniony');
+  if(x.status===401||x.status===403){ownerLock('denied');routesCard(null);throw new Error('Klucz nieprawidłowy albo wygasł')}
+  if(!x.ok)throw new Error('nie wykonano ('+((x.json&&x.json.code)||x.status)+')')}
 function routesCard(V){if(!RC){RC=el('div','card');V.append(RC)}RC.textContent='';RC.append(el('b',null,'Zapisane trasy'));const d=NV.data;const ds=devStatus();if(ds)RC.append(ds);
   const dm=el('div','acts ndemo');const db=el('button','nlink','+ trasa demo (22 km) do wypróbowania symulacji');db.title='Przykładowa trasa z rondami, fotoradarem, odcinkowym pomiarem i postojem. Możesz ją puścić w „Symulacji” albo wysłać na ekran.';
   db.onclick=async()=>{db.disabled=true;try{const j=await post('api/nav/demo',{});NV.data=await J('api/nav/routes');routesCard(null);const r=NV.data.routes.find(x=>x.id===j.id);if(r)simulate(r)}catch(e){toast(e.message)}db.disabled=false};dm.append(db);
@@ -589,55 +616,61 @@ function routesCard(V){if(!RC){RC=el('div','card');V.append(RC)}RC.textContent='
   const ob=el('div','ndev');const st=el('small','mut',OWN_MSG[OWN.status]||OWN_MSG.error);st.style.display='block';ob.append(st);
   if(OWN.key){const lk=el('button',null,'Zablokuj zapisy v2');lk.type='button';lk.onclick=()=>{ownerLock('locked');routesCard(null)};ob.append(lk)}
   else{const inp=el('input');inp.type='password';inp.autocomplete='off';inp.spellcheck=false;inp.placeholder='klucz właściciela';inp.name='apex-owner-key';
-    const go=el('button',null,'Odblokuj zapisy v2');go.type='button';go.onclick=async()=>{const k=inp.value;inp.value='';if(!k){toast('Wpisz klucz właściciela');return}OWN.key=k;go.disabled=true;await ownerLoad();routesCard(null)};
+    const go=el('button',null,'Odblokuj zapisy v2');go.type='button';go.onclick=async()=>{const k=inp.value;inp.value='';if(!k){toast('Wpisz klucz właściciela');return}ownerSetKey(k);go.disabled=true;await ownerLoad();routesCard(null)};
     inp.onkeydown=e=>{if(e&&e.key==='Enter')go.onclick()};ob.append(inp,go)}
   RC.append(ob);
-  // R8: use the categorized panel projection, not the unfiltered legacy index. R8.2: unified schema 2 only after the owner unlock.
+  // R8.2.1: widok budują WYŁĄCZNIE wiersze `rows` (schema 2, po odblokowaniu) albo legacy z jednej projekcji d.library (zablokowany/awaria); sections schema 2 nie są używane
   const U=OWN.lib&&(OWN.status==='ok'||OWN.status==='partial')?OWN.lib:null;
-  const sections=U?U.sections:(d.library&&d.library.schema===1?d.library.sections:null);
-  if(!sections){RC.append(el('small','mut','Biblioteka wymaga zgodnego backendu. Odśwież stronę po aktualizacji.'));RC.append(dm);return}
-  const hist=U?(U.sections.ride_history||[]):((d.library&&d.library.ride_history)||[]);
+  if(U&&OWN.key&&OWN.nvRef!==NV.data&&!OWN.refreshing){OWN.refreshing=true;ownerLoad(true).then(()=>{OWN.refreshing=false;routesCard(null)})}
+  const src=U?{rows:U.rows,history:U.history||[],devices:U.devices||[]}:fallbackRows(d);
+  if(!src){RC.append(el('small','mut','Biblioteka wymaga zgodnego backendu. Odśwież stronę po aktualizacji.'));RC.append(dm);return}
+  const by={};for(const k of SECTIONS)by[k]=[];for(const r of src.rows)(by[r.section]||by.review).push(r);
+  for(const k of SECTIONS)by[k].sort((x,y)=>(rowTime(y)-rowTime(x))||(x.key<y.key?-1:1));
   const guard=async(b,f)=>{if(OWN.busy)return;OWN.busy=true;if(b)b.disabled=true;try{await f()}catch(e){toast(e.message)}OWN.busy=false;if(b)b.disabled=false};
-  const renderLegacy=(r,tx,a,mo,category)=>{
+  const renderLegacy=(r,tx,a,mo)=>{const can=r.can||legacyCan(r);
     const show=async()=>{try{const full=await J('api/nav/route?id='+r.id);sheet('mid');showRoute(full)}catch(e){toast(e.message)}};tx.onclick=show;const auto=NV.data.settings.vehicle==='auto';
-    const setCur=()=>pickDev(async dv=>{try{if(dv){await post('api/nav/current',{id:r.id,to:dv.id});NV.data=await J('api/nav/routes');routesCard(null);toast(dv.name+(dv.online?' zaproponuje trasę za chwilę':' zaproponuje trasę po włączeniu'));return}await post('api/nav/current',{id:r.id===d.current?0:r.id});NV.data=await J('api/nav/routes');routesCard(null);toast(r.id===d.current?'Zdjęto z ekranu':'Ekran pobierze trasę przy najbliższym połączeniu')}catch(e){toast(e.message)}});
+    const setCur=()=>pickDev(async dv=>{try{if(dv){await post('api/nav/current',{id:r.id,to:dv.id});await refreshAll();toast(dv.name+(dv.online?' zaproponuje trasę za chwilę':' zaproponuje trasę po włączeniu'));return}await post('api/nav/current',{id:r.id===d.current?0:r.id});await refreshAll();toast(r.id===d.current?'Zdjęto z ekranu':'Ekran pobierze trasę przy najbliższym połączeniu')}catch(e){toast(e.message)}});
     const hasDev=devList().length>0;const cu=auto?el('button',null,'🚗 Jadę'):el('button',r.id===d.current&&!hasDev?null:'pri',hasDev?'Wyślij':r.id===d.current?'Zdejmij':'Na ekran');cu.type='button';cu.onclick=auto?()=>startDrive(r.id,r.name).catch(e=>toast(e.message)):setCur;
-    const items=[['Pokaż na mapie',show],auto?['Na ekran / zdejmij z ekranu',setCur]:['Symulacja przejazdu',()=>simulate(r)],['Udostępnij GPX',()=>shareGpx(r.id,r.name).catch(e=>toast(e.message))],['GPX dla BMW (Connected)',()=>shareGpx(r.id,r.name,false,true).catch(e=>toast(e.message))]];
+    const items=[];if(can.show)items.push(['Pokaż na mapie',show]);
+    if(can.send)items.push(auto?['Na ekran / zdejmij z ekranu',setCur]:['Symulacja przejazdu',()=>simulate(r)]);
+    if(can.gpx){items.push(['Udostępnij GPX',()=>shareGpx(r.id,r.name).catch(e=>toast(e.message))]);items.push(['GPX dla BMW (Connected)',()=>shareGpx(r.id,r.name,false,true).catch(e=>toast(e.message))])}
     // jawne „Zachowaj” tylko dla starszych, niejednoznacznych tras (metadane library_user_saved; plik trasy bez zmian)
-    if(!effSaved(r)&&r.library_archived!==true&&category!=='archive')items.push(['Zachowaj w Moich trasach',async()=>{try{await post('api/nav/library/promote',{id:r.id,version:r.version,library_meta_version:r.library_meta_version||0});NV.data=await J('api/nav/routes');routesCard(null);toast('Zachowano w „Moich trasach”')}catch(e){toast(e.message)}}]);
-    if(!r.referenced||r.library_archived===true)items.push([r.library_archived===true?'Przywróć z archiwum':'Archiwizuj (bez kasowania)',async()=>{try{await post('api/nav/library/archive',{id:r.id,version:r.version,library_meta_version:r.library_meta_version||0,archived:r.library_archived!==true});NV.data=await J('api/nav/routes');routesCard(null)}catch(e){toast(e.message)}}]);
-    mo.onclick=()=>actSheet(r.name||('trasa '+r.id),items);a.append(cu,mo)};
-  const renderV2=(r,tx,a,mo)=>{const can=r.can||{};const items=[];
+    if(can.keep)items.push(['Zachowaj w Moich trasach',async()=>{try{await post('api/nav/library/promote',{id:r.id,version:r.version,library_meta_version:r.library_meta_version||0});await refreshAll();toast('Zachowano w „Moich trasach”')}catch(e){toast(e.message)}}]);
+    if(can.archive||can.restore){const arch=r.archived===true||r.library_archived===true;items.push([arch?'Przywróć z archiwum':'Archiwizuj (bez kasowania)',async()=>{try{await post('api/nav/library/archive',{id:r.id,version:r.version,library_meta_version:r.library_meta_version||0,archived:!arch});await refreshAll()}catch(e){toast(e.message);try{await refreshAll()}catch(_){}}}])}
+    mo.onclick=()=>actSheet(r.name||('trasa '+r.id),items);a.append(can.send?cu:el('span'),mo)};
+  const renderV2=(r,tx,a,mo)=>{const can=r.can||{};const items=[];const devs=src.devices;
+    const tgt=r.row_kind==='v2_saved'?'saved-route/'+r.saved_id:'route/'+r.route_id+'/'+r.revision;
     if(can.show&&r.blob_url)items.push(['Pokaż na mapie',()=>guard(null,async()=>{const g=await ownerBlob(r);sheet('mid');showRoute({pts:g.pts,cum:g.cum,name:r.name,variant:r.variant,dist_m:g.dist_m})})]);
-    const devs=(U&&U.devices)||[];
-    if(can.send&&r.saved_id&&devs.length)items.push(['Wyślij do urządzenia…',()=>actSheet('Wyślij do',devs.map(dv=>[dv.name||dv.device_id,()=>guard(null,async()=>{const q=newReq();if(!q)throw new Error('wymagana bezpieczna przeglądarka');const x=await ownerCall('saved-route/'+r.saved_id+'/deliver',{request_id:q,device_id:dv.device_id});if(!x.ok)throw new Error('nie wysłano ('+((x.json&&x.json.code)||x.status)+')');toast('Wysłano do: '+(dv.name||'urządzenia'))})]))]);
-    if(can.archive||can.restore){const arch=r.archived===true;items.push([arch?'Przywróć z archiwum':'Archiwizuj (bez kasowania)',()=>guard(null,async()=>{const q=newReq();if(!q)throw new Error('wymagana bezpieczna przeglądarka');
+    if(can.send&&r.blob_sha256&&devs.length)items.push(['Wyślij do urządzenia…',()=>actSheet('Wyślij do',devs.map(dv=>[devName(dv),()=>guard(null,async()=>{const sc=OWN.scope;const q=newReq();if(!q)throw new Error('wymagana bezpieczna przeglądarka');
+      const x=await ownerCall(tgt+'/deliver',{request_id:q,device_id:dv.device_id,blob_sha256:r.blob_sha256});await ownerResult(x,sc);toast('Wysłano do: '+devName(dv));await ownerLoad(true);routesCard(null)})]))]);
+    if(can.archive||can.restore){const arch=r.archived===true;items.push([arch?'Przywróć z archiwum':'Archiwizuj (bez kasowania)',()=>guard(null,async()=>{const sc=OWN.scope;const q=newReq();if(!q)throw new Error('wymagana bezpieczna przeglądarka');
       const x=r.row_kind==='v2_saved'?await ownerCall('saved-route/'+r.saved_id+'/archive',{request_id:q,expected_meta_version:r.meta_version,archived:!arch}):await ownerCall('archive',{request_id:q,route_id:r.route_id,expected_head:r.revision,archived:!arch});
-      if(!x.ok)throw new Error('nie zmieniono ('+((x.json&&x.json.code)||x.status)+')');await ownerLoad();routesCard(null)})])}
+      try{await ownerResult(x,sc)}catch(e){if(sc===OWN.scope&&OWN.key){await ownerLoad(true);routesCard(null)}throw e}
+      await ownerLoad(true);routesCard(null)})])}
     if(!items.length){a.append(el('small','mut','Tylko odczyt'));return}
     mo.onclick=()=>actSheet(r.name||'zapis v2',items);a.append(mo)};
-  const renderRow=(r,parent,category)=>{const row=el('div','nrt');row.key=r.key||('legacy:'+r.id);const tx=el('button','tx nrtb');tx.type='button';tx.title='pokaż na mapie';const t=el('b',null,r.name||(r.id?'trasa '+r.id:'trasa'));tx.append(t);
-    const legacy=!r.row_kind||r.row_kind==='legacy';
-    if(legacy&&r.id===d.current)tx.append(' ',el('span','cur','na ekranie'));
+  const renderRow=(r,parent)=>{const row=el('div','nrt');row.key=r.key;if(row.setAttribute)row.setAttribute('data-key',r.key);const tx=el('button','tx nrtb');tx.type='button';tx.title='pokaż na mapie';const t=el('b',null,r.name||(r.id?'trasa '+r.id:'trasa'));tx.append(t);
+    const legacy=r.row_kind==='legacy';
+    if(legacy&&(r.current===true||r.id===d.current))tx.append(' ',el('span','cur','na ekranie'));
     const kmv=r.km!=null?r.km:(r.distance_m!=null?Math.round(r.distance_m/100)/10:null);const mn=r.min!=null?r.min:(r.duration_s!=null?Math.round(r.duration_s/60):null);
     const parts=[];if(kmv!=null)parts.push(kmv+' km');if(mn!=null)parts.push(dur(mn));if(r.variant)parts.push(VN(r.variant).toLowerCase());if(r.created)parts.push(when(r.created));
-    parts.push(legacy?'legacy':r.row_kind==='v2_saved'?'zapis v2':'artefakt v2');if(r.archived===true||r.library_archived===true)parts.push('w archiwum');if(r.sync_state)parts.push(String(r.sync_state));if(r.linked_legacy_id)parts.push('powiązana z legacy #'+r.linked_legacy_id);
+    parts.push(legacy?'legacy':r.row_kind==='v2_saved'?'zapis v2':'artefakt v2');if(r.archived===true)parts.push('w archiwum');if(r.link_state==='different_revision')parts.push('inna rewizja niż legacy #'+r.legacy_id);
     tx.append(el('small','mut',parts.join(' · ')));
-    if(r.in_use||(r.referenced&&!(legacy&&r.id===d.current)))tx.append(el('small','mut','W użyciu: powiązana z jazdą lub przesyłką'));
-    if(r.stale_ride||r.stale)tx.append(el('small','mut','Jazda bez sygnału od dłuższego czasu – do przejrzenia, nic nie skasowano'));
+    if(r.in_use)tx.append(el('small','mut','W użyciu: powiązana z jazdą lub przesyłką'));
+    if(r.stale_ride)tx.append(el('small','mut','Jazda bez sygnału od dłuższego czasu – do przejrzenia, nic nie skasowano'));
     if(r.inventory_pending)tx.append(el('small','mut','Odłączony podgląd techniczny (do inwentaryzacji)'));
     const a=el('div','acts');a.style.margin='0';const mo=ib(ICO.more,'więcej');
-    if(legacy)renderLegacy(r,tx,a,mo,category);else renderV2(r,tx,a,mo);
+    if(legacy)renderLegacy(r,tx,a,mo);else renderV2(r,tx,a,mo);
     row.append(tx,a);parent.append(row)};
   const renderHist=(r,parent)=>{const row=el('div','nrt');row.key=r.key||('session:'+(r.session_id||''));const tx=el('div','tx');tx.append(el('b',null,'Jazda '+when(r.started||0)));
-    tx.append(el('small','mut',[r.lines!=null?r.lines+' linii':'',r.status||'',r.device||''].filter(Boolean).join(' · ')));row.append(tx);parent.append(row)};
-  if(!sections.saved.length){const e=el('div','nempty');e.append(el('b',null,'Brak świadomie zapisanych tras'),el('small','mut','Zaplanuj trasę i dotknij „Zapisz”. Starsze i techniczne rekordy są dostępne niżej.'));RC.append(e)}
-  for(const r of sections.saved)renderRow(r,RC,'saved');
+    tx.append(el('small','mut',[r.lines!=null?r.lines+' linii':(r.events!=null?r.events+' zdarzeń':''),r.status||'',r.device||''].filter(Boolean).join(' · ')));row.append(tx);parent.append(row)};
+  if(!by.saved.length){const e=el('div','nempty');e.append(el('b',null,'Brak świadomie zapisanych tras'),el('small','mut','Zaplanuj trasę i dotknij „Zapisz”. Starsze i techniczne rekordy są dostępne niżej.'));RC.append(e)}
+  for(const r of by.saved)renderRow(r,RC);
   for(const [key,label,opened] of [['in_use','W użyciu / powiązane',true],['review','Starsze – do przejrzenia',false],['technical','Techniczne',false],['archive','Archiwum',false],['ride_history','Historia jazd',false]]){
-    const rows=key==='ride_history'?hist:(sections[key]||[]);if(!rows.length)continue;
+    const rows=key==='ride_history'?src.history:by[key];if(!rows.length)continue;
     const group=el('details','ngrp');group.open=opened;group.append(el('summary',null,label+' ('+rows.length+')'));
     // Lazy rendering avoids building hundreds of old rows until requested.
-    let rendered=false;const fill=()=>{if(!group.open||rendered)return;rendered=true;for(const r of rows)key==='ride_history'?renderHist(r,group):renderRow(r,group,key)};
+    let rendered=false;const fill=()=>{if(!group.open||rendered)return;rendered=true;for(const r of rows)key==='ride_history'?renderHist(r,group):renderRow(r,group)};
     group.addEventListener('toggle',fill);RC.append(group);fill();
   }
   RC.append(dm)}

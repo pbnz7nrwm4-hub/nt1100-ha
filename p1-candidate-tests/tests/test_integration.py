@@ -15,6 +15,14 @@ class FakeNav:
     def index(self):return copy.deepcopy(self.idx)
     def route(self,rid):return copy.deepcopy(self.rows.get(rid))
     def route_path(self,rid,ext):return str(self.root/f'{rid}.{ext}')
+    def library_routes(self):
+        # R8.2.1: minimal faithful stand-in of Nav.library_routes() (one projection: sections + effective_saved/referenced)
+        sec={k:[] for k in ('saved','in_use','review','technical','archive')};idx=self.index()
+        for r in sorted(idx['routes'],key=lambda r:-r['id']):
+            es=r.get('zapisana') is True or r.get('library_user_saved') is True;ref=idx.get('current')==r['id']
+            x=dict(r,referenced=ref,effective_saved=es,library_meta_version=r.get('library_meta_version') or 0,refs={'active':['current'] if ref else [],'durable':[]})
+            sec['archive' if r.get('library_archived') is True and not ref else 'saved' if es and r.get('library_archived') is not True else 'in_use' if ref else 'technical' if r.get('library_technical') is True and r.get('zapisana') is False else 'review'].append(x)
+        return {'schema':1,'sections':sec,'deletion_allowed':False,'ride_history':[],'refs_unknown':[]}
     def save(self,rid,version,blob=A,saved=True):
         b=bytearray(blob);struct.pack_into('<II',b,8,rid,version);b=bytes(b)
         Path(self.route_path(rid,'ntr')).write_bytes(b);self.rows[rid]={'id':rid,'version':version,'zapisana':saved,'blob':b}

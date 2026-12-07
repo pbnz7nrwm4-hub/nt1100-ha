@@ -130,7 +130,8 @@ class Integration:
             need(route.get('id')==rid==info['legacy_id'] and route.get('version')==row.get('version')==info['legacy_version'],'legacy_revision_mismatch',409)
             need(self.pack_ntr(route)==blob,'legacy_pair_mismatch',409)
             need(bool(route.get('zapisana'))==bool(row.get('zapisana')),'legacy_pair_mismatch',409)
-            return blob,info,'saved' if row.get('zapisana') is True else 'review'
+            # R8.2.1: classification uses effective_saved (an explicit keep counts); the pair check above still uses the ORIGINAL flag.
+            return blob,info,'saved' if (row.get('zapisana') is True or row.get('library_user_saved') is True) else 'review'
     def capture(self,rid, legacy_device=None, request_id=None):
         """Snapshot + optional enqueue committed together in the v2 ledger.
         Legacy save precedes this operation, so callers must report partial legacy success.
@@ -170,60 +171,91 @@ class Integration:
             if not (p.is_file() and not p.is_symlink() and p.stat().st_size<=MAX_BLOB):return False
             blob=p.read_bytes();info=inspect_ntr(blob);route=self.nav.route(row['id'])
             return bool(route and info['legacy_id']==row['id'] and info['legacy_version']==row.get('version')==link['legacy_version']==route.get('version')
-                        and info['blob_sha256']==link['blob_sha256'])
-        except (OSError,Invalid,KeyError,TypeError):return False
-    @staticmethod
-    def _legacy_section(r,referenced):
-        eff=r.get('zapisana') is True or r.get('library_user_saved') is True
-        if r.get('library_archived') is True and not referenced:return 'archive'
-        if eff and r.get('library_archived') is not True:return 'saved'
-        if r.get('library_technical') is True and r.get('zapisana') is False:return 'technical'
-        return 'review'
+                        and info['blob_sha256']==link['blob_sha256'] and self.pack_ntr(route)==blob)
+        except (OSError,Invalid,KeyError,TypeError,ValueError):return False
+    BLOB_SAVED='api/nav/p1/saved-route/%s/blob'
+    BLOB_ROUTE='api/nav/p1/route/%s/%d/blob'
+    def _devices(self,s):
+        """Active, normal-profile v2 devices only. No tokens, no hashes; label from the bound legacy device if known."""
+        names=(self.nav.state.get('urzadzenia') or {});bound={v:k for k,v in self._bindings(s).items()}
+        out=[]
+        for d,r in sorted(s['wire_devices'].items()):
+            if not r.get('enabled') or r.get('profile')=='test':continue
+            lg=bound.get(d);nm=(names.get(lg) or {}).get('name') if lg else None
+            out.append({'device_id':d,'name':nm if isinstance(nm,str) and nm else None})
+        return out
     def library(self):
-        """Owner projection schema 2. Old fields (sections, legacy, ...) are preserved; `rows` is the single
-        unified list: row_kind legacy | v2_owner | v2_saved with keys legacy:<id> / v2-owner:<route_id> / v2-saved:<saved_id>.
+        """Owner projection schema 2. `rows` is the ONLY canonical list of the shared library: row_kind legacy | v2_owner | v2_saved,
+        keys legacy:<id> / v2-owner:<route_id> / v2-saved:<saved_id>, each with `section`, `in_use`, `can`. Old fields (sections, legacy,
+        saved_routes ...) are kept for /p1-library and administration only. Legacy rows come from ONE projection (Nav.library_routes()).
         Lock order nav.lock -> ledger.lock; no nav callbacks under ledger.lock; read-only; test profile hidden."""
         need(self.enabled,'v2_unavailable',503)
         with self.nav.lock:
-            idx=self.nav.index(); legacy=[dict(x) for x in idx['routes']]
-            in_use={idx.get('current')} | {x.get('rid') for x in (self.nav.state.get('jazdy') or {}).values()} | {x.get('rid') for x in (self.nav.state.get('przesylki') or {}).values() if x.get('stan')=='czeka'}
-            refs=getattr(self.nav,'library_references',None)
-            if refs:in_use|=set(refs(idx))
+            proj=self.nav.library_routes();idx=self.nav.index();current=idx.get('current')
+            legacy=[r for k in ('saved','in_use','review','technical','archive') for r in proj['sections'].get(k,[])]
             with self.service.ledger.lock:
-                s=self.service._load(); links=s.get('legacy_links',{});v=self.service.owner_library()
+                s=self.service._load();links=s.get('legacy_links',{});v=self.service.owner_library()
+                devices=self._devices(s);can_target=bool(devices)
                 for k in ('saved','review','technical','archive','in_use'):
                     for x in v['sections'][k]:
                         x['legacy_id']=next((int(i) for i,l in links.items() if l['route_id']==x['route_id']),None)
                 linked={int(i):l for i,l in links.items()}
-                exact={x['id'] for x in legacy if x['id'] in linked and self._exact_link(x,linked[x['id']])}
-                v['legacy']=[{'id':x['id'],'name':x.get('name'),'version':x.get('version'),'category':'saved' if x.get('zapisana') is True else 'review','in_use':x['id'] in in_use,'linked_revision':linked.get(x['id']),
-                              'linked_version_matches':bool(linked.get(x['id']) and linked[x['id']]['legacy_version']==x.get('version'))} for x in legacy]
+                by_id={x['id']:x for x in legacy}
+                exact={i for i,x in by_id.items() if i in linked and self._exact_link(x,linked[i])}
                 rows=[];hidden=[]
-                for x in sorted(legacy,key=lambda r:(-r.get('created',0),-r['id'])):
-                    ref=x['id'] in in_use;l=linked.get(x['id'])
-                    rows.append({'key':'legacy:%d'%x['id'],'row_kind':'legacy','id':x['id'],'name':x.get('name'),'version':x.get('version'),'km':x.get('km'),
-                                 'section':self._legacy_section(x,ref),'archived':x.get('library_archived') is True,'in_use':ref,
-                                 'effective_saved':x.get('zapisana') is True or x.get('library_user_saved') is True,
-                                 'linked_route_id':l['route_id'] if l else None,'link_state':None if not l else ('exact' if x['id'] in exact else 'mismatch')})
-                hide={links[str(i)]['route_id']:i for i in exact}
+                cat={r['id']:k for k in proj['sections'] for r in proj['sections'][k]}
+                for x in legacy:
+                    rid=x['id'];ref=bool(x.get('referenced'));l=linked.get(rid);arch=x.get('library_archived') is True
+                    section=cat[rid]
+                    rows.append({'key':'legacy:%d'%rid,'row_kind':'legacy','id':rid,'name':x.get('name'),'version':x.get('version'),
+                                 'library_meta_version':x.get('library_meta_version') or 0,'km':x.get('km'),'min':x.get('min'),'variant':x.get('variant'),
+                                 'created':x.get('created'),'section':section,'archived':arch,'in_use':ref,'referenced':ref,
+                                 'stale_ride':x.get('stale_ride') is True,'effective_saved':bool(x.get('effective_saved')),
+                                 'zapisana':x.get('zapisana') is True,'library_user_saved':x.get('library_user_saved') is True,
+                                 'inventory_pending':x.get('inventory_pending') is True,'current':rid==current,'refs':x.get('refs'),
+                                 'linked_route_id':l['route_id'] if l else None,'linked_revision':l['revision'] if l else None,
+                                 'link_state':None if not l else ('exact' if rid in exact else 'mismatch'),
+                                 'can':{'show':True,'send':True,'gpx':True,'keep':not x.get('effective_saved') and not arch,
+                                        'archive':not arch and not ref,'restore':arch}})
+                v['legacy']=[{'id':r['id'],'name':r['name'],'version':r['version'],'category':'saved' if r['zapisana'] else 'review','in_use':r['in_use'],
+                              'linked_revision':linked.get(r['id']),'linked_version_matches':bool(linked.get(r['id']) and linked[r['id']]['legacy_version']==r['version'])}
+                             for r in rows]
                 pairs={(r['route_id'],r['revision']) for r in v['sections']['in_use']}
+                saved=self.service.saved.rows(s) if self.service.saved is not None else []
+                aliased={(x['route_id'],x['revision']):x['saved_id'] for x in saved}
                 for k in ('saved','review','technical','archive'):
                     for x in v['sections'][k]:
-                        if x['route_id'] in hide:
-                            hidden.append({'route_id':x['route_id'],'legacy_id':hide[x['route_id']],'key':'v2-owner:'+x['route_id']});continue
-                        conflict=x['legacy_id'] is not None
+                        lid=x['legacy_id'];l=linked.get(lid) if lid is not None else None
+                        if (x['route_id'],x['revision']) in aliased and lid is None:     # the explicit v2_saved row below IS this artifact revision
+                            hidden.append({'route_id':x['route_id'],'saved_id':aliased[(x['route_id'],x['revision'])],'key':'v2-owner:'+x['route_id'],'reason':'saved_alias'});continue
+                        # dedup ONLY for the exact captured revision: same legacy version/pair/link/SHA AND this very v2 revision
+                        if l and lid in exact and x['revision']==l['revision'] and x['blob_sha256']==l['blob_sha256']:
+                            hidden.append({'route_id':x['route_id'],'legacy_id':lid,'key':'v2-owner:'+x['route_id']});continue
+                        conflict=lid is not None;ref=(x['route_id'],x['revision']) in pairs
+                        section='archive' if x['archived'] else ('review' if conflict else ('in_use' if ref and x['category']!='saved' else x['category']))
                         rows.append({'key':'v2-owner:'+x['route_id'],'row_kind':'v2_owner','route_id':x['route_id'],'revision':x['revision'],'name':x['name'],
                                      'distance_m':x['distance_m'],'blob_sha256':x['blob_sha256'],'geometry_sha256':x['geometry_sha256'],
-                                     'section':'archive' if x['archived'] else ('review' if conflict else x['category']),'archived':x['archived'],
-                                     'in_use':(x['route_id'],x['revision']) in pairs,'legacy_id':x['legacy_id'],'link_state':'mismatch' if conflict else None})
-                saved=self.service.saved.rows(s) if self.service.saved is not None else []
+                                     'section':section,'archived':x['archived'],'in_use':ref,'legacy_id':lid,'link_state':'different_revision' if conflict else None,
+                                     'blob_url':self.BLOB_ROUTE%(x['route_id'],x['revision']),
+                                     'can':{'show':True,'send':can_target and not x['archived'],'archive':not x['archived'] and not ref,'restore':x['archived']}})
                 for x in saved:
-                    rows.append(dict(x,key='v2-saved:'+x['saved_id'],row_kind='v2_saved',section='archive' if x['archived'] else 'saved'))
+                    arch=x['archived']
+                    rows.append(dict(x,key='v2-saved:'+x['saved_id'],row_kind='v2_saved',section='archive' if arch else 'saved',
+                                     blob_url=self.BLOB_SAVED%x['saved_id'],
+                                     can={'show':True,'send':can_target and not arch,'archive':not arch and not x['in_use'],'restore':arch}))
                 v['saved_routes']=saved
                 counts={}
                 for r in rows:counts[r['section']]=counts.get(r['section'],0)+1
-                v.update(schema=2,rows=rows,counts=counts,hidden_duplicates=hidden,partial=False,
-                         saved_routes_status={'enabled':bool(self.service.saved_enabled)},test_profile_hidden=True)
+                history=[dict(h) for h in proj.get('ride_history',[])];seen={h.get('session_id') for h in history}
+                for x in v['sections']['ride_history']:
+                    sid=x.get('session_id')
+                    if sid in seen:continue
+                    seen.add(sid);ev=x.get('events') or []
+                    history.append({'key':'v2-ride:%s'%sid,'row_kind':'v2_ride','session_id':sid,'status':'closed' if x.get('closed') else 'active',
+                                    'events':len(ev),'started':(ev[0].get('client_ts_ms') if ev else None)})
+                v.update(schema=2,ok=True,rows=rows,history=history,devices=devices,counts=counts,hidden_duplicates=hidden,partial=False,
+                         projection_status='complete',saved_routes_status={'enabled':bool(self.service.saved_enabled)},test_profile_hidden=True,
+                         refs_unknown=proj.get('refs_unknown',[]))
                 v['legacy_included']=True;v['legacy_history_verified']=False
                 if self.service.features is not None:
                     v['track_links']=[{**x,'source_integrity':'requires_track_read'} for x in s.get('track_links',{}).values()]
@@ -288,6 +320,14 @@ class Integration:
                     status,data,extra=self.service.saved.owner_blob(parts[0]);extra=dict(extra);h.send(status,data,extra.pop('Content-Type'),extra);return True
                 if len(parts)==2 and method=='POST' and parts[1] in ('update','archive','deliver'):
                     out=getattr(self.service.saved,'owner_'+parts[1])(parts[0],raw)
+                else:raise WireError(404,'not_found')
+            elif path.startswith(OWNER+'route/'):
+                parts=path[len(OWNER+'route/'):].split('/')
+                if len(parts)==3 and parts[1].isascii() and parts[1].isdecimal() and len(parts[1])<=9:
+                    if method=='GET' and parts[2]=='blob':
+                        status,data,extra=self.service.owner_revision_blob(parts[0],int(parts[1]));extra=dict(extra);h.send(status,data,extra.pop('Content-Type'),extra);return True
+                    if method=='POST' and parts[2]=='deliver':out=self.service.owner_revision_deliver(parts[0],int(parts[1]),raw)
+                    else:raise WireError(404,'not_found')
                 else:raise WireError(404,'not_found')
             elif method=='POST' and path==OWNER+'archive':
                 j=strict_json(raw,('request_id','route_id','expected_head','archived'));out=self.service.owner_archive(j['request_id'],j['route_id'],j['expected_head'],j['archived'])
