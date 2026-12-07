@@ -29,6 +29,7 @@ import urllib.error
 import urllib.parse
 
 import graf
+import legacy_ride_sessions as lrs
 import nav
 import ntt
 from route_v2_integration import Integration, protected_legacy, OWNER
@@ -57,6 +58,7 @@ def init(server):
     SRV = server
     NAV = nav.Nav(server.SHARE, server.DATA, lambda: server.settings().get("nav") or {}, server.log)
     P1 = Integration(NAV, server.DATA, nav.pack_ntr, server.log, track_root=server.RIDES)
+    legacy_sessions()      # R8.2: crash recovery of the ride-session journal BEFORE any listener/new store
     threading.Thread(target=map_loop, daemon=True).start()
     threading.Thread(target=drive_loop, daemon=True).start()
     return NAV
@@ -306,7 +308,9 @@ def drive_check(now=None):
             SRV.send_notification(tytul, tresc,
                                   tag="nt1100_korek", url=link or None, link_text="Otwórz nową trasę")
             return "objazd"
-        NAV.delete_route(alt_id)
+        # R8.2: no physical deletion; the technical detour is detached and marked for a future inventory.
+        if not retention_guard(alt_id):
+            NAV.detach_technical(alt_id, "rejected_detour")
     drive_set(alert=alert, status="%s: korek %d min %s – objazd nie jest szybszy" % (hhmm, round(delay / 60), where))
     SRV.send_notification("Korek %d min %s" % (round(delay / 60), where),
                           "Objazd nie jest szybszy, zostań na trasie.", tag="nt1100_korek")
@@ -541,6 +545,65 @@ def p1_partial(h, rid, exc):
     return h.send(status, {"ok": False, "code": code, "id": rid, "legacy_saved": True}) or True
 
 
+def p1_is_v2_device(dev):
+    """True when `dev` is itself a v2 device id (e.g. an ONLINE/test-profile device). Such an id is never a
+    legacy device: the legacy channel must not register it (dev_seen, 12-device limit) or mutate for it."""
+    if P1 is None or P1.service is None:
+        return False
+    with P1.service.ledger.lock:
+        s = P1.service._load()
+        return dev in s.get("wire_devices", {})
+
+
+def p1_blocked(dev):
+    """Legacy mutation is forbidden when v2 owns the device (bound legacy key) or `dev` is a v2 device id.
+    Call under NAV.lock (order nav.lock -> ledger.lock). Raises WireError 503 when v2 state is unreadable."""
+    return bool(p1_bound(dev)) or p1_is_v2_device(dev)
+
+
+def v2_durable_links():
+    """Durable v2 references to LEGACY rids: exact legacy_links and every v2 object that uses the linked route.
+    Called under NAV.lock; takes the v2 ledger.lock (same order as p1_bound). Raises on unreadable state."""
+    if P1 is None or P1.service is None:
+        return []
+    with P1.service.ledger.lock:
+        return lrs.v2_legacy_refs(P1.service._load())
+
+
+class _SessionOps:
+    """Adapter between the session ledger and this module (late-bound so tests can swap NAV/P1)."""
+    @staticmethod
+    def blocked(dev):
+        return p1_blocked(dev)
+
+    @staticmethod
+    def effects(dev, kind, j, rid):
+        lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
+        dev_seen(dev, j.get("dn"), lat, lon)
+        if kind == "koniec":
+            jazda_set(dev, None)
+        elif rid is not None:
+            jazda_set(dev, rid, str(j.get("zrodlo") or "")[:16], lat, lon)
+
+
+def legacy_sessions():
+    """Session ledger bound to the current NAV; created (and crash-recovered) on first use, at init."""
+    with NAV.lock:
+        if NAV.legacy_sessions is None:
+            NAV.v2_links_fn = v2_durable_links
+            NAV.legacy_sessions = lrs.Sessions(NAV, _SessionOps)
+        return NAV.legacy_sessions
+
+
+def legacy_session_enabled():
+    return lrs.flag_enabled(NAV.data)
+
+
+def retention_guard(rid):
+    """Automatic cleanup may only touch a technical route nobody references (active or durable)."""
+    return protected_legacy(NAV, rid) or lrs.protected(NAV.references(), rid)
+
+
 PREVIEW_IDS = []
 
 
@@ -584,8 +647,9 @@ def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=N
             PREVIEW_IDS.append(rid)
             while len(PREVIEW_IDS) > 40:
                 old = PREVIEW_IDS.pop(0)
-                if not protected_legacy(NAV, old):
-                    NAV.delete_route(old)
+                # R8.2: no physical deletion; detach the technical preview and mark it for inventory.
+                if not retention_guard(old):
+                    NAV.detach_technical(old, "preview_limit")
     if not preview:
         NAV.note_current(rid)
         add_recent(place)
@@ -975,12 +1039,24 @@ def page_post(h, path, q, body):
             return h.send(200, {"ok": True, "current": rid}) or True
         if path == "/api/nav/library/archive":
             rid, version, archived = j.get("id"), j.get("version"), j.get("archived")
-            if type(rid) is not int or rid <= 0 or type(version) is not int or type(archived) is not bool:
+            meta = j.get("library_meta_version")      # new UI sends both CAS values; old payload stays valid
+            if type(rid) is not int or rid <= 0 or type(version) is not int or type(archived) is not bool \
+                    or (meta is not None and (type(meta) is not int or meta < 0)):
                 return h.send(400, {"ok": False, "error": "nieprawidłowe dane archiwum"}) or True
-            result = NAV.library_archive(rid, version, archived)
+            result = NAV.library_archive(rid, version, archived, meta)
             if result != "ok":
                 return h.send(404 if result == "not_found" else 409,
                               {"ok": False, "code": result, "error": "Trasa zmieniła się lub jest powiązana z jazdą/przesyłką"}) or True
+            return h.send(200, {"ok": True}) or True
+        if path == "/api/nav/library/promote":
+            # explicit "Zachowaj w Moich trasach": metadata only (library_user_saved), CAS on both versions
+            rid, version, meta = j.get("id"), j.get("version"), j.get("library_meta_version")
+            if type(rid) is not int or rid <= 0 or type(version) is not int or type(meta) is not int or meta < 0:
+                return h.send(400, {"ok": False, "error": "nieprawidłowe dane zachowania"}) or True
+            result = NAV.library_promote(rid, version, meta)
+            if result != "ok":
+                return h.send(404 if result == "not_found" else 409,
+                              {"ok": False, "code": result, "error": "Trasa zmieniła się albo jest w archiwum"}) or True
             return h.send(200, {"ok": True}) or True
         if path == "/api/nav/delete":
             # Until the retention/reference audit is complete, no public legacy
@@ -992,7 +1068,7 @@ def page_post(h, path, q, body):
                 idx = NAV.index()
                 if not any(r["id"] == rid for r in idx["routes"]):
                     return h.send(404, {"ok": False, "code": "not_found"}) or True
-                if rid in NAV.library_references(idx) or any(
+                if lrs.protected(NAV.references(idx), rid) or any(
                         isinstance(x, dict) and x.get("rid") == rid
                         for x in NAV.state.get("current_history", [])):
                     return h.send(409, {"ok": False, "code": "referenced",
@@ -1394,9 +1470,9 @@ def screen_routes(idx, n=8):
     rs = sorted(idx.get("routes") or [], key=lambda r: (-(r.get("created") or 0), -r["id"]))
     cur = idx.get("current")
     rs = [r for r in rs if r["id"] == cur] + [r for r in rs if r["id"] != cur
-           and r.get("zapisana") is True and r.get("library_archived") is not True]
+           and nav.effective_saved(r) and r.get("library_archived") is not True]
     return [{"id": r["id"], "version": r.get("version") or 0, "name": (r.get("name") or "")[:40], "km": r.get("km") or 0,
-             "fav": bool(r.get("fav")), "zapisana": bool(r.get("zapisana"))} for r in rs[:n]]
+             "fav": bool(r.get("fav")), "zapisana": nav.effective_saved(r)} for r in rs[:n]]
 
 
 def apex_proxy(h, name):
@@ -1789,7 +1865,12 @@ def screen_get(h, path, q, p1_device=None):
             # api 2 (1.5.50): /api/nav/alts, /api/nav/wx i goto z punktami po drodze, startem i siłami unikania –
             # ekran pyta o nie tylko dodatek, który je zna
             dev = dev_of(q)
-            if dev:
+            if dev and p1_device is None:
+                with NAV.lock:
+                    v2_id = p1_is_v2_device(dev)       # a v2/test device id is never registered as a legacy device
+                    if not v2_id:
+                        dev_seen(dev, q.get("dn"), SRV.num(q.get("lat")), SRV.num(q.get("lon")))
+            elif dev:
                 dev_seen(dev, q.get("dn"), SRV.num(q.get("lat")), SRV.num(q.get("lon")))
             out = {"ok": True, "api": 2, "time": int(time.time()), "route": route,
                    # 1.8.0: Apex z „dev” dostaje tylko przesyłkę skierowaną do niego; „route” zostaje dla starych ekranów
@@ -1807,6 +1888,15 @@ def screen_get(h, path, q, p1_device=None):
             if p1_device is not None:
                 out["capabilities"] = P1.service.capabilities()
                 out["przesylka"] = None
+            elif dev and legacy_session_enabled():
+                # R8.2: announced only to the authorised legacy ping, only when the flag is on and v2 does not own `dev`
+                try:
+                    with NAV.lock:
+                        owned = p1_blocked(dev)
+                except WireError:
+                    owned = True
+                if not owned:
+                    out["capabilities"] = [lrs.CAPABILITY]
             # 1.5.23: kalendarz domu na postoju (3 najbliższe wydarzenia)
             if s["calendar_entity"]:
                 out["calendar"] = calendar_next(s["calendar_entity"])
@@ -1949,6 +2039,104 @@ def wx_odpowiedz(h, j):
     return h.send(200, out) or True
 
 
+def _v2_refusal(h, e):
+    return h.send(e.status, {"ok": False, "code": e.code}) or True
+
+
+def jazda_post(h, j):
+    """POST /api/nav/jazda. Old contract unchanged (R8.1). New contract (flag + trio ride_session_id,
+    ride_seq, request_id): exactly-once via the session ledger. v2 ownership is re-checked UNDER NAV.lock
+    before any dev_seen/state write."""
+    dev = dev_of(j)
+    try:
+        fields = lrs.session_fields(j) if legacy_session_enabled() else None
+        if fields is not None:
+            if not dev:
+                return h.send(400, {"ok": False, "error": "brak urządzenia"}) or True
+            kind = "koniec" if j.get("stan") == "koniec" else "jazda"
+            status, body = legacy_sessions().process(dev, kind, j, fields)
+            return h.send(status, body) or True
+        with NAV.lock:
+            if dev and p1_blocked(dev):
+                return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
+            if not dev:
+                return h.send(400, {"ok": False, "error": "brak urządzenia"}) or True
+            lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
+            dev_seen(dev, j.get("dn"), lat, lon)
+            if j.get("stan") == "koniec":
+                jazda_set(dev, None)
+                return h.send(200, {"ok": True}) or True
+            rid = int(SRV.num(j.get("id")) or 0)
+            if not route_entry(rid):
+                # dodatek nie zna tej trasy (policzona w tablecie albo dodatek był odtwarzany): Apex wyśle ją w /jazda/trasa
+                return h.send(200, {"ok": True, "znana": False}) or True
+            jazda_set(dev, rid, j.get("zrodlo"), lat, lon)
+            return h.send(200, {"ok": True, "znana": True}) or True
+    except lrs.Reject as e:
+        return h.send(e.status, e.body()) or True
+    except WireError as e:
+        return _v2_refusal(h, e)
+
+
+def jazda_trasa_post(h, j):
+    dev = dev_of(j)
+    try:
+        fields = lrs.session_fields(j) if legacy_session_enabled() else None
+        if dev and fields is None and p1_blocked(dev):
+            return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
+        pts = j.get("pts")
+        if not dev or not isinstance(pts, list) or not 2 <= len(pts) <= APEX_PTS_MAX:
+            return h.send(400, {"ok": False, "error": "zle dane"}) or True
+        line = []
+        for p in pts:
+            if not isinstance(p, list) or len(p) < 2 or SRV.num(p[0]) is None or SRV.num(p[1]) is None \
+                    or not (-90 <= SRV.num(p[0]) <= 90 and -180 <= SRV.num(p[1]) <= 180):
+                return h.send(400, {"ok": False, "error": "zly punkt"}) or True
+            line.append((SRV.num(p[0]), SRV.num(p[1])))
+        # trasa należy do Apexa: dodatek jej nie przelicza, tylko przyjmuje linię i pilnuje
+        name = str(j.get("name") or "Trasa z Apex")[:40]
+        source = str(j.get("zrodlo") or "apex")[:16]
+        if fields is not None:
+            status, body = legacy_sessions().process(
+                dev, "trasa", j, fields, line=line, name=name, source=source,
+                build=lambda: NAV.build_route(line, name, "apex", with_weather=False))
+            return h.send(status, body) or True
+        fingerprint = hashlib.sha256(json.dumps([line, name, source], separators=(",", ":"),
+                                                 ensure_ascii=True).encode("ascii")).hexdigest()
+        # Legacy has no request_id: dedup only an exact retransmission of the currently
+        # active upload for the SAME device. A changed line or new ride gets a new ID.
+        route = NAV.build_route(line, name, "apex", with_weather=False)
+        lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
+        with NAV.lock:
+            if p1_blocked(dev):
+                return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
+            current_ride = jazda(dev)
+            prior_id = (current_ride or {}).get("rid")
+            prior = NAV.route(prior_id) if prior_id else None
+            entry = route_entry(prior_id) if prior_id else None
+            rid = None
+            if (prior and entry and prior.get("source") == "apex" and entry.get("zapisana") is False
+                    and prior.get("legacy_upload_sha256") == fingerprint
+                    and prior.get("version") == entry.get("version")):
+                try:
+                    with open(NAV.route_path(prior_id, "ntr"), "rb") as f:
+                        if f.read() == nav.pack_ntr(prior):
+                            rid = prior_id
+                except (OSError, ValueError, TypeError, KeyError):
+                    pass
+            if rid is None:
+                route["legacy_upload_sha256"] = fingerprint
+                rid = NAV.store_route(route, make_current=False, zapisana=False)
+            dev_seen(dev, j.get("dn"), lat, lon)
+            jazda_set(dev, rid, source, lat, lon)
+            version = (route_entry(rid) or {}).get("version") or 0
+        return h.send(200, {"ok": True, "id": rid, "version": version}) or True
+    except lrs.Reject as e:
+        return h.send(e.status, e.body()) or True
+    except WireError as e:
+        return _v2_refusal(h, e)
+
+
 def screen_post(h, path, q, body):
     if not path.startswith("/api/nav/"):
         return False
@@ -2086,68 +2274,9 @@ def screen_post(h, path, q, body):
                 return h.send(400, {"ok": False, "error": "zle dane"}) or True
             return h.send(200, {"ok": przesylka_ack(dev, int(SRV.num(j.get("id")) or 0), stan)}) or True
         if path == "/api/nav/jazda":
-            dev = dev_of(j)
-            if p1_bound(dev):
-                return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
-            if not dev:
-                return h.send(400, {"ok": False, "error": "brak urządzenia"}) or True
-            lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
-            dev_seen(dev, j.get("dn"), lat, lon)
-            if j.get("stan") == "koniec":
-                jazda_set(dev, None)
-                return h.send(200, {"ok": True}) or True
-            rid = int(SRV.num(j.get("id")) or 0)
-            if not route_entry(rid):
-                # dodatek nie zna tej trasy (policzona w tablecie albo dodatek był odtwarzany): Apex wyśle ją w /jazda/trasa
-                return h.send(200, {"ok": True, "znana": False}) or True
-            jazda_set(dev, rid, j.get("zrodlo"), lat, lon)
-            return h.send(200, {"ok": True, "znana": True}) or True
+            return jazda_post(h, j)
         if path == "/api/nav/jazda/trasa":
-            dev = dev_of(j)
-            if p1_bound(dev):
-                return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
-            pts = j.get("pts")
-            if not dev or not isinstance(pts, list) or not 2 <= len(pts) <= APEX_PTS_MAX:
-                return h.send(400, {"ok": False, "error": "zle dane"}) or True
-            line = []
-            for p in pts:
-                if not isinstance(p, list) or len(p) < 2 or SRV.num(p[0]) is None or SRV.num(p[1]) is None \
-                        or not (-90 <= SRV.num(p[0]) <= 90 and -180 <= SRV.num(p[1]) <= 180):
-                    return h.send(400, {"ok": False, "error": "zly punkt"}) or True
-                line.append((SRV.num(p[0]), SRV.num(p[1])))
-            # trasa należy do Apexa: dodatek jej nie przelicza, tylko przyjmuje linię i pilnuje
-            name = str(j.get("name") or "Trasa z Apex")[:40]
-            source = str(j.get("zrodlo") or "apex")[:16]
-            fingerprint = hashlib.sha256(json.dumps([line, name, source], separators=(",", ":"),
-                                                     ensure_ascii=True).encode("ascii")).hexdigest()
-            # Legacy has no request_id: dedup only an exact retransmission of the currently
-            # active upload for the SAME device. A changed line or new ride gets a new ID.
-            route = NAV.build_route(line, name, "apex", with_weather=False)
-            lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
-            with NAV.lock:
-                if p1_bound(dev):
-                    return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
-                current_ride = jazda(dev)
-                prior_id = (current_ride or {}).get("rid")
-                prior = NAV.route(prior_id) if prior_id else None
-                entry = route_entry(prior_id) if prior_id else None
-                rid = None
-                if (prior and entry and prior.get("source") == "apex" and entry.get("zapisana") is False
-                        and prior.get("legacy_upload_sha256") == fingerprint
-                        and prior.get("version") == entry.get("version")):
-                    try:
-                        with open(NAV.route_path(prior_id, "ntr"), "rb") as f:
-                            if f.read() == nav.pack_ntr(prior):
-                                rid = prior_id
-                    except (OSError, ValueError, TypeError, KeyError):
-                        pass
-                if rid is None:
-                    route["legacy_upload_sha256"] = fingerprint
-                    rid = NAV.store_route(route, make_current=False, zapisana=False)
-                dev_seen(dev, j.get("dn"), lat, lon)
-                jazda_set(dev, rid, source, lat, lon)
-                version = (route_entry(rid) or {}).get("version") or 0
-            return h.send(200, {"ok": True, "id": rid, "version": version}) or True
+            return jazda_trasa_post(h, j)
         if path == "/api/nav/goto":
             lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
             if lat is not None and lon is not None and (lat or lon):

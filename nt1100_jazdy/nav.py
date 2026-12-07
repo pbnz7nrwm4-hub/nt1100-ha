@@ -33,6 +33,7 @@ import xml.etree.ElementTree as ET
 
 import adresy
 import graf
+import legacy_ride_sessions as lrs
 import ntt
 import traffic_budget
 
@@ -839,6 +840,15 @@ def file_crc(path):
 
 # ---------------------------------------------------------------- paczka trasy
 
+def effective_saved(row):
+    """R8.2: a legacy row counts as saved when the original flag is True OR the user explicitly kept it
+    (library_user_saved). Never inferred from name/km/geometry; used by projection, picker, guards, capture."""
+    return isinstance(row, dict) and (row.get("zapisana") is True or row.get("library_user_saved") is True)
+
+
+DETACHED_MAX = 2000      # observable, bounded growth while physical deletion is disabled (R8.2)
+
+
 class Nav:
     def __init__(self, share, data, settings_fn, log_fn=None):
         self.dir = os.path.join(share, "nawigacja")
@@ -853,6 +863,8 @@ class Nav:
         self.graph = graf.Graph(self.map_dir)
         self.addresses = adresy.Addresses(self.map_dir)
         self.lock = threading.RLock()
+        self.legacy_sessions = None     # set by navapi (R8.2 session ledger); read-only here
+        self.v2_links_fn = None         # optional callable -> [(rid, reason)] durable v2 references (navapi)
         self.state_path = os.path.join(data, "nawigacja.json")
         self.state = self._read(self.state_path, {})
         self.traffic_cache = {}
@@ -941,41 +953,76 @@ class Nav:
             out.append(r)
         return {"routes": sorted(out, key=lambda r: (-r.get("created", 0), -r["id"])), "current": idx.get("current")}
 
+    def references(self, idx=None, now=None):
+        """Shared active/durable reference model (see legacy_ride_sessions.build_references).
+        Caller holds no other lock; v2 references are read under Nav.lock -> ledger.lock (existing order).
+        Any failure to read a source is reported as `unknown` and protects every route."""
+        with self.lock:
+            idx = idx if idx is not None else self.index()
+            sessions = self.legacy_sessions.reference_rows() if self.legacy_sessions is not None else []
+            v2, extra = [], []
+            if self.v2_links_fn is not None:
+                try:
+                    v2 = list(self.v2_links_fn())
+                except Exception:                                    # noqa: BLE001 - fail closed
+                    extra.append("v2_refs_unavailable")
+            refs = lrs.build_references(idx, self.state, time.time() if now is None else now,
+                                        sessions=sessions, v2_links=v2)
+            if extra:
+                refs["unknown"] = sorted(set(refs["unknown"]) | set(extra))
+            return refs
+
     def library_references(self, idx):
-        """Conservative references, including stale legacy rides. Never a deletion proof."""
-        refs = {idx.get("current")}
-        refs.update(x.get("rid") for x in (self.state.get("jazdy") or {}).values() if isinstance(x, dict))
-        refs.update(x.get("rid") for x in (self.state.get("przesylki") or {}).values()
-                    if isinstance(x, dict) and x.get("stan") == "czeka")
-        refs.update((self.state.get("drive") or {}).get("rids") or [])
-        return {x for x in refs if type(x) is int}
+        """ACTIVE references only (current, fresh ride, pending delivery, car drive). Never a deletion proof;
+        durable history is reported by references()."""
+        return set(self.references(idx)["active"])
 
     def library_routes(self):
         """Read-only projection of the legacy panel, not the authenticated v2 ledger.
         Unknown/old false flags are review, not proof of expendability. No name/km dedup.
         Each record appears exactly once; a saved route retains its identity when in use.
+        R8.2: `referenced` = ACTIVE reference; durable history does not make a route "in use"; a ride that
+        went silent is `stale_ride` and is listed for review; effective_saved includes an explicit keep.
         """
         with self.lock:
             idx = self.index()
-            refs = self.library_references(idx)
+            refs = self.references(idx)
             sections = {k: [] for k in ("saved", "in_use", "review", "technical", "archive")}
+            detached = {}
             for row in sorted(idx["routes"], key=lambda r: (-r.get("created", 0), -r["id"])):
-                r = dict(row, referenced=row["id"] in refs)
+                rid = row["id"]
+                r = dict(row, referenced=rid in refs["active"], effective_saved=effective_saved(row),
+                         library_meta_version=row.get("library_meta_version") or 0,
+                         refs={"active": refs["active"].get(rid, []), "durable": refs["durable"].get(rid, [])})
+                if rid in refs["stale"]:
+                    r["stale_ride"] = True
+                inv = row.get("library_inventory")
+                if isinstance(inv, dict):
+                    r["inventory_pending"] = True
+                    detached[inv.get("reason") or "unknown"] = detached.get(inv.get("reason") or "unknown", 0) + 1
                 if r.get("library_archived") is True and not r["referenced"]:
                     category = "archive"
-                elif r.get("zapisana") is True and r.get("library_archived") is not True:
+                elif r["effective_saved"] and r.get("library_archived") is not True:
                     category = "saved"
                 elif r["referenced"]:
                     category = "in_use"
+                elif r.get("stale_ride"):
+                    category = "review"
                 elif r.get("library_technical") is True and r.get("zapisana") is False:
                     category = "technical"
                 else:
                     category = "review"
                 sections[category].append(r)
-            return {"schema": 1, "sections": sections, "deletion_allowed": False}
+            out = {"schema": 1, "sections": sections, "deletion_allowed": False,
+                   "inventory": {"detached": sum(detached.values()), "by_reason": detached, "max": DETACHED_MAX},
+                   "refs_unknown": refs["unknown"]}
+            if self.legacy_sessions is not None:
+                out["ride_history"] = self.legacy_sessions.history()
+            return out
 
-    def library_archive(self, rid, version, archived):
-        """Reversible panel metadata only. Does not touch JSON/NTR or the v2 ledger."""
+    def library_archive(self, rid, version, archived, meta_version=None):
+        """Reversible panel metadata only. Does not touch JSON/NTR or the v2 ledger.
+        meta_version (optional, new UI) is a CAS on the independent library_meta_version (default 0)."""
         with self.lock:
             idx = self.index()
             row = next((r for r in idx["routes"] if r["id"] == rid), None)
@@ -983,11 +1030,58 @@ class Nav:
                 return "not_found"
             if row.get("version") != version:
                 return "version_conflict"
-            if archived and rid in self.library_references(idx):
+            if meta_version is not None and (row.get("library_meta_version") or 0) != meta_version:
+                return "meta_conflict"
+            if archived and rid in self.references(idx)["active"]:
                 return "referenced"
+            if (row.get("library_archived") is True) == archived:
+                return "ok"
             row["library_archived"] = archived
+            row["library_meta_version"] = (row.get("library_meta_version") or 0) + 1
             self.save_index(idx)
             return "ok"
+
+    def library_promote(self, rid, version, meta_version):
+        """Explicit 'keep in My routes' for an ambiguous legacy row: metadata only (library_user_saved=true).
+        JSON/NTR are not repacked, the original `zapisana` flag stays, nothing is promoted automatically."""
+        with self.lock:
+            idx = self.index()
+            row = next((r for r in idx["routes"] if r["id"] == rid), None)
+            if row is None:
+                return "not_found"
+            if row.get("version") != version:
+                return "version_conflict"
+            if (row.get("library_meta_version") or 0) != meta_version:
+                return "meta_conflict"
+            if row.get("library_archived") is True:
+                return "archived"
+            if effective_saved(row):
+                return "ok"
+            row["library_user_saved"] = True
+            row["library_meta_version"] = (row.get("library_meta_version") or 0) + 1
+            self.save_index(idx)
+            return "ok"
+
+    def detach_technical(self, rid, reason):
+        """R8.2 replacement for the automatic deletes (preview limit, rejected detour): the technical row stays
+        (files, index entry, history) but is marked for a future, separately approved inventory. Refuses a
+        route that is saved, referenced (active or durable) or unclassified. Returns True when marked."""
+        with self.lock:
+            idx = self.index()
+            row = next((r for r in idx["routes"] if r["id"] == rid), None)
+            if row is None or effective_saved(row) or row.get("zapisana") is not False:
+                return False
+            refs = self.references(idx)
+            if lrs.protected(refs, rid):
+                return False
+            if isinstance(row.get("library_inventory"), dict):
+                return True
+            if sum(isinstance(r.get("library_inventory"), dict) for r in idx["routes"]) >= DETACHED_MAX:
+                raise ValueError("limit podglądów technicznych wymaga inwentaryzacji (usuwanie wstrzymane)")
+            row["library_technical"] = True
+            row["library_inventory"] = {"reason": str(reason)[:24], "t": int(time.time())}
+            self.save_index(idx)
+            return True
 
     def store_route(self, route, make_current=True, zapisana=None):
         """Zapisuje trasę (json + ntr) i oznacza jako bieżącą dla ekranu.
@@ -1027,7 +1121,11 @@ class Nav:
             self.save_index(idx)
         return rid
 
-    def delete_route(self, rid):
+    def delete_route(self, rid, *, physical_deletion_approved=False):
+        """R8.2: physical deletion is disabled for every caller. The two former automatic callers use
+        detach_technical(); a future approved retention release must pass the explicit flag."""
+        if not physical_deletion_approved:
+            raise PermissionError("physical route deletion is disabled in R8.2 (use detach_technical)")
         with self.lock:
             idx = self.index()
             idx["routes"] = [r for r in idx["routes"] if r["id"] != rid]
