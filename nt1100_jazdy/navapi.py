@@ -1886,7 +1886,7 @@ def screen_get(h, path, q, p1_device=None):
                    # 1.5.40: the route engine answers (None = not checked yet)
                    "engine": engine_status()}
             if p1_device is not None:
-                out["capabilities"] = P1.service.capabilities()
+                out["capabilities"] = P1.service.capabilities(p1_device)
                 out["przesylka"] = None
             elif dev and legacy_session_enabled():
                 # R8.2: announced only to the authorised legacy ping, only when the flag is on and v2 does not own `dev`

@@ -798,3 +798,9 @@ Zmierzone 30.11 na żywym silniku (38 tras × 4 warianty, ok. 500 zapytań). Ka�
 - **Czujnik i alarm silnika tras:** `binary_sensor.nt1100_silnik_tras` (on/off, atrybut `przebudowa`), sprawdzany co minutę; po 3 minutach niedostępności (poza przebudową w kontenerze) powiadomienie, drugie po powrocie. W kontenerze `zdrowie.sh` (cron) restartuje zawieszony silnik.
 - **Nie zrobione:** `motorcycle=no` (GraphHopper 10.0 nie ma `motorcycle_access`: test importu na kopii dał „Unknown encoded value”; wymaga GraphHopper 11), ETA wg krętości (EV `curvature` na krętych odcinkach to 0,88–1,0, bo graf dzieli je na krótkie krawędzie; potrzebne dane z rzeczywistych przejazdów).
 - **Spójność z urządzeniem:** router na urządzeniu (`groute.cpp`, `siec.py`, `graf.py`) liczy po staremu („bardzo kręto”, tracki, bruk): gdy ekran albo telefon liczy sam, wynik może różnić się od dodatku. Wyrównanie wymaga zmiany w firmware i przebudowy mapy.
+
+
+## R8.2: sesje jazdy legacy i retencja
+- `legacy_ride_session_enabled: true` w `/data/apex-route-v2.json` (niezależnie od `enabled`, domyślnie false) ogłasza capability `legacy_ride_session_v1` autoryzowanemu pingowi legacy; trio `ride_session_id`+`ride_seq`+`request_id` jest wszystko albo nic.
+- Aktywne referencje (bieżąca trasa, jazda do 10 min, oczekująca przesyłka) blokują archiwizację i dają „W użyciu”. Trwałe referencje (historia, stare jazdy, sesje legacy, obiekty v2) nigdy nie pozwalają na kasowanie, ale nie blokują odwracalnego archiwum.
+- Fizyczne kasowanie jest wyłączone. Podglądy ponad limit są odłączane (`library_inventory`), pliki zostają. Plan retencji: `route_inventory.py --plan` (tylko odczyt, `deletion_authorized:false`).

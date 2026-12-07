@@ -29,10 +29,10 @@ def config(data):
     if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_size > 8192:
         raise ValueError('unsafe P1 config file')
     j = json.loads(p.read_bytes())
-    allowed = {'enabled','proxy_ip','proxy_proof_sha256','owner_secret_sha256','r5_enabled','r5_traffic_enabled','saved_routes_enabled'}
+    allowed = {'enabled','proxy_ip','proxy_proof_sha256','owner_secret_sha256','r5_enabled','r5_traffic_enabled','saved_routes_enabled','legacy_ride_session_enabled'}
     if not isinstance(j,dict) or not set(j)<=allowed or type(j.get('enabled')) is not bool:
         raise ValueError('invalid P1 config')
-    for k in ('r5_enabled','r5_traffic_enabled','saved_routes_enabled'):
+    for k in ('r5_enabled','r5_traffic_enabled','saved_routes_enabled','legacy_ride_session_enabled'):
         if k in j and type(j[k]) is not bool:raise ValueError('invalid P1 feature flag')
     if j.get('saved_routes_enabled') and not j['enabled']:raise ValueError('saved routes require enabled')
     if j.get('r5_traffic_enabled') and not j.get('r5_enabled'):raise ValueError('R5 traffic requires R5')
@@ -69,7 +69,7 @@ def protected_legacy(nav, rid):
     with nav.lock:
         idx=nav.index(); s=nav.state
         row=next((x for x in idx['routes'] if x['id']==rid),None)
-        if not row or row.get('zapisana') is not False or idx.get('current')==rid:return True
+        if not row or row.get('zapisana') is not False or row.get('library_user_saved') is True or idx.get('current')==rid:return True
         if any(isinstance(x,dict) and x.get('rid')==rid for x in s.get('current_history',[])):return True
         if any(isinstance(x,dict) and x.get('rid')==rid for x in (s.get('jazdy') or {}).values()):return True
         if any(isinstance(x,dict) and x.get('rid')==rid and x.get('stan')=='czeka' for x in (s.get('przesylki') or {}).values()):return True
