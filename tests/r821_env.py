@@ -184,7 +184,7 @@ class Env:
         i.service.owner_save(uid(), raw_adv, cap_adv['route_id'], 1)
         r = n.route(self.ids['diff'])
         r['name'] = 'Legacy different revision (edited)'
-        n.store_route(r, False)                       # legacy moved on: link is no longer exact, the v2 revision stays visible
+        n.store_route(r, False, replace=True)                       # legacy moved on: link is no longer exact, the v2 revision stays visible
         # v2: explicit saved aliases of device A, one archived
         raw, info = self.blob('V2 saved alias', 1)
         self.register(self.a['token'], raw, info)
