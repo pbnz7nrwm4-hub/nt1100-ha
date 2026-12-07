@@ -4,13 +4,16 @@ import os,re,sys,subprocess,pathlib
 root=pathlib.Path(__file__).resolve().parents[1]
 env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',PYTHONPATH=str(root/'nt1100_jazdy'))
 env.pop('SUPERVISOR_TOKEN',None)
+# One stage per line (R8.2.1): add a stage = add one line; the counts below are asserted against the real execution.
 stages=[
  ('r6',153,['-m','unittest','discover','-s','p1-candidate-tests/tests','-v']),
  ('actual-addon',1,['p1-candidate-tests/tests_actual_addon.py']),
  ('actual-r5',1,['p1-candidate-tests/tests_actual_r5.py']),
  ('r82-saved',30,['-m','unittest','discover','-s','p1-candidate-tests/tests_r82_saved','-v']),
- # repo = 358 (R8.2) + 23 test_r821_library_contract (R8.2.1 HA-C: real owner library, real listeners; one row per added suite, sum them on merge)
- ('repo',381,['-m','unittest','discover','-s','tests','-v']),
+ # repo = 358 (R8.2) + 36 (R8.2.1 HA-D) + 23 (R8.2.1 HA-C test_r821_library_contract); sum on merge
+ ('repo',417,['-m','unittest','discover','-s','tests','-v']),
+ ('r821-reroute',23,['-m','unittest','discover','-s','tests','-p','test_r821_reroute_*.py','-v']),
+ ('r821-disabled',13,['-m','unittest','discover','-s','tests','-p','test_r821_disabled_*.py','-v']),
 ]
 failed=False
 for name,count,args in stages:

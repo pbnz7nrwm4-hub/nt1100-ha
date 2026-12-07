@@ -692,10 +692,35 @@ class NavServerTest(unittest.TestCase):
         self.assertEqual(lst["routes"][0]["name"], "Do Zakopanego")
         self.assertEqual(lst["recent"][0]["name"], "Zakopane")
         # the screen asks for a detour from halfway
+        nv0 = srv.navapi.NAV
+
+        def pair(r):
+            out = []
+            for ext in ("json", "ntr"):
+                with open(nv0.route_path(r, ext), "rb") as f:
+                    out.append(f.read())
+            return out
+        orig_pair = pair(rid)
+        orig_row = next(x for x in nv0.index()["routes"] if x["id"] == rid)
+        hist0 = [x["rid"] for x in nv0.state.get("current_history", [])]
         code, s = self.jpost(self.iu + "/api/nav/reroute", {"id": rid, "lat": 50.004, "lon": 19.9, "heading": 0, "skip": True},
                              {"X-Klucz": KEY})
         self.assertEqual(code, 200, s)
-        self.assertEqual(s["id"], rid)
+        # R8.2.1 (decyzja D5): objazd to NOWA linia; stara asercja s["id"] == rid chroniła nadpisanie oryginału
+        self.assertNotEqual(s["id"], rid)
+        rr = s["id"]
+        self.assertEqual(pair(rid), orig_pair)                                     # oba pliki oryginału bez zmian
+        self.assertEqual(next(x for x in nv0.index()["routes"] if x["id"] == rid), orig_row)
+        new_row = next(x for x in nv0.index()["routes"] if x["id"] == rr)
+        self.assertEqual((new_row["zapisana"], new_row.get("library_technical")), (False, True))   # nowa linia: techniczna
+        self.assertEqual((new_row["parent_id"], new_row["parent_version"]), (rid, orig_row["version"]))
+        new_route = nv0.route(rr)
+        self.assertEqual((new_route["id"], new_route["version"]), (s["id"], s["version"]))
+        self.assertEqual(nv0.index()["current"], rr)                              # źródło było bieżące
+        self.assertEqual([x["rid"] for x in nv0.state["current_history"]][len(hist0):], [rr])   # history ref dokładnie raz
+        with open(nv0.route_path(rr, "ntr"), "rb") as f:
+            blob = f.read()
+        self.assertEqual(blob, nav.pack_ntr(new_route))   # NTR1 header id/version = odpowiedź
         last = FakeGraphHopper.calls[-1]
         # start = position, the next waypoint skipped, only the finish remains
         self.assertEqual(len(last["points"]), 2)
@@ -711,7 +736,8 @@ class NavServerTest(unittest.TestCase):
         self.assertEqual((a["new_km"], a["new_min"]), (2.2, 2))
         self.assertNotEqual(a["id"], rid)
         code, body, _ = self.req(self.pu + "/api/nav/routes")
-        self.assertEqual(json.loads(body)["current"], rid)          # not current until the rider takes it
+        self.assertEqual(json.loads(body)["current"], rr)           # alt does not take current; the reroute line stays current
+        self.assertEqual(pair(rid), orig_pair)
         code, a2 = self.jpost(self.iu + "/api/nav/alt", {"id": rid, "lat": 50.0, "lon": 19.9, "mode": "szybciej"},
                               {"X-Klucz": KEY})
         self.assertTrue(a2["ok"], a2)
@@ -762,11 +788,14 @@ class NavServerTest(unittest.TestCase):
         self.assertTrue(al["now_shape"].count(";") >= 1)
         self.assertNotIn("a1_id", al)
         code, body, _ = self.req(self.pu + "/api/nav/routes")
-        self.assertEqual(json.loads(body)["current"], rid)
+        self.assertEqual(json.loads(body)["current"], rr)
         # „objazd 1 km”: odcinek do ominięcia idzie do silnika jako obszar, a następne planowanie już go nie ma
         code, s = self.jpost(self.iu + "/api/nav/reroute", {"id": rid, "lat": 50.0, "lon": 19.9, "heading": 0, "avoid_km": 1},
                              {"X-Klucz": KEY})
         self.assertEqual(code, 200, s)
+        self.assertNotIn(s["id"], (rid, rr))                          # a non-current source: new line, current untouched
+        self.assertEqual(nv0.index()["current"], rr)
+        self.assertEqual(pair(rid), orig_pair)
         feats = (FakeGraphHopper.calls[-1]["custom_model"].get("areas") or {}).get("features") or []
         self.assertIn("objazd", [f["id"] for f in feats])
         self.jpost(self.pu + "/api/nav/plan", {"points": [{"lat": 50.0, "lon": 19.9}, {"lat": 50.009, "lon": 19.914}],
@@ -1002,11 +1031,14 @@ class NavServerTest(unittest.TestCase):
         self.assertIs(lst["→ Polna 3"]["zapisana"], False)
         self.assertIn(s["id"], [x["id"] for x in listing["library"]["sections"]["saved"]])
         self.assertIn(g["route"]["id"], [x["id"] for x in listing["library"]["sections"]["in_use"]])
-        # trasa zapisana z planera zostaje zapisana po objeździe (ponowne zapisanie tego samego id)
+        # R8.2.1: trasa zapisana z planera zostaje zapisana; ponowne użycie jej id przez store_route jest odmówione
         nv = srv.navapi.NAV
         rid = s["id"]
-        nv.store_route(nv.route(rid) if hasattr(nv, "route") else json.load(open(nv.route_path(rid, "json"))), make_current=False)
+        before = [open(nv.route_path(rid, e), "rb").read() for e in ("json", "ntr")]
+        with self.assertRaises(nav.RouteIdCollision):
+            nv.store_route(nv.route(rid), make_current=False)
         self.assertIs(next(x for x in nv.index()["routes"] if x["id"] == rid)["zapisana"], True)
+        self.assertEqual([open(nv.route_path(rid, e), "rb").read() for e in ("json", "ntr")], before)
         # starsza trasa bez pola = fałsz
         self.assertIs(srv.navapi.route_summary({"id": 1, "pts": [[0, 0], [0, 1]], "dist_m": 1000, "time_s": 60}, False)["zapisana"], False)
 
@@ -1554,10 +1586,14 @@ class NavServerTest(unittest.TestCase):
         # „Jedź tam”: postój dodany jako punkt po drodze bieżącej trasy
         code, j = self.jpost(self.pu + "/api/nav/via", {"lat": 50.0094, "lon": 19.907, "name": "Orlen"})
         self.assertEqual(code, 200, j)
-        self.assertEqual(j["route"]["id"], rid)
-        r = json.loads(self.req(self.pu + "/api/nav/route?id=%d" % rid)[1])
+        # R8.2.1: postój tworzy NOWĄ linię techniczną; oryginał zostaje bez Orlena i bez zmian
+        self.assertNotEqual(j["route"]["id"], rid)
+        vid = j["route"]["id"]
+        r = json.loads(self.req(self.pu + "/api/nav/route?id=%d" % vid)[1])
         self.assertIn("Orlen", [w["name"] for w in r["waypoints"]])
-        self.assertEqual(json.loads(self.req(self.pu + "/api/nav/routes")[1])["current"], rid)
+        self.assertNotIn("Orlen", [w["name"] for w in json.loads(self.req(self.pu + "/api/nav/route?id=%d" % rid)[1])["waypoints"]])
+        self.assertEqual(json.loads(self.req(self.pu + "/api/nav/routes")[1])["current"], vid)
+        self.assertEqual([x["rid"] for x in nv.state["current_history"]].count(vid), 1)
         # ekran też może poprosić o postój (z kluczem)
         code, j = self.jpost(self.iu + "/api/nav/via?klucz=" + KEY,
                              {"lat": 50.0002, "lon": 19.9, "plat": 50.0094, "plon": 19.907, "name": "Orlen"})

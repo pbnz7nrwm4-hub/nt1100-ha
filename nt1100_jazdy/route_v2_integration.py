@@ -260,10 +260,43 @@ class Integration:
                 if self.service.features is not None:
                     v['track_links']=[{**x,'source_integrity':'requires_track_read'} for x in s.get('track_links',{}).values()]
                 return v
-    def device_http(self,h,method,path,q,legacy_ping=None,legacy_admin=None):
+    @property
+    def disabled_healthy(self):
+        """R8.2.1: v2 is DELIBERATELY off (valid config with enabled=false) while the ledger is open and healthy.
+        A fault, a missing ledger or an invalid configuration is NOT this state (those keep 503)."""
+        return bool(self.service is not None and not self.fault and self.cfg.get('enabled') is False
+                    and not self.service._lease.closed)
+    def _disabled_ping(self,h,q,secure,legacy_admin,legacy_readonly):
+        """GET /api/nav/ping with a Bearer while enabled=false. READ-ONLY: no ledger write, no note_screen, no dev_seen,
+        no parcel, no token/capability. Fail closed on every doubt; never retried without the Bearer by the server.
+        valid bearer + normal profile + bound legacy device + valid legacy ADMIN credential -> legacy panel read, explicit
+        v2_status 'disabled', capabilities []. Any other VALID bearer (test/unbound/no legacy credential) -> minimal status."""
+        def deny(status,code):
+            h.close_connection=True;h.send(status,{'ok':False,'code':code});return True
+        try:
+            if not secure:return deny(403,'https_required')
+            if h.headers.get('Transfer-Encoding') or len(h.headers.get_all('Content-Length') or [])>1 or single(h.headers,'Content-Length') not in (None,'0'):
+                return deny(400,'bad_framing')
+            if len(h.headers.get_all('Authorization') or [])!=1:return deny(401,'unauthorized')
+            if len(h.headers.get_all('X-Klucz') or [])>1 or (h.headers.get('X-Klucz') and q.get('klucz')):return deny(400,'bad_request')
+            with self.service.ledger.lock:
+                s=self.service._load();dev=self.service._auth(s,h.headers.get('Authorization'),secure)
+                normal=self.service.profile(s,dev)=='normal'
+                legacy=next((k for k,v in self._bindings(s).items() if v==dev),None)
+        except WireError as e:return deny(e.status,e.code)
+        except (Invalid,Conflict,OSError,ValueError,TypeError,KeyError,AttributeError):return deny(503,'ledger_unavailable')
+        supplied=bool(h.headers.get('X-Klucz') or q.get('klucz'))
+        admin=bool(legacy_admin and legacy_admin(h,q))
+        if supplied and not admin:return deny(403,'legacy_credential_invalid')
+        if normal and legacy and admin and legacy_readonly:
+            return legacy_readonly(h,'/api/nav/ping',q)
+        h.send(200,{'ok':True,'api':2,'v2_status':'disabled','capabilities':[]});return True
+    def device_http(self,h,method,path,q,legacy_ping=None,legacy_admin=None,legacy_readonly=None):
         bearer_ping=path=='/api/nav/ping' and bool(h.headers.get('Authorization'))
         if not (path.startswith(PREFIX) or bearer_ping):return False
         secure=secure_transport(h,self.cfg)
+        if bearer_ping and method=='GET' and self.disabled_healthy:
+            return self._disabled_ping(h,q,secure,legacy_admin,legacy_readonly)
         # Preserve panel fields ONLY when both credentials are valid. No bearer access to legacy private data.
         if bearer_ping and method=='GET' and self.enabled and secure and legacy_ping and legacy_admin and legacy_admin(h,q):
             try:

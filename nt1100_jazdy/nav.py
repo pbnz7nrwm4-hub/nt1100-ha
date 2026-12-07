@@ -19,6 +19,7 @@ trasy.json (lista), mapa/ (kwadraty), ekran/ (dziennik), cele.json.
 import binascii
 import concurrent.futures
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -847,6 +848,22 @@ def effective_saved(row):
 
 
 DETACHED_MAX = 2000      # observable, bounded growth while physical deletion is disabled (R8.2)
+ROUTES_MAX = 20000       # R8.2.1: explicit refusal (never pruning) when the legacy index would exceed this
+ROUTE_ID_MAX = 0xffffffff  # NTR1 legacy id is uint32
+
+
+class StaleRoute(RuntimeError):
+    """R8.2.1: the source route (or `current`) changed while a derived line was being planned. HTTP 409 stale_route."""
+    code = "stale_route"
+
+
+class RouteIdCollision(ValueError):
+    """R8.2.1: an explicit id already names a stored route (or orphan files). store_route is not an update operation."""
+
+
+class RouteCapacity(RuntimeError):
+    """R8.2.1: numbering or capacity exhausted; nothing is written, nothing is pruned. HTTP 503 capacity_exhausted."""
+    code = "capacity_exhausted"
 
 
 class Nav:
@@ -1083,19 +1100,50 @@ class Nav:
             self.save_index(idx)
             return True
 
-    def store_route(self, route, make_current=True, zapisana=None):
+    def _allocate_rid(self, idx):
+        """Next free numeric id: above every indexed id, the index counter and every id reserved by the legacy
+        session ledger, never an id whose files already exist (orphans are protected). Raises RouteCapacity."""
+        if len(idx["routes"]) >= ROUTES_MAX:
+            raise RouteCapacity("limit tras (%d) wymaga inwentaryzacji; nic nie usunięto" % ROUTES_MAX)
+        floor = max([r["id"] for r in idx["routes"]] or [0]) + 1
+        reserved = int(getattr(self.legacy_sessions, "max_rid", 0) or 0) + 1
+        rid = max(int(idx.get("next_id") or 1), floor, reserved)
+        while os.path.exists(self.route_path(rid, "json")) or os.path.exists(self.route_path(rid, "ntr")):
+            rid += 1
+        if rid > ROUTE_ID_MAX:
+            raise RouteCapacity("wyczerpana numeracja tras (uint32)")
+        return rid
+
+    def store_route(self, route, make_current=True, zapisana=None, *, replace=False):
         """Zapisuje trasę (json + ntr) i oznacza jako bieżącą dla ekranu.
         1.7.12: zapisana=True tylko dla trasy zapisanej z planera (/api/nav/send); wynik liczenia (tablet, podgląd, test) ma false.
-        zapisana=None zostawia to, co trasa już ma (ponowne zapisanie tej samej trasy po objeździe nie zmienia pola)."""
+        zapisana=None zostawia to, co trasa już ma.
+        R8.2.1: to NIE jest operacja aktualizacji. Trasa bez `id` dostaje nowy numer; jawny `id`, który już istnieje
+        w indeksie albo ma pliki, kończy się RouteIdCollision (oryginał, jego JSON/NTR i metadane zostają nietknięte).
+        `replace=True` jest jawną, rzadką operacją (odtwarzanie własnego, zarezerwowanego id przez dziennik sesji;
+        nowa wersja tej samej trasy): nigdy nie jest używana przez objazd/via i zachowuje wszystkie metadane
+        biblioteki istniejącego wiersza (zapisana/library_*)."""
         with self.lock:
+            idx = self.index()
+            rid = route.get("id")
+            old_entry = None
+            if rid:
+                if type(rid) is not int or not 0 < rid <= ROUTE_ID_MAX:
+                    raise ValueError("niepoprawny numer trasy")
+                old_entry = next((r for r in idx["routes"] if r["id"] == rid), None)
+                has_files = os.path.exists(self.route_path(rid, "json")) or os.path.exists(self.route_path(rid, "ntr"))
+                if not replace and (old_entry is not None or has_files):
+                    raise RouteIdCollision("trasa %d już istnieje" % rid)
+                if old_entry is None and len(idx["routes"]) >= ROUTES_MAX:
+                    raise RouteCapacity("limit tras (%d) wymaga inwentaryzacji; nic nie usunięto" % ROUTES_MAX)
+            else:
+                rid = self._allocate_rid(idx)
             if zapisana is not None:
                 route["zapisana"] = bool(zapisana)
-            idx = self.index()
-            rid = route.get("id") or idx["next_id"]
-            idx["next_id"] = max(idx["next_id"], rid + 1)
+            idx["next_id"] = max(int(idx.get("next_id") or 1), rid + 1)
             route["id"] = rid
             # P1: preserve legacy uint32 version semantics without same-second collisions.
-            previous = next((r.get("version") or 0 for r in idx["routes"] if r["id"] == rid), 0)
+            previous = (old_entry.get("version") or 0) if old_entry else 0
             route["version"] = max(int(time.time()), int(previous) + 1)
             if route["version"] > 0xffffffff:
                 raise ValueError("legacy route version exhausted")
@@ -1108,9 +1156,12 @@ class Nav:
                      "created": route["created"], "version": route["version"], "source": route.get("source"),
                      "curvy": route.get("curvy"), "waypoints": len(route.get("waypoints") or []),
                      "zapisana": bool(route.get("zapisana"))}
-            old_entry = next((r for r in idx["routes"] if r["id"] == rid), None)
+            if route.get("parent_id") is not None:
+                entry["parent_id"] = route["parent_id"]
+                entry["parent_version"] = route.get("parent_version")
             if old_entry:
-                for flag in ("library_archived", "library_technical"):
+                for flag in ("library_archived", "library_technical", "library_user_saved", "library_meta_version",
+                             "library_inventory"):
                     if flag in old_entry:
                         entry[flag] = old_entry[flag]
             elif entry["zapisana"] is False:
@@ -1120,6 +1171,67 @@ class Nav:
                 idx["current"] = rid
             self.save_index(idx)
         return rid
+
+    # ---- R8.2.1: derived lines (reroute, via) never overwrite their source
+    def _pair_sha(self, rid):
+        out = []
+        for ext in ("json", "ntr"):
+            try:
+                with open(self.route_path(rid, ext), "rb") as f:
+                    out.append(hashlib.sha256(f.read()).hexdigest())
+            except OSError:
+                out.append(None)
+        return tuple(out)
+
+    def source_snapshot(self, rid=None):
+        """Under nav.lock: the source route, its index row version, SHA of both files and the current pointer.
+        rid=None = no source (via without a current route)."""
+        with self.lock:
+            idx = self.index()
+            snap = {"rid": rid, "current": idx.get("current"), "route": None, "version": None, "sha": None}
+            if rid is not None:
+                row = next((r for r in idx["routes"] if r["id"] == rid), None)
+                route = self.route(rid)
+                if row is None or not route:
+                    raise RuntimeError("brak trasy")
+                snap.update(route=route, version=row.get("version"), sha=self._pair_sha(rid))
+            return snap
+
+    def commit_derived(self, snap, new, *, take_current, lineage=True):
+        """Stores `new` (a freshly planned geometry) as a NEW technical line derived from snap['rid'].
+        Re-validates under nav.lock: when the line would become current and the source or `current` changed since
+        the snapshot, nothing is written and StaleRoute (409 stale_route) is raised. Without take_current a changed
+        source/current only means a technical line that does not touch `current`.
+        The source (id, version, both files, index metadata) is never written. The new line does not inherit
+        zapisana/library_* flags, carries parent_id/parent_version (+ ride session) and, when it becomes current,
+        gets exactly one history reference. Not exactly-once across a lost response (old contract has no request id)."""
+        with self.lock:
+            idx = self.index()
+            src = snap["rid"]
+            if take_current:
+                if idx.get("current") != snap["current"]:
+                    raise StaleRoute("bieżąca trasa zmieniona w trakcie liczenia")
+                if src is not None:
+                    row = next((r for r in idx["routes"] if r["id"] == src), None)
+                    if row is None or row.get("version") != snap["version"] or self._pair_sha(src) != snap["sha"]:
+                        raise StaleRoute("trasa źródłowa zmieniona w trakcie liczenia")
+            for k in ("id", "version", "created", "zapisana"):
+                new.pop(k, None)
+            if src is not None and lineage:
+                new["parent_id"] = src
+                new["parent_version"] = snap["version"]
+                sid = self.legacy_sessions.session_of(src) if self.legacy_sessions is not None else None
+                if sid:
+                    new["parent_session"] = sid
+            rid = self.store_route(new, make_current=take_current, zapisana=False)
+            if take_current:
+                self.note_current(rid)
+            if src is not None and lineage and self.legacy_sessions is not None:
+                try:
+                    self.legacy_sessions.adopt_line(src, rid, new["version"])
+                except Exception as e:                      # noqa: BLE001 - never fail a stored route on bookkeeping
+                    LOG("sesja jazdy: nie dopisano linii", rid, type(e).__name__)
+            return rid
 
     def delete_route(self, rid, *, physical_deletion_approved=False):
         """R8.2: physical deletion is disabled for every caller. The two former automatic callers use
@@ -1864,10 +1976,11 @@ class Nav:
 
     def reroute(self, rid, lat, lon, heading=None, skip_waypoint=False, avoid_km=None):
         """Nowa trasa z pozycji do pozostałych punktów bieżącej trasy
-        (po zjeździe, objazd następnych km, pominięcie punktu)."""
-        route = self.route(rid)
-        if not route:
-            raise RuntimeError("brak trasy")
+        (po zjeździe, objazd następnych km, pominięcie punktu).
+        R8.2.1: wynik to NOWA linia (nowy techniczny numer, rodzic = rid); źródło zostaje nietknięte. Bieżącą staje się
+        tylko wtedy, gdy źródło było bieżące i nic się nie zmieniło w trakcie liczenia (inaczej StaleRoute)."""
+        snap = self.source_snapshot(rid)               # nav.lock tylko na chwilę; liczenie bez blokady
+        route = snap["route"]
         pts = route["pts"]
         i, _ = nearest_index(pts, (lat, lon))
         remaining = [w for w in route.get("waypoints", []) if w["idx"] > i + 5]
@@ -1903,12 +2016,8 @@ class Nav:
         if not routes:
             raise RuntimeError(errors.get(variant) or "silnik nie policzył objazdu")
         new = routes[0]
-        new["id"] = rid
-        new["created"] = route.get("created")
-        new["zapisana"] = bool(route.get("zapisana"))
-        new["parent_version"] = route.get("version")
         new["weather"] = route.get("weather") or []
-        self.store_route(new, make_current=(self.index().get("current") == rid))
+        self.commit_derived(snap, new, take_current=(snap["current"] == rid))
         return new
 
     ALT_MODES = ("kreto", "mniej", "szybciej", "inaczej", "korek")
@@ -1917,9 +2026,8 @@ class Nav:
         """1.5.46 („Inna trasa” z ekranu z internetem, Adrian 8.11/9.11): ta sama reszta drogi inaczej –
         bardziej kręto, mniej kręto, szybciej (z korkami TomToma) albo inną drogą (alternatywa silnika).
         Nowa trasa jest zapisana, ale NIE bieżąca: ekran pokazuje porównanie, a „Jedź” wybiera ją (/api/nav/use)."""
-        route = self.route(rid)
-        if not route:
-            raise RuntimeError("brak trasy")
+        snap = self.source_snapshot(rid)
+        route = snap["route"]
         if mode not in self.ALT_MODES:
             raise RuntimeError("nieznany sposób: %s" % mode)
         pts, cum = route["pts"], route["cum"]
@@ -1990,7 +2098,7 @@ class Nav:
             except Exception as e:
                 log("inna trasa: korki nieudane:", e)
         new["alt_of"] = rid
-        nid = self.store_route(new, make_current=False)
+        nid = self.commit_derived(snap, new, take_current=False)
 
         def side(km, s_, tr, curvy):
             return {"km": round(km / 1000.0, 1), "min": int(round(s_ / 60.0)),
@@ -2102,9 +2210,15 @@ class Nav:
     def via_place(self, lat, lon, place, heading=None):
         """Zjazd do miejsca (stacja, jedzenie): gdy motocykl jest na bieżącej
         trasie, dojazd do miejsca i powrót na trasę ~300 m dalej, reszta planu
-        bez zmian; inaczej nowa trasa z pozycji do miejsca. Zapisuje jako bieżącą."""
-        cur = self.index().get("current")
-        route = self.route(cur) if cur else None
+        bez zmian; inaczej nowa trasa z pozycji do miejsca. Zapisuje jako bieżącą.
+        R8.2.1: zawsze NOWY techniczny numer (źródło nietknięte); history ref dopisuje helper (raz)."""
+        with self.lock:
+            cur = self.index().get("current")
+            try:
+                snap = self.source_snapshot(cur) if cur else self.source_snapshot(None)
+            except RuntimeError:                        # current wskazuje na brakujące pliki: nie ma źródła
+                snap = self.source_snapshot(None)
+        route = snap["route"]
         target = (float(place["lat"]), float(place["lon"]))
         name = (place.get("name") or "postój")[:30]
         if route and route.get("pts"):
@@ -2135,13 +2249,9 @@ class Nav:
                         wps.append({"lat": p[0], "lon": p[1], "name": w.get("name") or "", "kind": w.get("kind", 1)})
                 new = self.build_route(head + tail, route.get("name") or "Trasa", route.get("source") or "silnik", instr,
                                        wps, None, route.get("variant"), True)
-                new["id"] = cur
-                new["created"] = route.get("created")
-                new["zapisana"] = bool(route.get("zapisana"))
-                new["parent_version"] = route.get("version")
                 new["avoid"] = route.get("avoid")
                 new["points"] = route.get("points")
-                self.store_route(new, True)
+                self.commit_derived(snap, new, take_current=True)
                 return new
         s = self.settings()
         routes, errors = self.plan([{"lat": lat, "lon": lon, "name": "pozycja"},
@@ -2149,7 +2259,7 @@ class Nav:
                                    [s["go_variant"]], self.avoid_default(s), "→ " + name, heading=heading, with_weather=True)
         if not routes:
             raise RuntimeError(errors.get(s["go_variant"]) or "silnik tras nie odpowiedział")
-        rid = self.store_route(routes[0], True)
+        rid = self.commit_derived(snap, routes[0], take_current=True, lineage=False)
         return self.route(rid)
 
     # ---- szukanie i cel z linku
