@@ -34,6 +34,7 @@ import xml.etree.ElementTree as ET
 import adresy
 import graf
 import ntt
+import traffic_budget
 
 VERSION_NTR = 1
 # 1.5.32: kod wariantu w .ntr (bajt po wersji w nagłówku = wariant trasy, bajt po „kind” przystanku = wariant odcinka
@@ -157,6 +158,60 @@ def http_json(url, data=None, headers=None, timeout=25):
 
 
 # ---------------------------------------------------------------- korki z dwóch źródeł (1.7.8)
+# 1.8.3 (D6-1): jeden budżet prób HTTP do dostawców ruchu. Tryb zarządzany włącza dopiero plik właściciela
+# <dane>/traffic_budget.json (limity wyłącznie stamtąd, żadnych domyślnych kwot); bez pliku działa tryb dotychczasowy
+# (legacy: tylko licznik w nawigacja.json). Baza <dane>/traffic_budget.db jest jedna dla wspólnego konta.
+BUDGET_CONFIG = "traffic_budget.json"
+BUDGET_DB = "traffic_budget.db"
+_TL = threading.local()   # status korków bieżącego incidents_along (dostawcy bez odpowiedzi)
+
+
+class TrafficBlocked(RuntimeError):
+    """Budżet nie dał zgody na próbę HTTP (albo nie da się go sprawdzić) – zero połączeń."""
+
+    def __init__(self, provider, reason):
+        super().__init__("%s: zablokowane (%s)" % (provider, reason))
+        self.provider, self.reason = provider, reason
+
+
+def safe_err(e):
+    """Opis błędu bez adresu i klucza (URL z kluczem nie trafia do logów ani do odpowiedzi)."""
+    if isinstance(e, TrafficBlocked):
+        return "zablokowane (%s)" % e.reason
+    if isinstance(e, urllib.error.HTTPError):
+        return "HTTP %s" % e.code
+    return type(e).__name__
+
+
+def load_budget(data):
+    """-> (None, None) legacy (brak pliku konfiguracji) | (TrafficBudget, None) | (None, powód) gdy konfiguracja jest, ale zła."""
+    if not data:
+        return None, None
+    cfg = os.path.join(data, BUDGET_CONFIG)
+    if not os.path.lexists(cfg):
+        return None, None
+    try:
+        with open(cfg, encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict) or not raw:
+            return None, "policy_invalid"
+        limits = {}
+        for prov, v in raw.items():
+            if not isinstance(v, dict) or not set(v) <= {"account", "monthly", "daily", "incidents_monthly", "routing_monthly"}:
+                return None, "policy_invalid"
+            limits[prov] = traffic_budget.Limit(**v)
+        return traffic_budget.TrafficBudget(os.path.join(data, BUDGET_DB), limits, clock=lambda: time.time()), None
+    except (OSError, ValueError, TypeError):
+        return None, "policy_invalid"
+
+
+def traffic_budget_init(data):
+    """Jawne, jednorazowe założenie pustej bazy budżetu (zerowy start tylko przed pierwszym użyciem okresu albo po
+    uzgodnieniu dotychczasowych wywołań). Nigdy automatycznie; istniejącej bazy nie rusza (FileExistsError)."""
+    b, bad = load_budget(data)
+    if b is None:
+        raise ValueError(bad or "brak pliku konfiguracji budżetu")
+    b.initialize_empty()
 
 HERE_CAT = {"accident": 1, "roadClosure": 8, "construction": 9, "plannedEvent": 9, "laneRestriction": 7,
             "disabledVehicle": 14, "congestion": 6}
@@ -897,7 +952,11 @@ class Nav:
             rid = route.get("id") or idx["next_id"]
             idx["next_id"] = max(idx["next_id"], rid + 1)
             route["id"] = rid
-            route["version"] = int(time.time())
+            # P1: preserve legacy uint32 version semantics without same-second collisions.
+            previous = next((r.get("version") or 0 for r in idx["routes"] if r["id"] == rid), 0)
+            route["version"] = max(int(time.time()), int(previous) + 1)
+            if route["version"] > 0xffffffff:
+                raise ValueError("legacy route version exhausted")
             route.setdefault("created", route["version"])
             self._write(self.route_path(rid, "json"), route)
             with open(self.route_path(rid, "ntr"), "wb") as f:
@@ -2178,25 +2237,54 @@ class Nav:
         end = i
         while end < len(pts) - 1 and cum[end] - cum[i] < ahead_m:
             end += 1
-        while a < end:
-            b = a
-            while b < end and cum[b] - cum[a] < 60000:
-                b += 1
-            got, t = self._incidents_chunk(s, pts, cum, i, a, b)
-            incidents += got
-            total += t
-            a = b
+        status = {"missing": {}}   # dostawca -> powód braku odpowiedzi (kod, bez sekretów)
+        prev = getattr(_TL, "status", None)
+        _TL.status = status
+        try:
+            while a < end:
+                b = a
+                while b < end and cum[b] - cum[a] < 60000:
+                    b += 1
+                got, t = self._incidents_chunk(s, pts, cum, i, a, b)
+                incidents += got
+                total += t
+                a = b
+        finally:
+            _TL.status = prev
         incidents.sort(key=lambda x: x["idx"])
         closed = [x for x in incidents if x.get("closed")]
+        # partial: któryś skonfigurowany dostawca nie odpowiedział (budżet, błąd, timeout) – to NIE jest „brak korków”
         return {"delay_s": total, "incidents": (closed + [x for x in incidents if not x.get("closed")])[:10],
-                "closed": len(closed), "t": int(time.time())}
+                "closed": len(closed), "t": int(time.time()),
+                "partial": bool(status["missing"]), "missing": dict(status["missing"])}
 
     def has_traffic(self):
         s = self.settings()
         return bool(s["tomtom_key"] or s["here_key"])
 
+    def traffic_managed(self):
+        """Tryb zarządzany (jest plik konfiguracji budżetu) – wtedy klucze dostawców zostają tylko w dodatku."""
+        b, bad = load_budget(getattr(self, "data", None))
+        return b is not None or bad is not None
+
+    def _provider_json(self, provider, kind, url, timeout):
+        """JEDYNE miejsce wywołania dostawcy ruchu/ETA: rezerwacja budżetu bezpośrednio przed faktycznym requestem
+        (każda próba, nie cache hit; błąd i timeout nie zwracają rezerwacji). Tryb zarządzany: brak polityki, bazy,
+        niespójność, odmowa, cofnięcie zegara = TrafficBlocked, zero połączeń."""
+        b, bad = load_budget(getattr(self, "data", None))
+        if bad:
+            raise TrafficBlocked(provider, bad)
+        if b is not None:
+            r = b.reserve(provider, kind)
+            if not r.allowed:
+                raise TrafficBlocked(provider, r.reason)
+        return http_json(url, timeout=timeout)
+
     def count_traffic(self, source):
-        """Licznik zapytań o korki w bieżącym miesiącu (TomTom / HERE) – Stacja pokazuje go w Stanie usług."""
+        """Licznik zapytań o korki w bieżącym miesiącu (TomTom / HERE) – Stacja pokazuje go w Stanie usług.
+        Tryb zarządzany: jedynym licznikiem jest baza budżetu (nie prowadzimy drugiego)."""
+        if self.traffic_managed():
+            return
         month = time.strftime("%Y-%m", time.gmtime())
         with self.lock:
             u = dict(self.state.get("traffic_usage") or {})
@@ -2206,6 +2294,22 @@ class Nav:
         self.save_state(traffic_usage=u)
 
     def traffic_usage(self):
+        b, bad = load_budget(getattr(self, "data", None))
+        if b is not None or bad is not None:
+            out = {"month": time.strftime("%Y-%m", time.gmtime()), "tomtom": 0, "here": 0, "zarzadzany": True}
+            try:
+                import sqlite3
+                c = sqlite3.connect(b.path.as_uri() + "?mode=ro", uri=True, timeout=5)
+                try:
+                    for prov, lim in b.limits.items():
+                        r = c.execute("SELECT n FROM usage WHERE provider=? AND account=? AND period=? AND kind='total'",
+                                      (prov, lim.account, out["month"])).fetchone()
+                        out[prov] = int(r[0]) if r else 0
+                finally:
+                    c.close()
+            except Exception:   # noqa: BLE001 – brak bazy: zużycie nieznane (nie udajemy zera)
+                out["niedostepny"] = True
+            return out
         u = dict(self.state.get("traffic_usage") or {})
         if u.get("month") != time.strftime("%Y-%m", time.gmtime()):
             return {"month": time.strftime("%Y-%m", time.gmtime()), "tomtom": 0, "here": 0}
@@ -2220,27 +2324,40 @@ class Nav:
             jobs.append(("here", self._here_chunk))
         if not jobs:
             return [], 0
-        results, errors = [], []
+        results, errors, missing = [], [], {}
 
         def run(name, fn):
             try:
                 self.count_traffic(name)
             except OSError as e:   # licznik nie może zablokować korków
-                log("korki: licznik:", e)
+                log("korki: licznik:", safe_err(e))
             try:
-                results.append(fn(s, pts, cum, i, a, j))
+                results.append((name, fn(s, pts, cum, i, a, j)))
+            except TrafficBlocked as e:   # budżet: ten dostawca nie ma zgody, drugi może działać
+                missing[name] = e.reason
+                errors.append("%s: %s" % (name, safe_err(e)))
             except Exception as e:   # noqa: BLE001 – drugie źródło zostaje
-                errors.append("%s: %s" % (name, e))
+                missing[name] = "error"
+                errors.append("%s: %s" % (name, safe_err(e)))
         threads = [threading.Thread(target=run, args=job, daemon=True) for job in jobs]
         for t in threads:
             t.start()
         for t in threads:
             t.join(20)
+        got = {n for n, _ in results}
+        for name, _ in jobs:
+            if name not in got and name not in missing:
+                missing[name] = "timeout"
+        st = getattr(_TL, "status", None)
+        if st is not None:
+            st["missing"].update(missing)
         if not results:
+            if missing and all(r not in ("error", "timeout") for r in missing.values()):
+                raise TrafficBlocked(",".join(sorted(missing)), "/".join(sorted(set(missing.values()))))
             raise RuntimeError("; ".join(errors) or "korki: brak odpowiedzi")
         for e in errors:
             log("korki:", e)
-        return merge_incidents(results)
+        return merge_incidents([r for _, r in results])
 
     def _here_chunk(self, s, pts, cum, i, a, j):
         """HERE Traffic v7 (zdarzenia z kształtem). HERE nie podaje opóźnienia w sekundach – zostaje 0, waga z criticality."""
@@ -2249,7 +2366,7 @@ class Nav:
         lons = [p[1] for p in seg]
         box = "%.4f,%.4f,%.4f,%.4f" % (min(lons) - 0.01, min(lats) - 0.01, max(lons) + 0.01, max(lats) + 0.01)
         q = urllib.parse.urlencode({"in": "bbox:" + box, "locationReferencing": "shape", "lang": "pl-PL", "apiKey": s["here_key"]})
-        res = http_json("https://data.traffic.hereapi.com/v7/incidents?" + q, timeout=15)
+        res = self._provider_json("here", "incidents", "https://data.traffic.hereapi.com/v7/incidents?" + q, 15)
         return parse_here(res, pts, cum, i, a, j), 0
 
     def _tomtom_chunk(self, s, pts, cum, i, a, j):
@@ -2260,7 +2377,7 @@ class Nav:
         q = urllib.parse.urlencode({"key": s["tomtom_key"], "bbox": bbox, "language": "pl-PL",
                                     "fields": "{incidents{geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,delay,length,events{description}}}}",
                                     "timeValidityFilter": "present"})
-        res = http_json("https://api.tomtom.com/traffic/services/5/incidentDetails?" + q, timeout=15)
+        res = self._provider_json("tomtom", "incidents", "https://api.tomtom.com/traffic/services/5/incidentDetails?" + q, 15)
         incidents = []
         total = 0
         for inc in res.get("incidents", []):

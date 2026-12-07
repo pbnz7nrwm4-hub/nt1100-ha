@@ -1,0 +1,75 @@
+{
+  "encoding": "lat/lon int32 little-endian; full point record <iiIH",
+  "provenance": "synthetic, generated without real travel data",
+  "schema": 1,
+  "vectors": [
+    {
+      "axis_sha256": "fdbc55851012dd1c1085e4f0b27483b9fa3781a6ccf6682defeabb114a115cec",
+      "blob_sha256": "47c4b00b26d5d1b83cbf88f5c47272a71303278874a541e964c65627ac8c88ae",
+      "distance_m": 21918,
+      "file": "demo.ntr",
+      "geometry_sha256": "0eca03d4953e4b43ccd85458c1941af7dd54f1911dd61a6e708abb7f98b392dc",
+      "goal": [
+        -39877360,
+        -139958099
+      ],
+      "legacy_id": 0,
+      "legacy_version": 1,
+      "points": 1023,
+      "start": [
+        -40000000,
+        -140000000
+      ],
+      "time_known": true,
+      "time_s_quantized": 1480,
+      "time_saturated": false,
+      "variant": 0,
+      "waypoints": [
+        {
+          "idx": 509,
+          "kind": 1,
+          "leg": 0
+        },
+        {
+          "idx": 1022,
+          "kind": 2,
+          "leg": 0
+        }
+      ]
+    },
+    {
+      "axis_sha256": "d146d03be486160484d6015ccad8255b1f3d53997abf5ea22a8e440c68810525",
+      "blob_sha256": "cb5fe1c712aa4e266b1ab10b5661a063fc4aa782637f59611188fed1385ce440",
+      "distance_m": 1997,
+      "file": "trasa.ntr",
+      "geometry_sha256": "881128bfa847873da3e89ced7098dcec7d69742a08dc5e930fe628cba0d7402c",
+      "goal": [
+        -40988000,
+        -140995901
+      ],
+      "legacy_id": 5,
+      "legacy_version": 777,
+      "points": 101,
+      "start": [
+        -41000000,
+        -141000000
+      ],
+      "time_known": true,
+      "time_s_quantized": 110,
+      "time_saturated": false,
+      "variant": 5,
+      "waypoints": [
+        {
+          "idx": 26,
+          "kind": 1,
+          "leg": 3
+        },
+        {
+          "idx": 100,
+          "kind": 2,
+          "leg": 1
+        }
+      ]
+    }
+  ]
+}

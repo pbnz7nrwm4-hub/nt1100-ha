@@ -46,6 +46,20 @@ z encjami (MQTT), pogoda na trasie, przebieg i serwis oraz powiadomienie po każ
 
 Więcej objawów i przyczyn: `docs/problemy.md` w repozytorium.
 
+## Budżet połączeń ruchu (1.8.3, tryb zarządzany – opcjonalny)
+
+Bez zmian nic się nie dzieje: dopóki nie ma pliku `traffic_budget.json` w prywatnym folderze danych dodatku (`/data`),
+korki działają jak dotąd (sam licznik). Gdy właściciel założy ten plik, każda próba zapytania do TomTom/HERE
+(kawałek trasy, ponowienie; nie odpowiedź z pamięci podręcznej) najpierw rezerwuje miejsce w jednej bazie `traffic_budget.db`.
+Limity są **wyłącznie z tego pliku** (żadnych kwot domyślnych), np.
+`{"tomtom": {"account": "konto-a", "monthly": N, "daily": N, "incidents_monthly": N}, "here": {"account": "konto-b", "monthly": N}}`
+(N wpisuje właściciel po sprawdzeniu umowy z dostawcą; doby i miesiące w UTC).
+Brak polityki lub bazy, uszkodzenie, zmiana polityki, cofnięcie zegara albo wyczerpany limit = zero połączeń do tego dostawcy;
+drugi dostawca działa dalej, a odpowiedź ma `partial: true` (to nie jest „brak korków”). Baza nie powstaje sama:
+pierwszy raz zakłada ją jawnie właściciel (`python3 -c "import nav; nav.traffic_budget_init('/data')"` w katalogu `/app`),
+zerowy start jest poprawny tylko przed pierwszym użyciem okresu rozliczeniowego. W trybie zarządzanym Stacja nie dostaje
+kluczy TomTom/HERE z dodatku. Ważne: nie ustawiaj tych samych kluczy w Stacji/aplikacji (osobne liczniki dla tego samego konta).
+
 ## „Najszybciej”: kara za dystans 30 s/km (1.8.2)
 Decyzja Adriana 30.11 po pomiarze (Bieruń→Wrocław/Łódź): przy 70 s/km silnik wybierał trasy krótsze o 14–18 km, ale wolniejsze o 10–18 min. Teraz `distance_influence` dla „szybko” to 30 (`nav.DI_SZYBKO`, ten sam w `graf.py`, `silnik-tras/siec.py` i w rdzeniu telefonu/ekranu). „Kręto” i „Bardzo kręto” bez zmian (ok. 31). Sieć skrótów na karcie ekranu (`siec.py`) liczy teraz tak samo, więc wymaga przebudowy mapy, żeby ekran zgadzał się z dodatkiem.
 

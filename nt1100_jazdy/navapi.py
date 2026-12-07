@@ -30,9 +30,13 @@ import urllib.parse
 import graf
 import nav
 import ntt
+from route_v2_integration import Integration, protected_legacy, OWNER
+from route_v2 import CAPABILITIES, PREFIX, WireError
+from route_integrity import Invalid, Conflict
 
 SRV = None
 NAV = None
+P1 = None
 PLANS = {}  # token -> (czas, lista tras) z ostatnich planowań
 HOME_ENTITY_RE = re.compile(r"(cover|button|switch|lock)\.[a-z0-9_]+")
 CALENDAR_ENTITY_RE = re.compile(r"calendar\.[a-z0-9_]+")
@@ -48,9 +52,10 @@ def gpx_disposition(name):
     return 'attachment; filename="%s.gpx"; filename*=UTF-8\'\'%s.gpx' % (ascii_fn, urllib.parse.quote(fn))
 
 def init(server):
-    global SRV, NAV
+    global SRV, NAV, P1
     SRV = server
     NAV = nav.Nav(server.SHARE, server.DATA, lambda: server.settings().get("nav") or {}, server.log)
+    P1 = Integration(NAV, server.DATA, nav.pack_ntr, server.log, track_root=server.RIDES)
     threading.Thread(target=map_loop, daemon=True).start()
     threading.Thread(target=drive_loop, daemon=True).start()
     return NAV
@@ -246,6 +251,11 @@ def drive_check(now=None):
     delay = sum(x["delay_s"] for x in big)
     zamk = any(x.get("closed") for x in big)
     hhmm = time.strftime("%H:%M", time.localtime(now))
+    if tr.get("partial") and delay < NAV.settings()["car_alert_min"] * 60 and not zamk:
+        # D6-1: nie wszystkie źródła odpowiedziały (budżet/błąd) – to nie jest „bez korków”
+        drive_set(status="%s: korki – odpowiedziała tylko część źródeł (brak: %s), nie wiem, czy trasa jest wolna"
+                  % (hhmm, ", ".join(sorted(tr.get("missing") or {}))))
+        return "czesciowe"
     if delay < NAV.settings()["car_alert_min"] * 60 and not zamk:
         drive_set(status="%s: bez korków na trasie przed Tobą" % hhmm + (" (opóźnienie %d min)" % round(delay / 60) if delay >= 60 else ""))
         return "ok"
@@ -494,6 +504,42 @@ def route_summary(r, with_pts=True, full=False):
     return out
 
 
+# P1 hooks: v2 device protocol and owner API remain disabled until explicit config.
+def route_v2_device(h, method, path, q):
+    if not (path.startswith(PREFIX) or path == "/api/nav/ping" and h.headers.get("Authorization")):
+        return False
+    if P1 is None:
+        h.close_connection = True
+        return h.send(503, {"ok": False, "code": "v2_unavailable"}) or True
+    return P1.device_http(h, method, path, q, screen_get, lambda a,b: screen_rola(a,b) == "admin")
+
+
+def route_v2_owner(h, method, path):
+    if not path.startswith(OWNER):
+        return False
+    if P1 is None:
+        h.close_connection = True
+        return h.send(503, {"ok": False, "code": "v2_unavailable"}) or True
+    return P1.owner_request(h, method, path)
+
+
+def p1_bound(dev):
+    return P1.bound(dev) if P1 is not None else None
+
+
+def p1_saved(rid, to=None):
+    # Explicit save already committed to legacy storage. This never mutates current.
+    if P1 is not None and P1.enabled and not (to and p1_bound(to)):
+        P1.capture(rid)
+
+
+def p1_partial(h, rid, exc):
+    # A legacy save and v2 ledger are separate stores; report partial success, never retry silently.
+    status = exc.status if isinstance(exc, WireError) else 503
+    code = exc.code if isinstance(exc, WireError) else "ledger_unavailable"
+    return h.send(status, {"ok": False, "code": code, "id": rid, "legacy_saved": True}) or True
+
+
 PREVIEW_IDS = []
 
 
@@ -533,11 +579,12 @@ def goto(text, variant=None, name=None, dest=None, avoid=None, via=None, start=N
     rid = NAV.store_route(routes[0], not preview)
     if preview:
         # podglądy wariantów nie zapełniają listy tras: trzymamy ostatnie 40
-        PREVIEW_IDS.append(rid)
-        while len(PREVIEW_IDS) > 40:
-            old = PREVIEW_IDS.pop(0)
-            if NAV.index().get("current") != old:
-                NAV.delete_route(old)
+        with NAV.lock:
+            PREVIEW_IDS.append(rid)
+            while len(PREVIEW_IDS) > 40:
+                old = PREVIEW_IDS.pop(0)
+                if not protected_legacy(NAV, old):
+                    NAV.delete_route(old)
     if not preview:
         NAV.note_current(rid)
         add_recent(place)
@@ -890,8 +937,12 @@ def page_post(h, path, q, body):
             rid = NAV.store_route(route, cur, zapisana=True)   # 1.7.12: zapis z planera
             if cur:
                 NAV.note_current(rid)
-            if to and not przesylka_put(to, rid):
-                return h.send(404, {"error": "nie znam tego urządzenia", "id": rid}) or True
+            try:
+                p1_saved(rid, to)
+                if to and not przesylka_put(to, rid):
+                    return h.send(404, {"error": "nie znam tego urządzenia", "id": rid}) or True
+            except (WireError, Invalid, Conflict, OSError, ValueError, KeyError) as e:
+                return p1_partial(h, rid, e)
             for p in (route.get("points") or [])[1:]:
                 add_recent(p)
             return h.send(200, {"id": rid, "route": route_summary(route, False)}) or True
@@ -901,13 +952,20 @@ def page_post(h, path, q, body):
             route = NAV.route_from_gpx(body, q.get("name", ""))
             rid = NAV.store_route(route, True, zapisana=True)   # 1.7.13: import GPX = zapisana (jak z planera)
             NAV.note_current(rid)
+            try:
+                p1_saved(rid)
+            except (WireError, Invalid, Conflict, OSError, ValueError, KeyError) as e:
+                return p1_partial(h, rid, e)
             return h.send(200, {"id": rid, "route": route_summary(route)}) or True
         if path == "/api/nav/current":
             rid = int(j.get("id") or 0) or None
             to = dev_of({"dev": j.get("to")})
             if to:      # 1.8.0: zapisana trasa do wybranego urządzenia
-                if not rid or not przesylka_put(to, rid):
-                    return h.send(404, {"error": "nie znam tej trasy albo urządzenia"}) or True
+                try:
+                    if not rid or not przesylka_put(to, rid):
+                        return h.send(404, {"error": "nie znam tej trasy albo urządzenia"}) or True
+                except WireError as e:
+                    return h.send(e.status, {"ok": False, "code": e.code}) or True
                 return h.send(200, {"ok": True, "to": to}) or True
             NAV.set_current(rid)
             NAV.note_current(rid)
@@ -1014,6 +1072,9 @@ def route_entry(rid):
 
 def przesylka_put(dev, rid):
     """Trasa z planera dla jednego urządzenia. Nowsza zastępuje starszą; stan: czeka -> odebrana | pominieta."""
+    if p1_bound(dev):
+        P1.capture(rid, dev)  # exact saved revision + enqueue in one ledger transaction
+        return True
     r = route_entry(rid)
     if not r or dev not in (NAV.state.get("urzadzenia") or {}):
         return False
@@ -1024,6 +1085,8 @@ def przesylka_put(dev, rid):
 
 
 def przesylka_for(dev):
+    if p1_bound(dev):
+        return None  # never offer the same route through both channels
     p = (NAV.state.get("przesylki") or {}).get(dev)
     if not p or p.get("stan") != "czeka":
         return None
@@ -1034,6 +1097,8 @@ def przesylka_for(dev):
 
 
 def przesylka_ack(dev, rid, stan):
+    if p1_bound(dev):
+        return False
     box = dict(NAV.state.get("przesylki") or {})
     p = box.get(dev)
     if not p or p.get("rid") != rid or stan not in PRZESYLKA_STANY:
@@ -1052,22 +1117,22 @@ def jazda(dev, now=None):
 
 
 def jazda_set(dev, rid=None, zrodlo="", lat=None, lon=None):
-    rides = dict(NAV.state.get("jazdy") or {})
-    old = rides.get(dev)
-    if rid is None:
-        rides.pop(dev, None)
-    else:
-        rides[dev] = {"rid": rid, "zrodlo": str(zrodlo or "")[:16], "t": int(time.time()), "lat": lat, "lon": lon,
-                      "od": old["od"] if old and old.get("rid") == rid else int(time.time())}
-    NAV.save_state(jazdy=rides)
-    # trasa wysłana wcześniej przez Apex (przeliczenie w tablecie) i już nieużywana nie zaśmieca biblioteki
-    if old and old.get("rid") != rid:
-        e = route_entry(old["rid"])
-        if e and e.get("source") == "apex" and not e.get("zapisana") and \
-                not any(x.get("rid") == old["rid"] for x in rides.values()):
-            NAV.delete_route(old["rid"])
-    if rid is not None and (not old or old.get("rid") != rid):
-        NAV.note_current(rid)       # dziennik: która trasa była jechana i kiedy
+    # D5/P1: a route used in a ride is evidence, not an expendable preview.
+    # Keep both the JSON and NTR until classified retention has been approved.
+    # The legacy channel cannot mutate a bound v2 session.
+    with NAV.lock:
+        if p1_bound(dev):
+            return
+        rides = dict(NAV.state.get("jazdy") or {})
+        old = rides.get(dev)
+        if rid is None:
+            rides.pop(dev, None)
+        else:
+            rides[dev] = {"rid": rid, "zrodlo": str(zrodlo or "")[:16], "t": int(time.time()), "lat": lat, "lon": lon,
+                          "od": old["od"] if old and old.get("rid") == rid else int(time.time())}
+        NAV.save_state(jazdy=rides)
+        if rid is not None and (not old or old.get("rid") != rid):
+            NAV.note_current(rid)
 
 
 def devices(now=None):
@@ -1618,7 +1683,7 @@ def note_screen(h, q):
         NAV.save_state(screen=st)
 
 
-def screen_get(h, path, q):
+def screen_get(h, path, q, p1_device=None):
     if not path.startswith("/api/nav/"):
         return False
     if path == "/api/nav/trasa.gpx":
@@ -1645,10 +1710,14 @@ def screen_get(h, path, q):
         if not lan_only(h):
             return h.send(403, {"ok": False, "error": "tylko z sieci domowej"}) or True
         remote = (SRV.options().get("adres_spoza_domu") or "").strip().rstrip("/")
+        # D6-1: w trybie zarządzanym (jeden budżet połączeń) klucze TomTom/HERE zostają w dodatku – Stacja i tablet
+        # nie dostają ich, więc nie wołają dostawców bokiem; korki idą przez dodatek.
+        zarz = NAV.traffic_managed()
         return h.send(200, {"ok": True, "adres_spoza_domu": remote,
-                            "tomtom_key": NAV.settings().get("tomtom_key") or "",
-                            "here_key": NAV.settings().get("here_key") or "",
+                            "tomtom_key": "" if zarz else NAV.settings().get("tomtom_key") or "",
+                            "here_key": "" if zarz else NAV.settings().get("here_key") or "",
                             "google_key": NAV.settings().get("google_key") or "",
+                            "tryb_zarzadzany": zarz,
                             "zuzycie": NAV.traffic_usage()}) or True
     if path == "/api/nav/dziennik-ekranu":
         # 1.6.1: odczyt kopii dzienników z karty ekranu (ogon pliku) – bez wyjmowania karty
@@ -1703,6 +1772,9 @@ def screen_get(h, path, q):
                    "home": screen_home(), "routes": screen_routes(idx),
                    # 1.5.40: the route engine answers (None = not checked yet)
                    "engine": engine_status()}
+            if p1_device is not None:
+                out["capabilities"] = P1.service.capabilities()
+                out["przesylka"] = None
             # 1.5.23: kalendarz domu na postoju (3 najbliższe wydarzenia)
             if s["calendar_entity"]:
                 out["calendar"] = calendar_next(s["calendar_entity"])
@@ -1983,6 +2055,8 @@ def screen_post(h, path, q, body):
             return h.send(200, {"ok": przesylka_ack(dev, int(SRV.num(j.get("id")) or 0), stan)}) or True
         if path == "/api/nav/jazda":
             dev = dev_of(j)
+            if p1_bound(dev):
+                return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
             if not dev:
                 return h.send(400, {"ok": False, "error": "brak urządzenia"}) or True
             lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
@@ -1998,6 +2072,8 @@ def screen_post(h, path, q, body):
             return h.send(200, {"ok": True, "znana": True}) or True
         if path == "/api/nav/jazda/trasa":
             dev = dev_of(j)
+            if p1_bound(dev):
+                return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
             pts = j.get("pts")
             if not dev or not isinstance(pts, list) or not 2 <= len(pts) <= APEX_PTS_MAX:
                 return h.send(400, {"ok": False, "error": "zle dane"}) or True

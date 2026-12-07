@@ -536,6 +536,27 @@ class NavServerTest(unittest.TestCase):
         code, body, _ = self.req(url, json.dumps(obj).encode(), dict({"Content-Type": "application/json"}, **(headers or {})), "POST")
         return code, json.loads(body)
 
+    def test_00_apex_para_tryb_zarzadzany_bez_kluczy(self):
+        # D6-1: w trybie zarządzanym (plik budżetu) Stacja nie dostaje kluczy TomTom/HERE; bez pliku jak dotąd
+        nv = srv.navapi.NAV
+        old = nv.settings
+        nv.settings = lambda: {"tomtom_key": "TT-SEKRET", "here_key": "HE-SEKRET", "google_key": ""}
+        cfg = os.path.join(srv.DATA, "traffic_budget.json")
+        try:
+            code, body, _ = self.req(self.iu + "/api/nav/apex-para", headers={"X-Klucz": KEY})
+            j = json.loads(body)
+            self.assertEqual((j["tomtom_key"], j["here_key"], j["tryb_zarzadzany"]), ("TT-SEKRET", "HE-SEKRET", False))
+            with open(cfg, "w") as f:
+                json.dump({"here": {"account": "a", "monthly": 5}}, f)
+            code, body, _ = self.req(self.iu + "/api/nav/apex-para", headers={"X-Klucz": KEY})
+            j = json.loads(body)
+            self.assertEqual((j["tomtom_key"], j["here_key"], j["tryb_zarzadzany"]), ("", "", True))
+            self.assertNotIn("SEKRET", body.decode())
+        finally:
+            nv.settings = old
+            if os.path.exists(cfg):
+                os.remove(cfg)
+
     def test_01_page_lists_and_script(self):
         code, body, _ = self.req(self.pu + "/api/nav/routes")
         self.assertEqual(code, 200)
@@ -1066,18 +1087,34 @@ class NavServerTest(unittest.TestCase):
         self.assertEqual(api.route_entry(own)["source"], "apex")
         self.assertIs(api.route_entry(own)["zapisana"], False)
         self.assertIsNotNone(api.route_entry(rid))                              # trasa z planera zostaje w bibliotece
-        # kolejne przeliczenie: poprzednia linia z Apexa znika z biblioteki
+        # D5: poprzednia używana linia jest materiałem historycznym, nie śmieciem.
+        from pathlib import Path
+        old_pair = {ext: Path(api.NAV.route_path(own, ext)).read_bytes() for ext in ("json", "ntr")}
+        current_before = api.NAV.index().get("current")
         code, t2 = self.jpost(self.iu + "/api/nav/jazda/trasa", {"dev": "tablet-0001", "pts": [[50.001, 19.9], [50.009, 19.914]]}, A)
         self.assertEqual(code, 200, t2)
-        self.assertIsNone(api.route_entry(own))
+        self.assertNotEqual(t2["id"], own)
+        self.assertEqual(api.jazda("tablet-0001")["rid"], t2["id"])
+        self.assertIsNotNone(api.route_entry(own))
+        self.assertIs(api.route_entry(own)["zapisana"], False)
+        self.assertEqual({ext: Path(api.NAV.route_path(own, ext)).read_bytes() for ext in ("json", "ntr")}, old_pair)
+        self.assertTrue(any(x["rid"] == own for x in api.NAV.state.get("current_history", [])))
+        self.assertEqual(api.NAV.index().get("current"), current_before)
+        last_pair = {ext: Path(api.NAV.route_path(t2["id"], ext)).read_bytes() for ext in ("json", "ntr")}
         # zły punkt i za krótka linia
         self.assertEqual(self.jpost(self.iu + "/api/nav/jazda/trasa", {"dev": "tablet-0001", "pts": [[50.0, 19.9]]}, A)[0], 400)
         self.assertEqual(self.jpost(self.iu + "/api/nav/jazda/trasa", {"dev": "tablet-0001", "pts": [[50.0, 19.9], [500, 1]]}, A)[0], 400)
-        # 10 minut ciszy = dodatek sam przestaje pilnować; koniec zgłoszony przez Apex usuwa jazdę i jej linię
+        # 10 minut ciszy wygasza monitoring; koniec usuwa sesję aktywną, nie jej trasę.
         self.assertIsNone(api.jazda("tablet-0001", time.time() + api.JAZDA_CISZA_S + 5))
         self.jpost(self.iu + "/api/nav/jazda", {"dev": "tablet-0001", "stan": "koniec"}, A)
         self.assertIsNone(api.jazda("tablet-0001"))
-        self.assertIsNone(api.route_entry(t2["id"]))
+        self.assertIsNotNone(api.route_entry(t2["id"]))
+        self.assertIs(api.route_entry(t2["id"])["zapisana"], False)
+        self.assertEqual({ext: Path(api.NAV.route_path(t2["id"], ext)).read_bytes() for ext in ("json", "ntr")}, last_pair)
+        self.assertEqual({ext: Path(api.NAV.route_path(own, ext)).read_bytes() for ext in ("json", "ntr")}, old_pair)
+        self.assertTrue(any(x["rid"] == t2["id"] for x in api.NAV.state.get("current_history", [])))
+        self.assertIsNotNone(api.route_entry(rid))
+        self.assertEqual(api.NAV.index().get("current"), current_before)
         # bez klucza nic z tego
         self.assertEqual(self.jpost(self.iu + "/api/nav/jazda", {"dev": "tablet-0001", "stan": "koniec"})[0], 401)
 
