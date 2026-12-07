@@ -996,9 +996,12 @@ class NavServerTest(unittest.TestCase):
         r = json.loads(self.req(self.iu + "/api/nav/ping", headers=A)[1])["route"]
         self.assertEqual(r["name"], "→ Polna 3")
         self.assertIs(r["zapisana"], False)
-        lst = {x["name"]: x for x in json.loads(self.req(self.pu + "/api/nav/routes")[1])["routes"]}
+        listing = json.loads(self.req(self.pu + "/api/nav/routes")[1])
+        lst = {x["name"]: x for x in listing["routes"]}
         self.assertIs(lst["Z planera"]["zapisana"], True)
         self.assertIs(lst["→ Polna 3"]["zapisana"], False)
+        self.assertIn(s["id"], [x["id"] for x in listing["library"]["sections"]["saved"]])
+        self.assertIn(g["route"]["id"], [x["id"] for x in listing["library"]["sections"]["in_use"]])
         # trasa zapisana z planera zostaje zapisana po objeździe (ponowne zapisanie tego samego id)
         nv = srv.navapi.NAV
         rid = s["id"]
@@ -1117,6 +1120,121 @@ class NavServerTest(unittest.TestCase):
         self.assertEqual(api.NAV.index().get("current"), current_before)
         # bez klucza nic z tego
         self.assertEqual(self.jpost(self.iu + "/api/nav/jazda", {"dev": "tablet-0001", "stan": "koniec"})[0], 401)
+
+    def test_06cb_library_projection_archive_and_exact_retry(self):
+        """D5: the actual legacy panel API, not the separate owner v2 page."""
+        api = srv.navapi
+        A = {"X-Klucz": KEY}
+        payload = {"dev": "tablet-r8-0001", "name": "R8 transport",
+                   "pts": [[10.0, 20.0], [10.001, 20.001]]}
+        def upload(p):
+            c, r = self.jpost(self.iu + "/api/nav/jazda/trasa", p, A)
+            self.assertEqual(c, 200, r)
+            return r
+        def sections():
+            j = json.loads(self.req(self.pu + "/api/nav/routes")[1])
+            flat = [r["id"] for rows in j["library"]["sections"].values() for r in rows]
+            self.assertCountEqual(flat, [r["id"] for r in j["routes"]])
+            return {k: {r["id"] for r in rows} for k, rows in j["library"]["sections"].items()}
+        def archive(r, value=True):
+            return self.jpost(self.pu + "/api/nav/library/archive", {"id": r["id"], "version": r["version"], "archived": value})
+        first = upload(payload)
+        retry = upload(dict(payload, lat=10.0002, lon=20.0002))
+        self.assertEqual(first, retry)
+        self.assertIn(first["id"], sections()["in_use"])
+        self.assertNotIn(first["id"], sections()["saved"])
+        self.assertEqual(archive(first)[0], 409)
+        changed = upload(dict(payload, pts=[[10.0,20.0],[10.0011,20.001]]))
+        self.assertNotEqual(first["id"], changed["id"])
+        self.assertIn(first["id"], sections()["technical"])
+        other = upload(dict(payload, dev="tablet-r8-0002"))
+        self.assertNotEqual(other["id"], first["id"])
+        from pathlib import Path
+        pair = {ext: Path(api.NAV.route_path(first["id"], ext)).read_bytes() for ext in ("json", "ntr")}
+        self.assertEqual(archive(dict(first, version=first["version"]+1))[0], 409)
+        self.assertEqual(archive(first)[0], 200)
+        self.assertIn(first["id"], sections()["archive"])
+        self.assertEqual(archive(first, False)[0], 200)
+        self.assertIn(first["id"], sections()["technical"])
+        self.assertEqual(pair, {ext: Path(api.NAV.route_path(first["id"], ext)).read_bytes() for ext in pair})
+        self.jpost(self.iu + "/api/nav/jazda", {"dev": payload["dev"], "stan": "koniec"}, A)
+        again = upload(payload)
+        self.assertNotEqual(again["id"], first["id"])
+        self.assertNotEqual(again["id"], changed["id"])
+        for dev in (payload["dev"], "tablet-r8-0002"):
+            self.jpost(self.iu + "/api/nav/jazda", {"dev": dev, "stan": "koniec"}, A)
+        # old false/unknown records remain review; no physical migration or deletion.
+        with api.NAV.lock:
+            idx = api.NAV.index()
+            row = next(r for r in idx["routes"] if r["id"] == first["id"])
+            row.pop("library_technical", None)
+            api.NAV.save_index(idx)
+        self.assertIn(first["id"], sections()["review"])
+        self.assertEqual(archive(first)[0], 200)
+        self.assertIn(first["id"], sections()["archive"])
+
+    def test_06cc_review_delete_guard_and_screen_projection(self):
+        """P1: real endpoints preserve historical/active files and picker excludes technical/archive/review."""
+        from pathlib import Path
+        api = srv.navapi
+        A = {"X-Klucz": KEY}
+        dev = "tablet-r8-rev1"
+        def upload(i):
+            c, r = self.jpost(self.iu + "/api/nav/jazda/trasa", {"dev": dev, "name": "R8 rev",
+                "pts": [[11.0, 21.0], [11.001 + i * 0.0001, 21.001]]}, A)
+            self.assertEqual(c, 200, r)
+            return r
+        def pair(rid):
+            return {e: Path(api.NAV.route_path(rid, e)).read_bytes() for e in ("json", "ntr")}
+        def delete(rid):
+            return self.jpost(self.pu + "/api/nav/delete", {"id": rid})
+        def archive(rid):
+            return self.jpost(self.pu + "/api/nav/library/archive", {"id": rid,
+                "version": api.route_entry(rid)["version"], "archived": True})
+        def ping_ids():
+            ping = json.loads(self.req(self.iu + "/api/nav/ping?k=ekran5", headers=A)[1])
+            return [r["id"] for r in ping["routes"]]
+        # Directly create fixtures through the real repository writer.
+        def make(saved):
+            route = api.NAV.build_route([(11.0, 21.0), (11.001, 21.001)], "R8 picker", "gpx", with_weather=False)
+            return api.NAV.store_route(route, make_current=False, zapisana=saved)
+        saved = make(True)
+        archived = make(True)
+        unknown = make(False)
+        with api.NAV.lock:
+            idx = api.NAV.index()
+            row = next(r for r in idx["routes"] if r["id"] == unknown)
+            row.pop("library_technical", None)
+            row.pop("zapisana", None)
+            api.NAV.save_index(idx)
+        self.assertEqual(archive(archived)[0], 200)
+        first = upload(0)["id"]
+        first_pair = pair(first)
+        self.assertEqual(delete(first)[0], 409)
+        technical = [first] + [upload(i)["id"] for i in range(1, 11)]
+        last_pair = pair(technical[-1])
+        self.assertEqual(delete(technical[-1])[0], 409)
+        self.assertEqual(self.jpost(self.iu + "/api/nav/jazda", {"dev": dev, "stan": "koniec"}, A)[0], 200)
+        self.assertEqual(delete(first)[0], 409)  # historical reference
+        self.assertEqual(delete(technical[-1])[0], 409)
+        self.assertEqual(pair(first), first_pair)
+        self.assertEqual(pair(technical[-1]), last_pair)
+        self.assertEqual(delete(unknown)[0], 409)  # no unclassified physical deletion either
+        ids = ping_ids()
+        self.assertIn(saved, ids)
+        self.assertNotIn(archived, ids)
+        self.assertNotIn(unknown, ids)
+        self.assertTrue(set(technical).isdisjoint(ids))
+        # The current route stays available even if it is technical.
+        previous = api.NAV.index().get("current")
+        try:
+            api.NAV.set_current(technical[-1])
+            self.assertEqual(ping_ids()[0], technical[-1])
+            self.assertEqual(delete(technical[-1])[0], 409)
+        finally:
+            api.NAV.set_current(previous)
+        self.assertEqual(delete(True)[0], 400)
+        self.assertEqual(delete(2147483647)[0], 404)
 
     def test_06d_klucz_kolegi_tylko_liczy_i_odwolanie(self):
         """1.7.11: osobny klucz kolegi (wydany ze Stacji, odwoływany): liczy trasy (goto, loop), nic nie zapisuje we wspólnym stanie,

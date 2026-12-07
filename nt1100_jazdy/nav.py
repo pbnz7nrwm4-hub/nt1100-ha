@@ -941,6 +941,54 @@ class Nav:
             out.append(r)
         return {"routes": sorted(out, key=lambda r: (-r.get("created", 0), -r["id"])), "current": idx.get("current")}
 
+    def library_references(self, idx):
+        """Conservative references, including stale legacy rides. Never a deletion proof."""
+        refs = {idx.get("current")}
+        refs.update(x.get("rid") for x in (self.state.get("jazdy") or {}).values() if isinstance(x, dict))
+        refs.update(x.get("rid") for x in (self.state.get("przesylki") or {}).values()
+                    if isinstance(x, dict) and x.get("stan") == "czeka")
+        refs.update((self.state.get("drive") or {}).get("rids") or [])
+        return {x for x in refs if type(x) is int}
+
+    def library_routes(self):
+        """Read-only projection of the legacy panel, not the authenticated v2 ledger.
+        Unknown/old false flags are review, not proof of expendability. No name/km dedup.
+        Each record appears exactly once; a saved route retains its identity when in use.
+        """
+        with self.lock:
+            idx = self.index()
+            refs = self.library_references(idx)
+            sections = {k: [] for k in ("saved", "in_use", "review", "technical", "archive")}
+            for row in sorted(idx["routes"], key=lambda r: (-r.get("created", 0), -r["id"])):
+                r = dict(row, referenced=row["id"] in refs)
+                if r.get("library_archived") is True and not r["referenced"]:
+                    category = "archive"
+                elif r.get("zapisana") is True and r.get("library_archived") is not True:
+                    category = "saved"
+                elif r["referenced"]:
+                    category = "in_use"
+                elif r.get("library_technical") is True and r.get("zapisana") is False:
+                    category = "technical"
+                else:
+                    category = "review"
+                sections[category].append(r)
+            return {"schema": 1, "sections": sections, "deletion_allowed": False}
+
+    def library_archive(self, rid, version, archived):
+        """Reversible panel metadata only. Does not touch JSON/NTR or the v2 ledger."""
+        with self.lock:
+            idx = self.index()
+            row = next((r for r in idx["routes"] if r["id"] == rid), None)
+            if row is None:
+                return "not_found"
+            if row.get("version") != version:
+                return "version_conflict"
+            if archived and rid in self.library_references(idx):
+                return "referenced"
+            row["library_archived"] = archived
+            self.save_index(idx)
+            return "ok"
+
     def store_route(self, route, make_current=True, zapisana=None):
         """Zapisuje trasę (json + ntr) i oznacza jako bieżącą dla ekranu.
         1.7.12: zapisana=True tylko dla trasy zapisanej z planera (/api/nav/send); wynik liczenia (tablet, podgląd, test) ma false.
@@ -966,6 +1014,13 @@ class Nav:
                      "created": route["created"], "version": route["version"], "source": route.get("source"),
                      "curvy": route.get("curvy"), "waypoints": len(route.get("waypoints") or []),
                      "zapisana": bool(route.get("zapisana"))}
+            old_entry = next((r for r in idx["routes"] if r["id"] == rid), None)
+            if old_entry:
+                for flag in ("library_archived", "library_technical"):
+                    if flag in old_entry:
+                        entry[flag] = old_entry[flag]
+            elif entry["zapisana"] is False:
+                entry["library_technical"] = True
             idx["routes"] = [r for r in idx["routes"] if r["id"] != rid] + [entry]
             if make_current:
                 idx["current"] = rid

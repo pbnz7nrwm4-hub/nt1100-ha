@@ -1,3 +1,28 @@
+## Biblioteka tras – R8.1 / 1.8.4 (kandydat)
+
+Panel Nawigacja → Moje trasy korzysta z dodatkowej projekcji `library` odpowiedzi
+`GET /api/nav/routes`; pole `routes` pozostaje bez zmian dla starszych klientów
+(z wyjątkiem opcjonalnych metadanych indeksu). Sekcje: świadomie zapisane,
+powiązane z jazdą/przesyłką (także zachowane nieaktywne referencje), starsze
+do przejrzenia, techniczne i archiwum. Brak lub stara wartość false pola `zapisana`
+nie jest zgodą na usunięcie. `POST /api/nav/library/archive` wymaga `id`, `version`,
+`archived` i zmienia jedynie metadane indeksu legacy; nie usuwa JSON/NTR ani nie
+zmienia archiwum v2. Próba ukrycia powiązanej trasy zwraca konflikt.
+R8.1: stary `POST /api/nav/delete` nie usuwa fizycznie plików (409 dla
+istniejącej trasy, 400 dla złego ID, 404 dla nieznanej). To celowa czasowa
+zmiana kompatybilności do audytu referencji/retencji. W historii bieżących
+tras zachowujemy pliki; sama historia nie kwalifikuje do sekcji W użyciu.
+Lista `routes` w ping ekranu/Apex pokazuje bieżącą trasę i niezarchiwizowane
+świadomie zapisane trasy; starsze niejednoznaczne pozostają w panelu Do przejrzenia.
+`version` w archiwizacji identyfikuje rewizję danych, nie wersję akcji archiwizacji.
+
+Identyczna ponowiona transmisja `/api/nav/jazda/trasa` tego samego urządzenia
+i aktualnej sesji legacy używa istniejącego ID tylko po zgodności odcisku
+pełnej przesłanej linii/nazwy/źródła oraz zgodności JSON/NTR. Zmieniona linia
+pozostaje osobnym artefaktem. Brak globalnej deduplikacji, brak kasowania, brak
+automatycznej migracji i retencji. Biblioteka v2 nadal ma osobną autoryzację
+i interfejs `/p1-library`; R8 nie zmienia kontraktu wire ani NTR1.
+
 # NT1100 Jazdy
 
 Jazdy ze skrzynki telemetrycznej NT1100 w Home Assistant: panel „NT1100 Jazdy” w menu bocznym

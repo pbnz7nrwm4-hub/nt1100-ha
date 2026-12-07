@@ -17,6 +17,7 @@ Ekran (port 8098, klucz w X-Klucz albo ?klucz=):
   POST /api/nav/reroute, /api/nav/log, /api/nav/via (zjazd do miejsca i powrót na trasę),
        /api/nav/mapa/roznice (1.5.45: ekran wysyła listę plików z karty, dodatek odsyła, co pobrać i usunąć)
 """
+import hashlib
 import json
 import os
 import re
@@ -706,7 +707,9 @@ def page_get(h, path, q):
         if path == "/api/nav/drive":
             return h.send(200, {"drive": drive(), "phone": phone_entity()}) or True
         if path == "/api/nav/routes":
-            lst = NAV.list_routes()
+            with NAV.lock:
+                lst = NAV.list_routes()
+                lst["library"] = NAV.library_routes()
             lst.update(devices=devices(), map=NAV.map_status(), zip=NAV.zip_status(), build=NAV.build_status(), engine=NAV.engine_ok(), screen=NAV.screen_position(),
                        settings=NAV.settings(), recent=recent(), variants=nav.VARIANTS, mix=nav.MIX,
                        avoid_all=nav.AVOID, curvy_default=nav.CURVY_DEFAULT,
@@ -970,9 +973,32 @@ def page_post(h, path, q, body):
             NAV.set_current(rid)
             NAV.note_current(rid)
             return h.send(200, {"ok": True, "current": rid}) or True
-        if path == "/api/nav/delete":
-            NAV.delete_route(int(j.get("id") or 0))
+        if path == "/api/nav/library/archive":
+            rid, version, archived = j.get("id"), j.get("version"), j.get("archived")
+            if type(rid) is not int or rid <= 0 or type(version) is not int or type(archived) is not bool:
+                return h.send(400, {"ok": False, "error": "nieprawidłowe dane archiwum"}) or True
+            result = NAV.library_archive(rid, version, archived)
+            if result != "ok":
+                return h.send(404 if result == "not_found" else 409,
+                              {"ok": False, "code": result, "error": "Trasa zmieniła się lub jest powiązana z jazdą/przesyłką"}) or True
             return h.send(200, {"ok": True}) or True
+        if path == "/api/nav/delete":
+            # Until the retention/reference audit is complete, no public legacy
+            # endpoint may physically delete a route. Archived data is reversible.
+            rid = j.get("id")
+            if type(rid) is not int or rid <= 0:
+                return h.send(400, {"ok": False, "code": "bad_id"}) or True
+            with NAV.lock:
+                idx = NAV.index()
+                if not any(r["id"] == rid for r in idx["routes"]):
+                    return h.send(404, {"ok": False, "code": "not_found"}) or True
+                if rid in NAV.library_references(idx) or any(
+                        isinstance(x, dict) and x.get("rid") == rid
+                        for x in NAV.state.get("current_history", [])):
+                    return h.send(409, {"ok": False, "code": "referenced",
+                                        "error": "Trasa jest powiązana z jazdą, historią, przesyłką albo ekranem"}) or True
+                return h.send(409, {"ok": False, "code": "archive_required",
+                                    "error": "Użyj odwracalnej archiwizacji; fizyczne usuwanie wstrzymane"}) or True
         if path == "/api/nav/settings":
             err = nav_settings_apply(j)
             if err:
@@ -1359,10 +1385,16 @@ def engine_status():
 
 
 def screen_routes(idx, n=8):
-    """Trasy do wyboru na postoju (ekran 5"): ostatnie n, bieżąca pierwsza."""
+    """Picker: current route first; otherwise explicitly saved, non-archived.
+
+    Old ambiguous entries remain accessible for review in the HA library. Keep
+    the current route even when technical or archived: the picker is not a
+    retention operation and must not strand the active legacy screen.
+    """
     rs = sorted(idx.get("routes") or [], key=lambda r: (-(r.get("created") or 0), -r["id"]))
     cur = idx.get("current")
-    rs = [r for r in rs if r["id"] == cur] + [r for r in rs if r["id"] != cur]
+    rs = [r for r in rs if r["id"] == cur] + [r for r in rs if r["id"] != cur
+           and r.get("zapisana") is True and r.get("library_archived") is not True]
     return [{"id": r["id"], "version": r.get("version") or 0, "name": (r.get("name") or "")[:40], "km": r.get("km") or 0,
              "fav": bool(r.get("fav")), "zapisana": bool(r.get("zapisana"))} for r in rs[:n]]
 
@@ -2084,12 +2116,38 @@ def screen_post(h, path, q, body):
                     return h.send(400, {"ok": False, "error": "zly punkt"}) or True
                 line.append((SRV.num(p[0]), SRV.num(p[1])))
             # trasa należy do Apexa: dodatek jej nie przelicza, tylko przyjmuje linię i pilnuje
-            route = NAV.build_route(line, str(j.get("name") or "Trasa z Apex")[:40], "apex", with_weather=False)
-            rid = NAV.store_route(route, make_current=False)
+            name = str(j.get("name") or "Trasa z Apex")[:40]
+            source = str(j.get("zrodlo") or "apex")[:16]
+            fingerprint = hashlib.sha256(json.dumps([line, name, source], separators=(",", ":"),
+                                                     ensure_ascii=True).encode("ascii")).hexdigest()
+            # Legacy has no request_id: dedup only an exact retransmission of the currently
+            # active upload for the SAME device. A changed line or new ride gets a new ID.
+            route = NAV.build_route(line, name, "apex", with_weather=False)
             lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
-            dev_seen(dev, j.get("dn"), lat, lon)
-            jazda_set(dev, rid, j.get("zrodlo") or "apex", lat, lon)
-            return h.send(200, {"ok": True, "id": rid, "version": (route_entry(rid) or {}).get("version") or 0}) or True
+            with NAV.lock:
+                if p1_bound(dev):
+                    return h.send(409, {"ok": False, "code": "v2_session_required"}) or True
+                current_ride = jazda(dev)
+                prior_id = (current_ride or {}).get("rid")
+                prior = NAV.route(prior_id) if prior_id else None
+                entry = route_entry(prior_id) if prior_id else None
+                rid = None
+                if (prior and entry and prior.get("source") == "apex" and entry.get("zapisana") is False
+                        and prior.get("legacy_upload_sha256") == fingerprint
+                        and prior.get("version") == entry.get("version")):
+                    try:
+                        with open(NAV.route_path(prior_id, "ntr"), "rb") as f:
+                            if f.read() == nav.pack_ntr(prior):
+                                rid = prior_id
+                    except (OSError, ValueError, TypeError, KeyError):
+                        pass
+                if rid is None:
+                    route["legacy_upload_sha256"] = fingerprint
+                    rid = NAV.store_route(route, make_current=False, zapisana=False)
+                dev_seen(dev, j.get("dn"), lat, lon)
+                jazda_set(dev, rid, source, lat, lon)
+                version = (route_entry(rid) or {}).get("version") or 0
+            return h.send(200, {"ok": True, "id": rid, "version": version}) or True
         if path == "/api/nav/goto":
             lat, lon = SRV.num(j.get("lat")), SRV.num(j.get("lon"))
             if lat is not None and lon is not None and (lat or lon):

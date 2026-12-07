@@ -554,8 +554,10 @@ let RC=null;
 function routesCard(V){if(!RC){RC=el('div','card');V.append(RC)}RC.textContent='';RC.append(el('b',null,'Zapisane trasy'));const d=NV.data;const ds=devStatus();if(ds)RC.append(ds);
   const dm=el('div','acts ndemo');const db=el('button','nlink','+ trasa demo (22 km) do wypróbowania symulacji');db.title='Przykładowa trasa z rondami, fotoradarem, odcinkowym pomiarem i postojem. Możesz ją puścić w „Symulacji” albo wysłać na ekran.';
   db.onclick=async()=>{db.disabled=true;try{const j=await post('api/nav/demo',{});NV.data=await J('api/nav/routes');routesCard(null);const r=NV.data.routes.find(x=>x.id===j.id);if(r)simulate(r)}catch(e){toast(e.message)}db.disabled=false};dm.append(db);
-  if(!d.routes.length){const e=el('div','nempty');e.append(el('b',null,'Brak zapisanych tras'),el('small','mut','Zaplanuj trasę w „Planuj” i dotknij „Zapisz” albo „Wyślij na ekran”.'));RC.append(e,dm);return}
-  for(const r of d.routes){const row=el('div','nrt');const tx=el('button','tx nrtb');tx.type='button';tx.title='pokaż na mapie';const t=el('b',null,r.name||('trasa '+r.id));tx.append(t);if(r.id===d.current)tx.append(' ',el('span','cur','na ekranie'));
+  // R8: use the categorized panel projection, not the unfiltered legacy index.
+  const sections=d.library&&d.library.schema===1?d.library.sections:null;
+  if(!sections){RC.append(el('small','mut','Biblioteka wymaga zgodnego backendu. Odśwież stronę po aktualizacji.'));RC.append(dm);return}
+  const renderRow=(r,parent,category)=>{const row=el('div','nrt');const tx=el('button','tx nrtb');tx.type='button';tx.title='pokaż na mapie';const t=el('b',null,r.name||('trasa '+r.id));tx.append(t);if(r.id===d.current)tx.append(' ',el('span','cur','na ekranie'));
     tx.append(el('small','mut',r.km+' km · '+dur(r.min)+(r.variant?' · '+VN(r.variant).toLowerCase():'')+' · '+when(r.created)));
     const show=async()=>{try{const full=await J('api/nav/route?id='+r.id);sheet('mid');showRoute(full)}catch(e){toast(e.message)}};tx.onclick=show;
     const a=el('div','acts');a.style.margin='0';const auto=NV.data.settings.vehicle==='auto';
@@ -563,8 +565,18 @@ function routesCard(V){if(!RC){RC=el('div','card');V.append(RC)}RC.textContent='
     const hasDev=devList().length>0;const cu=auto?el('button',null,'🚗 Jadę'):el('button',r.id===d.current&&!hasDev?null:'pri',hasDev?'Wyślij':r.id===d.current?'Zdejmij':'Na ekran');cu.type='button';cu.onclick=auto?()=>startDrive(r.id,r.name).catch(e=>toast(e.message)):setCur;
     const mo=ib(ICO.more,'więcej');mo.onclick=()=>actSheet(r.name||('trasa '+r.id),[
       ['Pokaż na mapie',show],auto?['Na ekran / zdejmij z ekranu',setCur]:['Symulacja przejazdu',()=>simulate(r)],['Udostępnij GPX',()=>shareGpx(r.id,r.name).catch(e=>toast(e.message))],['GPX dla BMW (Connected)',()=>shareGpx(r.id,r.name,false,true).catch(e=>toast(e.message))],
-      ['Usuń trasę',async()=>{if(!confirm('Usunąć trasę „'+(r.name||r.id)+'”?'))return;try{await post('api/nav/delete',{id:r.id});NV.data=await J('api/nav/routes');routesCard(null)}catch(e){toast(e.message)}},'warn']]);
-    a.append(cu,mo);row.append(tx,a);RC.append(row)}
+      ...(!r.referenced||r.library_archived===true?[[r.library_archived===true?'Przywróć z archiwum':'Archiwizuj (bez kasowania)',async()=>{try{await post('api/nav/library/archive',{id:r.id,version:r.version,archived:r.library_archived!==true});NV.data=await J('api/nav/routes');routesCard(null)}catch(e){toast(e.message)}}]]:[])]);
+    if(r.referenced&&r.id!==d.current)tx.append(el('small','mut','Powiązana z jazdą lub przesyłką'));
+    a.append(cu,mo);row.append(tx,a);parent.append(row)};
+  if(!sections.saved.length){const e=el('div','nempty');e.append(el('b',null,'Brak świadomie zapisanych tras'),el('small','mut','Zaplanuj trasę i dotknij „Zapisz”. Starsze i techniczne rekordy są dostępne niżej.'));RC.append(e)}
+  for(const r of sections.saved)renderRow(r,RC,'saved');
+  for(const [key,label,opened] of [['in_use','W użyciu / powiązane',true],['review','Starsze – do przejrzenia',false],['technical','Techniczne',false],['archive','Archiwum',false]]){
+    const rows=sections[key]||[];if(!rows.length)continue;
+    const group=el('details','ngrp');group.open=opened;group.append(el('summary',null,label+' ('+rows.length+')'));
+    // Lazy rendering avoids building hundreds of old rows until requested.
+    let rendered=false;const fill=()=>{if(!group.open||rendered)return;rendered=true;for(const r of rows)renderRow(r,group,key)};
+    group.addEventListener('toggle',fill);RC.append(group);fill();
+  }
   RC.append(dm)}
 // arkusz akcji (zamiast rzędu pięciu przycisków)
 /* ---- 1.8.0: urządzenia z Apex. Trasa idzie do jednego wskazanego urządzenia; ostatnio wybrane jest pierwsze na liście. */
