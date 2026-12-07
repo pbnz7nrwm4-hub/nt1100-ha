@@ -83,7 +83,10 @@ class EndToEnd(unittest.TestCase):
                 count=len([x for x in n.index()['routes'] if x.get('zapisana')]);cur=n.index()['current']
                 with patch.object(n,'plan',side_effect=lambda *a,**kw:([copy.deepcopy(r)],{})):
                     for _ in range(100):navapi.goto('',variant='szybko',dest={'lat':50.002,'lon':19.002,'name':'Synthetic'},start={'lat':50.,'lon':19.,'name':'Start'},preview=True)
-                self.assertEqual(len([x for x in n.index()['routes'] if x.get('zapisana')]),count);self.assertEqual(n.index()['current'],cur);self.assertLessEqual(len(n.index()['routes']),41)
+                self.assertEqual(len([x for x in n.index()['routes'] if x.get('zapisana')]),count);self.assertEqual(n.index()['current'],cur)
+                # R8.2: no automatic physical deletion. Previews beyond the visible 40 are DETACHED (marked for a future approved inventory), never removed.
+                rows=n.index()['routes'];self.assertGreaterEqual(len(rows),100);self.assertGreaterEqual(sum(1 for x in rows if isinstance(x.get('library_inventory'),dict)),60);self.assertTrue(all(x.get('library_technical') is True for x in rows if isinstance(x.get('library_inventory'),dict)))
+                self.assertTrue(all(Path(n.route_path(x['id'],e)).is_file() for x in rows for e in ('json','ntr')))
                 # D5: legacy route history survives replacement and end even when v2 is active.
                 prior_current=n.index()['current']
                 st,first=req(0,'POST','/api/nav/jazda/trasa',{'dev':'oldscreen','pts':[[50.,19.],[50.002,19.002]]},auth);self.assertEqual(st,200,first)
