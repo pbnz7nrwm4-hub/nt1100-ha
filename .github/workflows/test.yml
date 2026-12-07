@@ -12,5 +12,5 @@ jobs:
           python-version: "3.12"
       - name: osmium (budowa mapy w testach)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-      - name: Testy serwera i strażnik nazw części
-        run: python3 -m unittest discover -s tests -v
+      - name: Pełna bramka R7 (bez pominięć)
+        run: python3 p1-candidate-tests/run_release_gate.py

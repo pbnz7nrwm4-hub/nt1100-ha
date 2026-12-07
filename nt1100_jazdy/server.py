@@ -36,7 +36,7 @@ import navapi  # noqa: E402
 
 # 1.5.44: the number comes from the add-on build (BUILD_VERSION from config.yaml), so the page footer
 # never shows a stale version again; the literal is only a fallback for tests and local runs.
-VERSION = os.environ.get("NT1100_VERSION") or "1.8.2"
+VERSION = os.environ.get("NT1100_VERSION") or "1.8.3"
 SHARE = os.environ.get("NT_SHARE", "/share/nt1100")
 DATA = os.environ.get("NT_DATA", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1677,6 +1677,8 @@ class Ingest(Base):
 
     def do_GET(self):
         path, q = self.query()
+        if navapi.route_v2_device(self, "GET", path, q):
+            return
         if navapi.screen_get(self, path, q):
             return
         if path in ("/api/ping", "/api/fw", "/api/fw/bin") and not self.authorized():
@@ -1740,8 +1742,17 @@ class Ingest(Base):
             return self.send(404, "brak sygnalow tej jazdy (jazda ze starszego firmware skrzynki)", "text/plain")
         return self.send_path(p, "text/csv; charset=utf-8")
 
+    def do_PUT(self):
+        path, q = self.query()
+        if navapi.route_v2_device(self, "PUT", path, q):
+            return
+        self.close_connection = True
+        return self.send(405, {"ok": False, "code": "method_not_allowed"})
+
     def do_POST(self):
         path, q = self.query()
+        if navapi.route_v2_device(self, "POST", path, q):
+            return
         if path.startswith("/api/nav/"):
             # klucz najpierw: bez niego treści nie czytamy (port jest widoczny z internetu)
             if navapi.screen_rola(self, q) is None:      # klucz ekranu albo klucz kolegi (1.7.11); co wolno kolegi, rozstrzyga navapi
@@ -1964,6 +1975,10 @@ class Page(Base):
                     return self.send(200, f.read(), "text/html")
             except FileNotFoundError:
                 return self.send(500, "brak strony", "text/plain")
+        if path == "/p1-library":
+            return self.send_path(os.path.join(WWW, "p1-library.html"), "text/html; charset=utf-8")
+        if navapi.route_v2_owner(self, "GET", path):
+            return
         if navapi.page_get(self, path, q):
             return
         if path == "/api/rides":
@@ -2008,6 +2023,8 @@ class Page(Base):
         if not self.allowed():
             return
         path, q = self.query()
+        if navapi.route_v2_owner(self, "POST", path):
+            return
         try:
             body = self.read_body(8 * 1024 * 1024 if path == "/api/nav/gpx" else 65536)
         except ValueError:
