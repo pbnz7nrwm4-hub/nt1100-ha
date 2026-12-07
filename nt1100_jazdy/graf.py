@@ -137,7 +137,7 @@ class Graph:
 AVOID_LVL = {1: 0.8, 2: 0.5, 3: 0.25, 4: 0.1, 5: 0.02}
 
 
-def params(variant="szybko", avoid=(), curvy=None, levels=None):
+def params(variant="szybko", avoid=(), curvy=None, levels=None, di=None):
     """Ustawienia liczenia jak w dodatku: curvy = settings()["curvy"] (suwaki 0–100); levels = {nazwa: 1..5}."""
     variant = VARIANT_ALIAS.get(variant, variant)
     variant = variant if variant in VARIANTS else "szybko"
@@ -150,7 +150,7 @@ def params(variant="szybko", avoid=(), curvy=None, levels=None):
         if k in AVOID and 1 <= v <= 5:
             p["lvl"][k] = v
     if variant == "szybko":
-        p["di"] = DI_SZYBKO
+        p["di"] = DI_SZYBKO if di is None else int(di)
     else:
         sl = (curvy or {})[variant]
         p["g"], p["z"] = sl["glowne"] / 100.0, sl["zakrety"] / 100.0

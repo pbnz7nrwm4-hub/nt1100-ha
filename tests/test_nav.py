@@ -649,6 +649,9 @@ class NavServerTest(unittest.TestCase):
         self.assertEqual(code, 400)
         code, j = self.jpost(self.pu + "/api/nav/settings", {"avoid": ["rzeki"]})
         self.assertEqual(code, 400)
+        code, j = self.jpost(self.pu + "/api/nav/settings", {"di_szybko": 150})
+        self.assertEqual(code, 400)
+        self.assertEqual((nav.di_szybko_val(None), nav.di_szybko_val("45"), nav.di_szybko_val(500)), (nav.DI_SZYBKO, 45, nav.DI_SZYBKO))
         code, j = self.jpost(self.pu + "/api/nav/settings", {"engine_url": self.ghu, "tomtom_key": "abc", "lean_popup_deg": 25,
                                                              "avoid": ["promy"], "home": {"lat": 50.0, "lon": 19.9, "name": "Dom"}})
         self.assertEqual(code, 200, j)
