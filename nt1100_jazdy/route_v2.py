@@ -78,6 +78,10 @@ def new_id():
 class WireService:
     def __init__(self, root, *, initialize_identity=True):
         self.features = None
+        # R8.2: explicit opt-in, set by the integration from configuration. Default off.
+        self.saved_enabled = False
+        self.saved = None
+        self.clock_ms = lambda: int(time.time()*1000)
         self.root = Path(root)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         # One process owns the entire ledger, including token administration.
@@ -121,7 +125,7 @@ class WireService:
         s = self.ledger._load()
         observed = self._validate_server_id(s) if 'wire_server_id' in s else None
         need(observed == self.server_id, 'ledger_unavailable', 503)
-        for k in ('wire_devices', 'wire_registrations'):
+        for k in ('wire_devices', 'wire_registrations', 'wire_saved_routes'):
             s.setdefault(k, {})
             need(isinstance(s[k], dict), 'ledger_unavailable', 503)
         return s
@@ -152,7 +156,8 @@ class WireService:
             s = self._load(); prior = s['wire_devices'].get(device)
             need((prior is not None) == rotate, 'device_exists_or_missing', 409)
             secret = secrets.token_urlsafe(32)
-            s['wire_devices'][device] = {'enabled': True, 'token_sha256': sha(secret.encode('ascii'))}
+            # Rotation keeps grants, profile and label; only the credential changes.
+            s['wire_devices'][device] = dict(prior or {}, enabled=True, token_sha256=sha(secret.encode('ascii')))
             self._save(s)
             return device, secret
 
@@ -161,6 +166,16 @@ class WireService:
             s = self._load(); rec = s['wire_devices'].get(uid(device))
             need(rec is not None, 'not_found', 404)
             rec['enabled'] = False; self._save(s)
+
+    @staticmethod
+    def profile(s, dev):
+        rec = s['wire_devices'].get(dev) or {}
+        return 'test' if rec.get('profile') == 'test' else 'normal'
+
+    @staticmethod
+    def has_grant(s, dev, grant):
+        g = (s['wire_devices'].get(dev) or {}).get('grants')
+        return isinstance(g, list) and grant in g
 
     def _txn(self, s, actor, action, request, raw_digest, mutate):
         key = sha(canonical([actor, 'wire/'+action, uid(request)]))
@@ -225,6 +240,8 @@ class WireService:
                 need(s['wire_devices'].get(device, {}).get('enabled'), 'unknown_device', 404)
                 rec = self._record(s, route_id, revision)
                 need(not s['routes'][route_id]['archived'], 'archived_route', 409)
+                # Test profile never receives normal routes and vice versa (fail closed).
+                need(self.profile(s, device) == s['routes'][route_id].get('profile', 'normal'), 'profile_mismatch', 403)
                 self.ledger._checked_blob(rec)
                 old = s['pending'].get(device)
                 if old: s['deliveries'][old]['state'] = 'SUPERSEDED'
@@ -269,17 +286,19 @@ class WireService:
         with self.ledger.lock:
             s=self._load()
             out={k:[] for k in ('saved','in_use','review','technical','archive','ride_history')}
-            active={(r['events'][-1]['route_id'],r['events'][-1]['revision']) for r in s['rides'].values() if not r['closed']}
-            pending={(d['route_id'],d['revision']) for d in s['deliveries'].values() if d['state']=='PENDING'}
+            normal=lambda rid:s['routes'][rid].get('profile','normal')!='test'
+            active={(r['events'][-1]['route_id'],r['events'][-1]['revision']) for r in s['rides'].values() if not r['closed'] and r.get('profile')!='test'}
+            pending={(d['route_id'],d['revision']) for d in s['deliveries'].values() if d['state']=='PENDING' and normal(d['route_id'])}
             def row(rid,rev):
                 r=s['routes'][rid];rec=r['revisions'][str(rev)]
                 return {'route_id':rid,'revision':rev,'category':r['category'],'archived':r['archived'],
                         'blob_sha256':rec['blob_sha256'],'geometry_sha256':rec['geometry_sha256'],'distance_m':rec['distance_m'],
                         'name':rec.get('name') or rid}
             for rid,r in sorted(s['routes'].items()):
+                if r.get('profile')=='test':continue
                 out['archive' if r['archived'] else r['category']].append(row(rid,r['head']))
             for rid,rev in sorted(active|pending):out['in_use'].append(row(rid,rev))
-            out['ride_history']=list(s['rides'].values())
+            out['ride_history']=[x for x in s['rides'].values() if x.get('profile')!='test']
             return {'schema':1,'sections':out,'deletion_allowed':False,'legacy_included':False}
 
     @staticmethod
@@ -323,6 +342,7 @@ class WireService:
             if prev is None:
                 rec = self._revision_new(s, raw, info, source, 'technical', new_id(), 0, req)
                 prev = mapping[path_hash] = {'route_id':rec['route_id'], 'revision':rec['revision']}
+                if self.profile(s, dev) == 'test': s['routes'][rec['route_id']]['profile'] = 'test'
             else: self.ledger._checked_blob(self._record(s, prev['route_id'], prev['revision']))
             return dict(ok=True, **prev, blob_sha256=path_hash, geometry_sha256=g, axis_sha256=a)
         already = path_hash in s['wire_registrations'].get(dev,{})
@@ -375,6 +395,7 @@ class WireService:
             # A late event describes an already installed artifact; archive status never erases historical evidence.
             if kind=='start':
                 session={'device':dev,'session_id':sid,'generation':gen,'closed':False,'events':[]}
+                if self.profile(s,dev)=='test':session['profile']='test'
                 s['rides'][sk]=session;s['active'][dev]=sk;s['device_epochs'][dev]=gen
             ev={k:v for k,v in j.items() if k!='request_id'}
             ev['received_ns']=time.time_ns(); session['events'].append(ev)
@@ -398,14 +419,20 @@ class WireService:
             return dict(ok=True,device_epoch=after['device_epoch'],abandoned_session_id=now['active_session_id'],state_version=after['state_version'])
         return self._txn(s,dev,'reconcile',j['request_id'],sha(raw),change)
 
-    def capabilities(self):
+    def capabilities(self, dev=None):
+        """Per-device capabilities are advertised only after auth: pass the AUTHENTICATED dev id.
+        saved_route_v1 needs the saved flag AND the routes:save grant; never in an anonymous ping."""
         caps=[x for x in CAPABILITIES if x!='server_identity_v1' or self.server_id is not None]
         if self.features is not None:
             caps.append('route_candidate_v1')
             if self.features.traffic_enabled:caps.append('traffic_advisory_v1')
+        if dev is not None and self.saved_enabled and self.saved is not None:
+            with self.ledger.lock:
+                s=self._load()
+                if s['wire_devices'].get(dev,{}).get('enabled') and self.has_grant(s,dev,'routes:save'):caps.append('saved_route_v1')
         return caps
 
-    def handle(self, method, path, headers, raw=b'', *, secure=False):
+    def handle(self, method, path, headers, raw=b'', *, secure=False, query=None):
         """Returns status, body (dict or bytes), response headers. No raw secrets in errors."""
         if self.features is not None and (path==PREFIX+'route/candidate' or path.startswith(PREFIX+'route/candidate/') or path==PREFIX+'traffic/advisory'):
             return self.features.handle(method,path,headers,raw,secure)
@@ -414,11 +441,15 @@ class WireService:
             try:
                 s=self._load();dev=self._auth(s,h.get('authorization'),secure)
                 if method=='GET' and path=='/api/nav/ping':
-                    return 200,{'ok':True,'api':2,'capabilities':self.capabilities()},{}
+                    return 200,{'ok':True,'api':2,'capabilities':self.capabilities(dev)},{}
                 if method=='GET' and path==PREFIX+'identity':
                     # No owner fields, token hash, addresses or other devices.
                     need(self.server_id is not None, 'v2_unavailable', 503)
-                    return 200,{'ok':True,'identity_version':1,'server_id':self.server_id,'device_id':dev},{}
+                    out={'ok':True,'identity_version':1,'server_id':self.server_id,'device_id':dev}
+                    if self.saved_enabled and self.saved is not None:
+                        out['capabilities']=self.capabilities(dev)
+                    if self.profile(s,dev)=='test':out['profile']='test'
+                    return 200,out,{}
                 if method=='GET' and path==PREFIX+'delivery':
                     did=s['pending'].get(dev);d=s['deliveries'].get(did) if did else None
                     out=None
@@ -430,6 +461,8 @@ class WireService:
                     d=self._delivery(s,dev,path[len(PREFIX+'delivery/'):-5]);need(d['state']=='PENDING' and s['pending'].get(dev)==d['delivery_id'],'obsolete_delivery',410)
                     rec=self._record(s,d['route_id'],d['revision']);blob=self.ledger._checked_blob(rec)
                     return 200,blob,{'Content-Type':'application/octet-stream','X-Route-Id':d['route_id'],'X-Revision':str(d['revision']),'X-Blob-Sha256':d['blob_sha256'],'X-Geometry-Sha256':d['geometry_sha256']}
+                if self.saved is not None and (path==PREFIX+'saved-routes' or path.startswith(PREFIX+'saved-route/')):
+                    return self.saved.handle(s,dev,method,path,h,raw,query or {})
                 if method=='PUT' and path.startswith(PREFIX+'route/'):
                     return 200,self._register(s,dev,path[len(PREFIX+'route/'):],h,raw),{}
                 if method=='GET' and path==PREFIX+'ride/state': return 200,self._state(s,dev),{}

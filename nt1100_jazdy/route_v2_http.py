@@ -3,6 +3,7 @@ The caller supplies a trusted transport decision. Never infer HTTPS from client 
 Not attached to the live Ingest class; activate only after transport and legacy integration review.
 """
 import socket
+from urllib.parse import urlsplit, parse_qsl
 from route_v2 import PREFIX, MAX_BLOB, MAX_JSON, WireError
 
 
@@ -27,13 +28,28 @@ def try_handle(h, method, path, service, *, secure=False, enabled=False):
         return reply(400,'bad_framing')
     if len(h.headers.get_all('Authorization') or [])!=1:
         return reply(401,'unauthorized')
+    # R8.2 saved-route endpoints: JSON only (MAX_JSON, never MAX_BLOB), no ambiguous headers/query.
+    saved=path==PREFIX+'saved-routes' or path.startswith(PREFIX+'saved-route/')
+    query=None
+    if saved:
+        if len(h.headers.get_all('Content-Type') or [])>1 or len(h.headers.get_all('X-Request-Id') or [])>1:
+            return reply(400,'bad_request')
+        if method=='PUT' and len(h.headers.get_all('X-Request-Id') or [])!=1:
+            return reply(400,'bad_request')
+        try:
+            rq=urlsplit(getattr(h,'path',path)).query
+            pairs=parse_qsl(rq,keep_blank_values=True,strict_parsing=True) if rq else []
+            query=dict(pairs)
+            if len(query)!=len(pairs):return reply(400,'bad_request')
+        except ValueError:
+            return reply(400,'bad_request')
     raw=b''
     length=h.headers.get('Content-Length')
     if method in ('PUT','POST'):
         if length is None: return reply(411,'length_required')
         if not length.isascii() or not length.isdecimal() or len(length)>10:
             return reply(400,'bad_framing')
-        n=int(length);limit=MAX_BLOB if method=='PUT' else MAX_JSON
+        n=int(length);limit=MAX_BLOB if method=='PUT' and not saved else MAX_JSON
         if n>limit: return reply(413,'body_too_large')
         old=h.connection.gettimeout()
         try:
@@ -46,7 +62,7 @@ def try_handle(h, method, path, service, *, secure=False, enabled=False):
             h.connection.settimeout(old)
     elif length not in (None,'0'):
         return reply(400,'bad_framing')
-    status, body, extra=service.handle(method,path,h.headers,raw,secure=secure)
+    status, body, extra=service.handle(method,path,h.headers,raw,secure=secure,query=query)
     extra=dict(extra);ctype=extra.pop('Content-Type','application/json')
     h.send(status,body,ctype,extra)
     return True

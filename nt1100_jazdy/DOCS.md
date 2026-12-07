@@ -1,3 +1,29 @@
+## Zapisane trasy v2 – R8.2 / 1.8.4 (kandydat, domyślnie wyłączone)
+
+SavedRoute to świadomy zapis nazwy wskazującej DOKŁADNĄ, niezmienną rewizję artefaktu
+(NTR1); nie jest artefaktem ani sesją jazdy. Zapis działa bez jazdy i bez instalacji trasy.
+Włączenie wymaga jawnej konfiguracji `/data/apex-route-v2.json` (tryb 600; pole
+`saved_routes_enabled: true` wymaga `enabled: true`) oraz prawa `routes:save` urządzenia
+(`POST /api/nav/p1/device/save-grant`, tylko właściciel: ingress + owner secret). Capability
+`saved_route_v1` jest ogłaszana wyłącznie uwierzytelnionemu, uprawnionemu urządzeniu
+(GET `/api/nav/v2/identity`, ping z Bearer), nigdy w anonimowym pingu legacy.
+
+Endpointy urządzenia (HTTPS, Bearer): `PUT /api/nav/v2/saved-route/{intent_id}` (201/200,
+idempotencja po SHA surowego ciała; `request_id` = UUIDv3 z `intent_id`; 422 `blob_unknown`
+nie zużywa `request_id` – zarejestruj blob i powtórz to samo ciało), `GET .../saved-routes`
+(keyset, `limit` ≤ 100, `include_archived=1`), `GET .../saved-route/{id}/blob` (tylko własne),
+`POST .../update` i `POST .../archive` (CAS `expected_meta_version`). Brak fizycznego
+usuwania; archiwum nie zmienia archiwum trasy ani artefaktu; zapis zawsze wskazuje starą
+rewizję, dopóki użytkownik jawnie jej nie zmieni.
+
+Właściciel (`/api/nav/p1/`): `saved-route/{id}/update|archive|deliver`, `saved-route/{id}/blob`,
+`library` (schema 2: `rows` z kluczami `legacy:`, `v2-owner:`, `v2-saved:`; deduplikacja
+wyłącznie dokładnych `legacy_links` o równej wersji i SHA bloba), `library/test`.
+ONLINE: `device/issue-test` (etykieta 1-40 znaków, nowe urządzenie profilu `test`, token
+pokazany raz; powtórzenie zwraca `token_already_issued`), `device/rotate-test`,
+`device/revoke`. Profil `test` nie ma powiązania z legacy, nie wpływa na limit urządzeń
+i nie widzi ani nie otrzymuje normalnych tras; kandydaci i ruch są dla niego odrzucane (403).
+
 ## Biblioteka tras – R8.1 / 1.8.4 (kandydat)
 
 Panel Nawigacja → Moje trasy korzysta z dodatkowej projekcji `library` odpowiedzi

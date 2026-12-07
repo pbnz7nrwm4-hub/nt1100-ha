@@ -233,7 +233,10 @@ class Features:
     def handle(self,method,path,headers,raw,secure):
         h={k.lower():v for k,v in headers.items()}
         try:
-            with self.w.ledger.lock:self._auth(h,secure)
+            with self.w.ledger.lock:
+                dev=self._auth(h,secure)
+                # Test profile never reaches candidate/traffic (fail closed; no isolation proof here).
+                need(self.w.profile(self.w._load(),dev)!='test','test_profile_denied',403)
             if method=='GET' and path.startswith(PREFIX+'route/candidate/') and path.endswith('/blob'):
                 data,extra=self.blob(h,path,secure);return 200,data,extra
             need(method=='POST','method_not_allowed',405)
@@ -275,7 +278,7 @@ class Features:
         offset=j['clock_offset_ms'];need(type(offset) is int and abs(offset)<=24*3600000)
         raw=canonical(j);sk=sha(canonical([dev,sid]));w=self.w
         with w.ledger.lock:
-            s=w._load();prior=self._prior(s,'owner','track_link',req,raw)
+            s=w._load();need(w.profile(s,dev)!='test','test_profile_denied',403);prior=self._prior(s,'owner','track_link',req,raw)
             if prior:return prior
             session=s['rides'].get(sk);need(session and session['closed'] and session.get('close_reason')=='end','closed_session_required',409)
             ev=session['events'];need(len(ev)<=128,'analysis_limit',422);need(len(ev)>=2 and ev[0]['kind']=='start' and ev[-1]['kind']=='end','closed_session_required',409)
