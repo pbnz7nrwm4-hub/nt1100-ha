@@ -516,7 +516,8 @@ def route_v2_device(h, method, path, q):
     if P1 is None:
         h.close_connection = True
         return h.send(503, {"ok": False, "code": "v2_unavailable"}) or True
-    return P1.device_http(h, method, path, q, screen_get, lambda a,b: screen_rola(a,b) == "admin")
+    return P1.device_http(h, method, path, q, screen_get, lambda a,b: screen_rola(a,b) == "admin",
+                          legacy_readonly=screen_ping_readonly)
 
 
 def route_v2_owner(h, method, path):
@@ -1101,8 +1102,7 @@ def page_post(h, path, q, body):
             pos = bike_position(SRV.num(fr.get("lat")), SRV.num(fr.get("lon")))
             if not pos:
                 return h.send(400, {"error": "nie znam pozycji motocykla – włącz hotspot albo użyj pozycji telefonu"}) or True
-            r = NAV.via_place(pos["lat"], pos["lon"], place)
-            NAV.note_current(r["id"])
+            r = NAV.via_place(pos["lat"], pos["lon"], place)      # R8.2.1: history ref already written by the helper
             return h.send(200, {"route": route_summary(r, False), "pos": pos}) or True
         if path == "/api/nav/drive":
             if j.get("stop"):
@@ -1122,6 +1122,12 @@ def page_post(h, path, q, body):
             if err:
                 return h.send(400, {"error": err}) or True
             return h.send(200, {"home": NAV.settings()["home"]}) or True
+    except nav.StaleRoute as e:
+        return h.send(409, {"ok": False, "code": e.code, "error": str(e)}) or True
+    except nav.RouteCapacity as e:
+        return h.send(503, {"ok": False, "code": e.code, "error": str(e)}) or True
+    except nav.RouteIdCollision as e:
+        return h.send(409, {"ok": False, "code": "route_id_collision", "error": str(e)}) or True
     except ValueError as e:
         return h.send(400, {"error": str(e)}) or True
     except Exception as e:
@@ -1791,6 +1797,33 @@ def note_screen(h, q):
         NAV.save_state(screen=st)
 
 
+def screen_ping_readonly(h, path, q):
+    """R8.2.1: ping for a Bearer device while v2 is deliberately disabled. Only the existing authorised READS of the
+    legacy ping: no note_screen, no dev_seen, no parcel (`przesylka` None), no `dev`/`dn`/position handling, no token,
+    no v2 data, no external request (engine state is the cached one). Explicit v2_status=disabled, capabilities []."""
+    idx = NAV.index()
+    cur = idx.get("current")
+    route = None
+    if cur:
+        r = next((x for x in idx["routes"] if x["id"] == cur), None)
+        if r:
+            route = {"id": r["id"], "version": r["version"], "name": r["name"], "km": r["km"],
+                     "zapisana": bool(r.get("zapisana"))}
+    m = NAV.map.manifest() or {}
+    s = NAV.settings()
+    out = {"ok": True, "api": 2, "time": int(time.time()), "route": route, "przesylki": True, "przesylka": None,
+           "map": {"built": m.get("built"), "files": len(m.get("files", [])), "bytes": m.get("bytes", 0)} if m else None,
+           "settings": dict({k: s[k] for k in ("lean_popup_deg", "traffic_min", "offroute_m", "free_km")},
+                            vehicle=s["vehicle"], **({"lean_popup_deg": 90} if s["vehicle"] == "auto" else {})),
+           "traffic": bool(s["tomtom_key"] or s.get("here_key")),
+           "fw": (screen_firmware_offer(screen_kind(q)) or {}).get("version") or "",
+           "home": screen_home(), "routes": screen_routes(idx), "engine": _ENGINE["ok"],
+           "v2_status": "disabled", "capabilities": []}
+    if screen_kind(q) == "ekran5":
+        out["offline"] = screen_offline_settings(s)
+    return h.send(200, out) or True
+
+
 def screen_get(h, path, q, p1_device=None):
     if not path.startswith("/api/nav/"):
         return False
@@ -2249,8 +2282,7 @@ def screen_post(h, path, q, body):
             place = {"lat": SRV.num(j.get("plat")), "lon": SRV.num(j.get("plon")), "name": str(j.get("name") or "")[:30]}
             if None in (lat, lon, place["lat"], place["lon"]):
                 return h.send(400, {"ok": False, "error": "brak pozycji"}) or True
-            r = NAV.via_place(lat, lon, place, SRV.num(j.get("heading")))
-            NAV.note_current(r["id"])
+            r = NAV.via_place(lat, lon, place, SRV.num(j.get("heading")))     # history ref written by the helper
             return h.send(200, {"ok": True, "id": r["id"], "version": r["version"], "km": round(r["dist_m"] / 1000, 1),
                                 "min": int(r["time_s"] / 60)}) or True
         if path == "/api/nav/fuel_prices":
@@ -2318,6 +2350,12 @@ def screen_post(h, path, q, body):
             if which not in ("gate", "garage"):
                 return h.send(400, {"ok": False, "error": "zle dane"}) or True
             return h.send(200, home_press(which)) or True
+    except nav.StaleRoute as e:
+        return h.send(409, {"ok": False, "code": e.code, "error": str(e)}) or True
+    except nav.RouteCapacity as e:
+        return h.send(503, {"ok": False, "code": e.code, "error": str(e)}) or True
+    except nav.RouteIdCollision as e:
+        return h.send(409, {"ok": False, "code": "route_id_collision", "error": str(e)}) or True
     except ValueError as e:
         return h.send(400, {"ok": False, "error": str(e)}) or True
     except Exception as e:

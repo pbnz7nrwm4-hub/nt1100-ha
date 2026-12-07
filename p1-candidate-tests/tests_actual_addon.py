@@ -74,7 +74,7 @@ class EndToEnd(unittest.TestCase):
                 self.assertEqual(req(0,'POST','/api/nav/jazda',{'dev':'oldscreen','id':rid,'zrodlo':'ha'},auth)[0],200)
                 # A legacy edit in the same second cannot reuse a revision. The delivered v2 blob stays unchanged.
                 old=n.route(rid);old_version=old['version']
-                with patch('nav.time.time',return_value=old_version):n.store_route(old,False,zapisana=True)
+                with patch('nav.time.time',return_value=old_version):n.store_route(old,False,zapisana=True,replace=True)
                 self.assertEqual(n.route(rid)['version'],old_version+1)
                 self.assertEqual(req(0,'GET','/api/nav/v2/delivery/'+d2['delivery_id']+'/blob',headers=bh)[1],blob)
                 self.assertEqual(req(1,'GET','/p1-library')[0],200);self.assertEqual(req(1,'GET','/api/nav/p1/library')[0],403)

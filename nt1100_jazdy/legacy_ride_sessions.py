@@ -346,7 +346,7 @@ class Sessions:
             built = self.nav.build_route([tuple(x) for x in p['line']], p['name'], 'apex', with_weather=False)
             built['id'] = rid
             built['legacy_upload_sha256'] = fp
-            self.nav.store_route(built, make_current=False, zapisana=False)
+            self.nav.store_route(built, make_current=False, zapisana=False, replace=True)
             if self._verify(rid) is None:
                 raise RuntimeError('pending route not verifiable')
         j = {'dn': p.get('dn'), 'lat': p.get('lat'), 'lon': p.get('lon'), 'zrodlo': p.get('source')}
@@ -483,7 +483,7 @@ class Sessions:
                     self.nav.store_route(route, make_current=False, zapisana=False)
                     self.hook('stored')
                 if self._verify(rid) is None:
-                    self.nav.store_route(self._rebuild(rec['pending']), make_current=False, zapisana=False) \
+                    self.nav.store_route(self._rebuild(rec['pending']), make_current=False, zapisana=False, replace=True) \
                         if rec.get('pending') else None
                     if self._verify(rid) is None:
                         raise Reject(503, 'store_unverified')
@@ -596,6 +596,37 @@ class Sessions:
                              'lines': len(rec['lines']), 'events': len(rec['events']),
                              'pending': bool(rec.get('pending'))})
             return rows
+
+    def session_of(self, rid):
+        """Newest ACTIVE session whose line (or current ride) is `rid`; None when unknown. Read-only."""
+        with self.lock:
+            best = None
+            for rec in self.sessions.values():
+                if rec['state'] != 'active':
+                    continue
+                if rec.get('current_rid') == rid or any(x['rid'] == rid for x in rec['lines'].values()):
+                    if best is None or rec['order'] > best['order']:
+                        best = rec
+            return best['sid'] if best else None
+
+    def adopt_line(self, parent_rid, rid, version):
+        """A derived technical line (reroute/via) of a line of an ACTIVE session belongs to that session, so a later
+        `jazda` for the new id is `znana`. Durable atomic write; refuses silently at capacity (the route stays valid)."""
+        with self.lock:
+            sid = self.session_of(parent_rid)
+            if sid is None:
+                return None
+            rec = next(r for r in self.sessions.values() if r['sid'] == sid and r['state'] == 'active')
+            fp = 'derived:%d' % rid
+            if fp in rec['lines'] or len(rec['lines']) >= MAX_LINES or len(rec['events']) >= MAX_EVENTS:
+                return None
+            now = int(time.time())
+            rec['lines'][fp] = {'rid': rid, 'version': version, 'seq': rec.get('next_seq', 1) - 1, 'parent': parent_rid}
+            rec['events'].append({'seq': rec.get('next_seq', 1) - 1, 'kind': 'line', 'rid': rid, 't': now,
+                                  'source': 'derived'})
+            self.max_rid = max(self.max_rid, rid)
+            self._write(rec)
+            return sid
 
     def reference_rows(self):
         with self.lock:
