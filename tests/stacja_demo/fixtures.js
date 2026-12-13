@@ -1,0 +1,72 @@
+// Dane PRZYKŁADOWE do makiety i testów wyglądu Stacji. Nic tu nie pochodzi z prawdziwej Stacji; klucze są zmyślone.
+(function(){
+const WARSTWY=__WARSTWY__;
+const kroki=(n)=>[["przygotowanie",300],["dane",1500],["core",9000],["kafle",5400],["kontrola",900],["podział na części",300]].map(([krok,o],i)=>({krok,oczekiwane_s:o,stan:i<n?"zrobiony":i===n?"trwa":"czeka",s:i===n?3900:o}));
+const paczka={id:"polska",nazwa:"Polska",data:"2026-12-01",bytes:3645456589};
+const budowa={skrypty_commit:"92c2e4c",skrypty_ref:"main",budynki:"uproszczone",profil_zamrozony:true,poi:["jedzenie","noclegi","paliwo","serwisy"],ciekawe:["zamki","punkty_widokowe"],drzewa_las_mb:280,drzewa_pas_m:60,dodatki:["adresy","powiaty","dem"],dodatki_wylaczone:["przystanki"]};
+const SC={
+ buduje:{status:"buduje",region:"polska",paczka,budowa,postep:{procent:41,nr_kroku:3,"kroków":6,pozostalo_s:10200,koniec:"23:40",kroki:kroki(2),uwaga:"Czasy kroków to średnia z poprzednich budów."}},
+ gotowa:{status:"gotowa_do_publikacji",region:"polska",paczka:{id:"polska",nazwa:"Polska",data:"2026-12-13",bytes:3650420736},decyzja:"zbudowano, czeka na publikację"},
+ gotowa_dane:{status:"gotowa_do_publikacji",region:"polska",paczka:{id:"polska",nazwa:"Polska",data:"2026-12-13",bytes:3650420736,sha256:"5f1d0c9a77b2e4a1c0de3344aa019c5e8d2b6f7a9e1c3d5b7f90a1b2c3d4e5f6",format_grafu:"apex-map-d1-graph/2.0"},
+  zrodla:[{nazwa:"OSM (PBF)",wersja:"poland-261212",stan:"ok",sprawdzono:"13.12 01:04"},{nazwa:"Overture Places",wersja:"2026-11-18.0",stan:"ostrzezenie",sprawdzono:"13.12 01:10"},{nazwa:"Wikipedia / Wikidata",wersja:"2026-12-01",stan:"ok",sprawdzono:"1.12 02:30"},{nazwa:"Graf tras (GRAPH2)",wersja:"apex-map-d1-graph/2.0",stan:"ok",sprawdzono:"13.12 04:50"}],
+  bramki:[{id:"generator",stan:"ok",raport:"gen-20261213.json"},{id:"dataset",stan:"ok",raport:"graph2-ir.json"},{id:"poi",stan:"ostrzezenie",przyczyna:"niepełny cache Overture: 3 kafle z poprzedniego wydania",raport:"poi-quality.json"},{id:"binaria",stan:"nie_wykonano"},{id:"konsument",stan:"zablokowane",przyczyna:"brak raportu zgodności MAP–D1"}]},
+ blad:{status:"blad",region:"polska",paczka,blad:"Krok „Mapa i graf tras” przerwany: zabrakło pamięci (limit 4,4 GB)."},
+ bezczynny:{status:"bezczynny",paczka,ciekawe_miesiac:{status:"czeka_na_decyzje",uruchomiono:"2026-12-05 01:12",liczby:{wybrane:3492,do_miejsca_poi:812,wykluczonych_recznie:14},alarmy:["zamki: −24% względem poprzedniego miesiąca"],raport:"raport-2026-12.html"}},
+ brak_agenta:null};
+let scen="buduje";try{scen=sessionStorage.getItem("demoScen")||"buduje"}catch(e){}
+const harmonogram={zadania:[{id:"budowa_nocna",nazwa:"Nocna budowa mapy",opis:"Buduje Polskę, gdy są nowe dane OSM albo zmieniła się zawartość.",wlaczone:true,dziala_teraz:false,termin:{typ:"noc",od:"01:00",do:"06:00"},nastepne:"2026-12-14T01:00:00+01:00",ostatnie:{start:"2026-12-13 01:02",wynik:"zbudowano",raport_id:"b-1213"}},
+ {id:"ciekawe_miesiecznie",nazwa:"Odświeżanie ciekawych miejsc",opis:"Raz w miesiącu przelicza atrakcje z Wikipedii i Wikidata i pokazuje różnice do decyzji.",wlaczone:true,dziala_teraz:false,termin:{typ:"miesiac",dzien:5,godzina:"01:00",do:"06:00"},nastepne:"2027-01-05T01:00:00+01:00",ostatnie:{start:"2026-12-05 01:12",wynik:"czeka na decyzję"}}]};
+const parametry={grupy:[
+ {nazwa:"Automatyzacja",parametry:[{id:"auto",nazwa:"Samodzielne budowanie",typ:"przelacznik",wartosc:true,domyslna:false,kiedy:"od_razu",opis:"Agent sam zaczyna budowę w oknie nocnym, gdy są nowe dane. Wyłączone: budowa tylko po kliknięciu."},
+  {id:"okno_od",nazwa:"Początek okna nocnego",typ:"tekst",wartosc:"01:00",domyslna:"01:00",kiedy:"od_razu",opis:"Najwcześniejsza godzina rozpoczęcia budowy. Budowa rozpoczęta w oknie może skończyć się po nim."},
+  {id:"rezerwa_dysku",nazwa:"Rezerwa wolnego miejsca",typ:"liczba",wartosc:60,domyslna:60,min:20,max:300,jednostka:"GB",kiedy:"od_razu",opis:"Budowa nie zacznie się, gdy na dysku roboczym jest mniej wolnego miejsca. Chroni przed przerwaniem w połowie."},
+  {id:"skrypty_ref",nazwa:"Źródło generatora",typ:"tekst",wartosc:"main",domyslna:"main",kiedy:"po_budowie",opis:"Gałąź albo znacznik, z którego agent bierze skrypty budowy. Faktycznie użyty commit widać na ekranie Źródła."}]},
+ {nazwa:"Ciekawe miejsca",parametry:[{id:"prog_punktow",nazwa:"Minimalna atrakcyjność",typ:"liczba",wartosc:42,domyslna:40,min:0,max:100,jednostka:"pkt",kiedy:"po_budowie",opis:"Miejsca z niższą oceną nie trafiają do mapy. Ocena łączy popularność artykułu w Wikipedii, liczbę języków i typ obiektu."},
+  {id:"limit_okolica",nazwa:"Zagęszczenie atrakcji",typ:"liczba",wartosc:1,domyslna:1,min:1,max:10,jednostka:"na obszar",kiedy:"po_budowie",opis:"Ile miejsc z jednej grupy może być na obszarze ok. 10 × 10 km. Większa wartość to gęstsza mapa."},
+  {id:"alarm_zmiany",nazwa:"Próg alarmu zmiany",typ:"liczba",wartosc:20,domyslna:20,min:5,max:80,jednostka:"%",kiedy:"od_razu",opis:"Gdy liczba miejsc w grupie zmieni się o więcej, odświeżenie czeka na Twoją decyzję zamiast wejść do mapy."}]},
+ {nazwa:"Miejsca i drzewa",parametry:[{id:"poi_max",nazwa:"Maksymalna liczba POI",typ:"liczba",wartosc:300000,domyslna:300000,min:50000,max:600000,jednostka:"szt.",kiedy:"po_budowie",opis:"Limit techniczny pliku miejsc. Po przekroczeniu odpadają miejsca o najniższym priorytecie; stacje paliw są chronione."},
+  {id:"drzewa_las_mb",nazwa:"Budżet drzew punktowych",typ:"liczba",wartosc:280,domyslna:200,min:0,max:600,jednostka:"MB",kiedy:"po_budowie",opis:"Ile megabajtów paczki mogą zająć pojedyncze drzewa rozsypane w lasach. 0 wyłącza je całkiem."},
+  {id:"drzewa_pas_m",nazwa:"Zasięg drzew od drogi",typ:"liczba",wartosc:60,domyslna:60,min:0,max:500,jednostka:"m",kiedy:"po_budowie",opis:"Drzewa punktowe tylko w pasie o tej szerokości od drogi. 0 oznacza brak ograniczenia."}]}],
+ historia:[{n:"12",kiedy:"2026-12-10 21:14",id:"drzewa_las_mb",bylo:200,jest:280},{n:"11",kiedy:"2026-12-02 19:40",id:"prog_punktow",bylo:40,jest:42}]};
+const stan={zalogowany:true,pin_ustawiony:true,biezaca:null,wersje:[],apk_aktywne:false,kontakt:{ts:"2026-12-13 19:42",ip:"192.168.1.64",wersja:"1.0.1"},klucz_app_ustawiony:true,tomtom_ustawiony:true,here_ustawiony:true,places_ustawiony:true,places_limit:200,ekipa_ustawiona:true,
+ dodatek_url:"http://192.168.1.32:8098",dodatek_klucz_ustawiony:true,dodatek_url_zew:"https://dodatek.example.org",stacja_url_zew:"",mapy_url_zew:"https://stacja.przyklad.ts.net",agent_map_url:"",agent_map_url_domyslny:"http://192.168.1.31:8091/apex-mapy",mapa_url:"http://192.168.1.29:8988",
+ kopie:[{plik:"kopia-20261213-1942.json",bajty:48211},{plik:"kopia-20261212-0810.json",bajty:47102}],dzienniki:[{plik:"log-20261213-1730.txt",kiedy:"2026-12-13 17:30",bajty:182044},{plik:"log-20261212-0915.txt",kiedy:"2026-12-12 09:15",bajty:90112}]};
+const uslugi={ekipa:true,mapa:true,places_dzis:12,tomtom:true,here:true,korki:{app_kiedy:"2026-12-13T17:31:00",app:{"TOMTOM.INCIDENTS":412,"TOMTOM.ROUTING":1830,"HERE.INCIDENTS":95,"HERE.ROUTING":210},dodatek:{tomtom:118,here:40}}};
+const uwagi=[{id:"u1",czas:1797183000,kto:"Paweł",wersja:"1.0.0",mapa:"2026-12-01",urzadzenie:"OPPO A79",tekst:"Na rondzie w Mikołowie strzałka pokazuje trzeci zjazd, a powinien być drugi.",obrazy:[]},{id:"u2",czas:1797096600,kto:"Adrian",wersja:"1.0.1",mapa:"2026-12-01",urzadzenie:"Navitel T797",tekst:"Brakuje stacji paliw przy DK81 za Skoczowem.",obrazy:[]},{id:"u3",czas:1796900000,kto:"Marek",wersja:"1.0.0",tekst:"Super działa pętla „mam 2 godziny”.",zalatwiona:"10.12",obrazy:[]}];
+const koledzy={adres_map:"https://stacja.przyklad.ts.net",koledzy:[{id:"k1",imie:"Paweł",stan:"aktywny",trasy:"osobny",utworzony:"2026-11-30",ostatnio:"2026-12-13 08:12",pobran:3,bajtow:10936369767},{id:"k2",imie:"Marek",stan:"aktywny",trasy:"osobny",utworzony:"2026-12-02",ostatnio:"2026-12-11 20:40",pobran:1,bajtow:3645456589},{id:"k3",imie:"Test-Mac",stan:"odwołany",odwolany:true,utworzony:"2026-11-29",ostatnio:"2026-11-29 23:10",pobran:1,bajtow:1048576}]};
+let wybor={},ustApp={"pokazujKorki":"tak","limitPredkosciOstrzezenie":"10"};
+const mapy=()=>{const a=SC[scen],o={wybor,regiony:["polska"],warstwy:WARSTWY,stacja_mapa:{mapa:{region:"polska",built:"2026-12-01",bytes:3640395585,sha256:"8100d12a6f0b4c1e9d7a3b5c2e4f60718293a4b5c6d7e8f9012a3b4c5d6e32a6"},pobieranie:{},powiaty:{liczba:380,data:"2026-11-29",bytes:314368}},harmonogram,parametry,
+  opublikowane:[{id:"polska",nazwa:"Polska",data:"2026-12-01",bytes:3640395585,sha256:"8100d12a6f0b4c1e9d7a3b5c2e4f60718293a4b5c6d7e8f9012a3b4c5d6e32a6"},{id:"powiaty",nazwa:"Powiaty",data:"2026-11-29",bytes:314368}]};
+ if(a)o.agent=a;else o.agent_blad="agent map nie odpowiada";return o};
+const J=(o,st)=>new Response(JSON.stringify(o),{status:st||200,headers:{"Content-Type":"application/json"}});
+const prawdziwy=window.fetch.bind(window);
+window.fetch=async(u,opt)=>{u=String(u);const body=opt&&opt.body&&typeof opt.body==="string"?JSON.parse(opt.body||"{}"):{};await new Promise(r=>setTimeout(r,120));
+ if(window.DEMO_OFFLINE&&u.includes("/api/apex/stan"))throw new TypeError("offline");
+ if(u==="/api/stan")return J({wersja_stacji:"1.6.0 (makieta)",aktualizacja:{sprawdzono:"19:40",przycisk:true}});
+ if(u.includes("/api/apex/stan"))return J(stan);
+ if(u.includes("/api/apex/login")||u.endsWith("/api/apex/pin"))return J({sesja:"demo"});
+ if(u.includes("/api/apex/mapy-profil")){wybor.polska={budynki:body.budynki,pola:body.pola};return J({ok:true,odp:"Profil zapisany (makieta)."})}
+ if(u.includes("/api/apex/mapy-polecenie")){const all=parametry.grupy.flatMap(g=>g.parametry),p=all.find(x=>x.id===body.id);
+  if(body.op==="parametr_ustaw"&&p){if(p.id==="okno_od"&&!/^\d\d:\d\d$/.test(body.wartosc))return J({blad:"godzina musi mieć postać GG:MM"},400);p.wartosc=p.typ==="przelacznik"?body.wartosc==="tak":p.typ==="liczba"?+body.wartosc:body.wartosc}
+  if(body.op==="parametr_domyslny"&&p)p.wartosc=p.domyslna;return J({ok:true,odp:"(makieta)"})}
+ if(u.includes("/api/apex/mapy-akcja")||u.includes("/api/apex/mapa-pobierz"))return J({ok:true,odp:"Makieta: nic nie zostało uruchomione."});
+ if(u.includes("/api/apex/mapy"))return J(mapy());
+ if(u.includes("/api/apex/mapa"))return J({ustawiona:true,ok:true,built:"2026-12-01",bytes:3640395585,sha256:"8100d12a6f0b4c1e9d7a3b5c2e4f60718293a4b5c6d7e8f9012a3b4c5d6e32a6"});
+ if(u.includes("/api/apex/agent-status"))return J(SC[scen]?{ustawiony:true,ok:true,pola:[["Stan",SC[scen].status],["Wolne miejsce","212 GB"]]}:{ustawiony:true,ok:false,blad:"agent map nie odpowiada"});
+ if(u.includes("/api/apex/uslugi"))return J(uslugi);
+ if(u.includes("/api/apex/ustawienia-app")){if(opt&&opt.method==="POST")ustApp=body.ustawienia;return J({ustawienia:ustApp})}
+ if(u.includes("/api/apex/sekrety"))return J({kluczApp:"PRZYKLAD-KLUCZ-0000",tomtomKey:"PRZYKLAD-TOMTOM",hereKey:"PRZYKLAD-HERE",googlePlacesKey:"PRZYKLAD-GOOGLE",ekipaAdmin:"PRZYKLAD-EKIPA",dodatekKlucz:"PRZYKLAD-EKRAN"});
+ if(u.includes("/api/apex/uwaga-status")){const x=uwagi.find(y=>y.id===body.id);if(x)x.zalatwiona=body.zalatwiona?"dziś":"";return J({ok:true})}
+ if(u.includes("/api/apex/uwagi"))return J({uwagi});
+ if(u.includes("/api/apex/koledzy-dodaj")){koledzy.koledzy.unshift({id:"k"+Date.now(),imie:body.imie||"?",stan:"czeka na kod",utworzony:"dziś",pobran:0,bajtow:0});return J({kod:"4827-1693"})}
+ if(u.includes("/api/apex/koledzy-odwolaj")){const x=koledzy.koledzy.find(y=>y.id===body.id);if(x){x.odwolany=true;x.stan="odwołany"}return J({ok:true})}
+ if(u.includes("/api/apex/koledzy"))return J(koledzy);
+ if(u.includes("/api/apex/paliwo-test"))return J({stacje:[{nazwa:"Stacja A",ceny:[]},{nazwa:"Stacja B",ceny:[]}],zapytan_dzis:13,limit:200});
+ if(u.includes("/api/apex/dziennik/"))return new Response("19:41:02 I Apex start 1.0.1\n19:41:03 I mapa polska 2026-12-01\n(makieta)");
+ if(u.includes("/api/"))return J({ok:true});
+ return prawdziwy(u,opt)};
+// pasek makiety: wybór scenariusza
+window.addEventListener("DOMContentLoaded",()=>{const b=document.createElement("div");b.style.cssText="position:fixed;right:8px;bottom:"+(innerWidth<720?80:8)+"px;z-index:20;background:#7a1fa2;color:#fff;border-radius:10px;padding:6px 10px;font:600 12px system-ui;display:flex;gap:6px;align-items:center;box-shadow:0 2px 8px #0006";
+ b.innerHTML='MAKIETA <select aria-label="Scenariusz" style="min-height:30px;font:inherit;color:#111;background:#fff;border-radius:6px;padding:0 6px"><option value="buduje">budowa trwa</option><option value="gotowa">gotowa, bez wyników kontroli</option><option value="gotowa_dane">gotowa, z wynikami kontroli</option><option value="blad">błąd budowy</option><option value="bezczynny">bezczynny, ciekawe do decyzji</option><option value="brak_agenta">agent nie odpowiada</option></select>';
+ const s=b.querySelector("select");s.value=scen;s.onchange=()=>{try{sessionStorage.setItem("demoScen",s.value)}catch(e){}location.reload()};document.body.appendChild(b)});
+})();

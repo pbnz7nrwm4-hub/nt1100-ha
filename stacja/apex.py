@@ -1163,7 +1163,7 @@ class Apex:
         try:
             with urllib.request.urlopen(KATALOG_URL, timeout=6) as f:
                 k = json.loads(f.read(256 << 10))
-            out["opublikowane"] = [{x: m.get(x) for x in ("id", "nazwa", "data", "bytes", "url")}
+            out["opublikowane"] = [{x: m.get(x) for x in ("id", "nazwa", "data", "bytes", "url", "sha256") if x in m or x != "sha256"}
                                    for m in (k.get("mapy") or []) if isinstance(m, dict)]
         except (urllib.error.URLError, OSError, ValueError):
             out["katalog_blad"] = "nie udało się odczytać katalogu pobierania"

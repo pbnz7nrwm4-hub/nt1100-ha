@@ -102,3 +102,21 @@ Tailscale Funnel ma wskazywać na ten port (`tailscale funnel --bg 8992`), nigdy
 - `POST /m/join` `{"kod": "K7M2-9QXA"}` → `{"ok", "mk", "m", "aa", "ak"}`: kod z karty „Koledzy” (7 dni, jedno użycie) zamienia się na własny klucz do map (`mk`), publiczny adres map (`m`) oraz adres i klucz ekranu dodatku (`aa`, `ak`). Po 10 błędnych kodach w 10 minut: 429.
 - `GET /m/manifest.json`, `GET /m/map.zip` (Range) z nagłówkiem `X-Klucz-Map: <mk>`; zły, odwołany albo brak = 401.
 - Strona `/apex` → „Koledzy”: nowy kod, lista (stan, ostatnio, pobrania, MB), „Odwołaj”. Ustawienie adresu: „Wersje i klucze” → Adres map dla kolegów (`mapyUrlZew`).
+
+## 1.6.0: nowy wygląd strony Apex („panel operatora”)
+
+Sama strona (`www/apex.html`) i jedno pole w odpowiedzi `/api/apex/mapy` (`sha256` wydania z katalogu). Adresy API, klucze, PIN, kod QR i kontrakt aplikacji bez zmian.
+
+- Cztery obszary: **Stan** (Przegląd, Tablet), **Mapy** (Przegląd, Zawartość, Źródła, Budowa, Wydania), **Ekipa** (Koledzy, Uwagi), **Ustawienia** (Połączenia, Usługi, Aplikacja, System).
+  Menu z boku na komputerze, pasek ikon na tablecie, dolny pasek na telefonie. Każdy ekran ma własny adres (`/apex#budowa`), działa Wstecz.
+- Motyw ciemny, jasny albo systemowy (Ustawienia → System). Bez zasobów z internetu.
+- Parametry budowy: jeden zapis wszystkich zmian, szukanie, „tylko zmienione”, jawny wynik częściowy. Wpisane, niezapisane wartości przeżywają odświeżanie.
+- Mapy → Przegląd: osobno paczka opublikowana, ostatnio zbudowana i ta na Stacji (rozmiar co do bajta, SHA-256, format grafu), „Bramki wydania” i „Źródła”.
+  Stacja pokazuje tu tylko to, co poda agent map w `status.json`; czego nie poda, ma znacznik „brak danych” (nigdy zielony). Oczekiwane pola agenta:
+  - `paczka.sha256`, `paczka.format_grafu` (np. `apex-map-d1-graph/2.0`),
+  - `zrodla`: `[{"nazwa","rola","wersja","stan","sprawdzono"}]`, nazwy jak w `ZR_DOM` na stronie,
+  - `bramki`: `[{"id","stan","przyczyna","raport"}]`, `id` z: `generator`, `dataset`, `poi`, `binaria`, `konsument`, `odbior`;
+    `stan` z: `ok`, `ostrzezenie`, `blad`, `zablokowane`, `w_toku`, `oczekuje`, `nie_wykonano`, `nieznane`.
+- Publikacja: przycisk jest wyłączony, gdy agent zgłasza niezaliczoną bramkę. **To blokada tylko na stronie**; serwer Stacji ani agent jeszcze jej nie egzekwują (do zrobienia razem z agentem map).
+- Makieta na danych przykładowych: `python3 tests/stacja_demo/build_demo.py makieta.html`. Testy: `tests/test_stacja_wyglad.py`.
+- Wycofanie: przywrócić poprzednie `stacja/www/apex.html` (jeden plik); dane, mapy i ustawienia w `/var/lib/stacja` nie są ruszane.

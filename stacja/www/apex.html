@@ -2,425 +2,634 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Stacja – Apex</title>
 <style>
-:root{--bg:#F4F6F8;--card:#FFFFFF;--side:#FFFFFF;--line:#DDE1E7;--line2:#EEF0F3;--ink:#15191F;--ink2:#2A303A;--mut:#4A5260;--acc:#B45F00;--onacc:#FFFFFF;--okbg:#E6F4EA;--ok:#12632D;--okdot:#1E8E3E;--bad:#B3261E;--badbg:#FCE8E6;--rec:#C62828;--warnbg:#FFF1DC;--warn:#8A4B00;--dis:#E3E7ED;color-scheme:light}
-@media(prefers-color-scheme:dark){:root:not([data-motyw=jasny]){--bg:#101820;--card:#1B2834;--side:#0B1117;--line:#2C3A49;--line2:#243241;--ink:#EEF1F5;--ink2:#D5DAE1;--mut:#9AA9B8;--acc:#FFAC42;--onacc:#101820;--okbg:#173322;--ok:#7FD69A;--okdot:#3DBB63;--bad:#F2A49C;--badbg:#3A1E1C;--rec:#E04B4B;--warnbg:#3A2A12;--warn:#F2C27A;--dis:#2A3644;color-scheme:dark}}
-:root[data-motyw=ciemny]{--bg:#101820;--card:#1B2834;--side:#0B1117;--line:#2C3A49;--line2:#243241;--ink:#EEF1F5;--ink2:#D5DAE1;--mut:#9AA9B8;--acc:#FFAC42;--onacc:#101820;--okbg:#173322;--ok:#7FD69A;--okdot:#3DBB63;--bad:#F2A49C;--badbg:#3A1E1C;--rec:#E04B4B;--warnbg:#3A2A12;--warn:#F2C27A;--dis:#2A3644;color-scheme:dark}
+/* Stacja 1.6: „panel operatora”. Tokeny: ciemny #101820 / #1B2834 / akcent #FFAC42; jasny #F4F6F8 / #FFFFFF / akcent przyciemniony dla kontrastu. Bez zasobów z sieci. */
+:root{--bg:#F4F6F8;--card:#FFFFFF;--card2:#F4F6F8;--side:#FFFFFF;--line:#D9DEE5;--line2:#E9EDF1;--ink:#15191F;--ink2:#2A303A;--mut:#4F5967;--acc:#A85800;--accbg:#FFF1DC;--onacc:#FFFFFF;--okbg:#E2F3E7;--ok:#12632D;--bad:#B3261E;--badbg:#FCE8E6;--rec:#C62828;--warnbg:#FFF1DC;--warn:#8A4B00;--dis:#E3E7ED;--sh:0 1px 2px #1018200f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-motyw=jasny]){--bg:#101820;--card:#1B2834;--card2:#15212C;--side:#0C131A;--line:#2D3C4C;--line2:#243241;--ink:#EEF1F5;--ink2:#D5DAE1;--mut:#9DABBA;--acc:#FFAC42;--accbg:#3A2A12;--onacc:#101820;--okbg:#173322;--ok:#7FD69A;--bad:#F5A097;--badbg:#3A1E1C;--rec:#D8433B;--warnbg:#3A2A12;--warn:#F2C27A;--dis:#2A3644;--sh:none;color-scheme:dark}}
+:root[data-motyw=ciemny]{--bg:#101820;--card:#1B2834;--card2:#15212C;--side:#0C131A;--line:#2D3C4C;--line2:#243241;--ink:#EEF1F5;--ink2:#D5DAE1;--mut:#9DABBA;--acc:#FFAC42;--accbg:#3A2A12;--onacc:#101820;--okbg:#173322;--ok:#7FD69A;--bad:#F5A097;--badbg:#3A1E1C;--rec:#D8433B;--warnbg:#3A2A12;--warn:#F2C27A;--dis:#2A3644;--sh:none;color-scheme:dark}
 *{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wrap{max-width:1200px;margin:0 auto;padding:28px 24px 48px;display:flex;flex-direction:column;gap:20px}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:16px;justify-content:space-between}
-h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.01em}
-h2{margin:0;font-size:18px;font-weight:700}
-.sub{margin:2px 0 0;font-size:14px;color:var(--mut)}
-.pill{display:flex;align-items:center;gap:10px;border-radius:999px;padding:10px 18px;font-weight:600;font-size:15px;background:var(--dis);color:var(--mut)}
-.pill.ok{background:var(--okbg);color:var(--ok)}.pill.bad{background:var(--badbg);color:var(--bad)}
-.pill i{width:10px;height:10px;border-radius:50%;background:currentColor;display:block}
-.pill.ok i{background:var(--okdot)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px;min-width:0}
-.news{flex-direction:row;flex-wrap:wrap;gap:8px 24px;align-items:baseline;padding:16px 20px}
-.news b{font-size:13px;letter-spacing:.06em;color:var(--acc)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}
-.hd{display:flex;align-items:center;gap:10px}
-.hd svg{width:22px;height:22px;flex:none}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px}
-.kv span:nth-child(odd){color:var(--mut)}.kv span:nth-child(even){font-weight:600}
+h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-.01em}
+h2{margin:0;font-size:17px;font-weight:700}
+h3{margin:0;font-size:15px;font-weight:700}
+h1:focus{outline:none}
+p{margin:0}
+a{color:var(--acc)}
 .note{margin:0;font-size:13px;color:var(--mut)}
-button{font:600 16px Inter,system-ui,sans-serif;min-height:52px;border-radius:12px;cursor:pointer;padding:0 18px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;word-break:break-all}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+/* układ */
+.side{position:fixed;left:0;top:0;bottom:0;width:232px;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 12px 12px;gap:4px;overflow-y:auto;z-index:5}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 16px;font-weight:800;letter-spacing:.08em;font-size:14px;color:var(--ink)}
+.brand i{width:26px;height:26px;border-radius:7px;background:var(--acc);display:grid;place-items:center;color:var(--onacc);font-style:normal;font-size:14px}
+.side a{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:9px;color:var(--mut);text-decoration:none;font-weight:600}
+.side a svg,.bot a svg{width:20px;height:20px;flex:none}
+.side a:hover{color:var(--ink);background:var(--card2)}
+.side a.on{color:var(--ink);background:var(--dis)}
+.side a.on svg{color:var(--acc)}
+.side .sub{display:flex;flex-direction:column;margin:0 0 6px 19px;padding-left:11px;border-left:1px solid var(--line)}
+.side .sub a{min-height:38px;font-weight:500;font-size:14px}
+.side .sub a.on{color:var(--acc);background:none;font-weight:700}
+.side .ft{margin-top:auto;padding:10px;font-size:12px;color:var(--mut)}
+.cnt{margin-left:auto;min-width:20px;height:20px;border-radius:10px;background:var(--acc);color:var(--onacc);font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 6px}
+.main{margin-left:232px;padding:26px 32px 56px;max-width:1280px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;justify-content:space-between}
+.crumb{font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--mut);text-transform:uppercase}
+.chips{display:none;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.chips::-webkit-scrollbar{display:none}
+.chips a{flex:none;min-height:40px;display:inline-flex;align-items:center;padding:0 14px;border-radius:999px;border:1px solid var(--line);color:var(--mut);text-decoration:none;font-weight:600;font-size:14px}
+.chips a.on{background:var(--accbg);border-color:var(--acc);color:var(--ink)}
+.bot{display:none}
+.view{display:flex;flex-direction:column;gap:16px;min-width:0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.cols2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+/* karty */
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0;box-shadow:var(--sh)}
+.card.in{background:var(--card2);box-shadow:none}
+.ch{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;justify-content:space-between}
+.eye{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
+.val{font-size:22px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:6px 14px}
+.kv>span:nth-child(odd){color:var(--mut)}.kv>span:nth-child(even){font-weight:600;overflow-wrap:anywhere}
+/* statusy: zawsze kolor + tekst */
+.tg{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;background:var(--dis);color:var(--mut);white-space:nowrap}
+.tg::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.tg.ok{background:var(--okbg);color:var(--ok)}.tg.w{background:var(--warnbg);color:var(--warn)}.tg.bad{background:var(--badbg);color:var(--bad)}.tg.run{background:var(--accbg);color:var(--acc)}
+.pill{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:6px 14px;font-weight:700;font-size:14px;background:var(--dis);color:var(--mut)}
+.pill i{width:8px;height:8px;border-radius:50%;background:currentColor;display:block}
+.pill.ok{background:var(--okbg);color:var(--ok)}.pill.bad{background:var(--badbg);color:var(--bad)}.pill.run{background:var(--accbg);color:var(--acc)}
+.msg{margin:0;padding:10px 14px;border-radius:10px;background:var(--warnbg);color:var(--warn);font-size:14px;overflow-wrap:anywhere}
+.msg.ok{background:var(--okbg);color:var(--ok)}
+.msg.bad{background:var(--badbg);color:var(--bad)}
+/* przyciski i pola */
+button{font:600 15px Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:44px;border-radius:10px;cursor:pointer;padding:0 16px}
 .b-main{border:0;background:var(--acc);color:var(--onacc)}
 .b-rec{border:0;background:var(--rec);color:#fff}
-.b-out{border:2px solid var(--ink);background:var(--card);color:var(--ink)}
-.b-link{border:0;background:none;color:var(--acc);min-height:44px;padding:0;text-align:left;font-size:14px}
+.b-out{border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.b-out:hover{border-color:var(--mut)}
+.b-link{border:0;background:none;color:var(--acc);min-height:44px;padding:0 4px;text-align:left;font-size:14px}
 button:disabled{background:var(--dis);color:var(--mut);border:0;cursor:default}
-.tag{margin-left:auto;font-size:12px;font-weight:700;color:var(--warn);background:var(--warnbg);border-radius:999px;padding:4px 10px}
-ol{margin:0;padding-left:20px;font-size:14px;color:var(--ink2);display:flex;flex-direction:column;gap:4px}
-.tbl{overflow-x:auto}
-table{width:100%;border-collapse:collapse;min-width:640px}
-th{text-align:left;color:var(--mut);font-size:13px;font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
-td{padding:10px;border-bottom:1px solid var(--line2)}
-td.okc{color:var(--ok);font-weight:600}td.badc{color:var(--bad);font-weight:600}
-ul.hist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
-ul.hist li{display:flex;gap:12px}ul.hist li span:first-child{color:var(--mut);min-width:110px}
-.list .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line2)}
-.list .row:last-child{border-bottom:0}
-.only-wide{display:block}.only-narrow{display:none}
-select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
-.veil{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
-.sheet{background:var(--card);border-radius:16px;max-width:820px;width:100%;max-height:90vh;display:flex;flex-direction:column;gap:12px;padding:18px}
-.sheet textarea{width:100%;flex:1;min-height:50vh;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px}
-:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-@media(max-width:640px){.wrap{padding:18px 16px 40px;gap:14px}h1{font-size:24px}.card{padding:18px;border-radius:14px}.only-wide{display:none}.only-narrow{display:block}}
-</style>
-<style>
-nav{display:flex;gap:8px}
-nav a{padding:10px 16px;border-radius:999px;background:var(--dis);color:var(--ink);text-decoration:none;font-weight:600}
-nav a.on{background:var(--acc);color:var(--onacc)}
-input[type=text],input[type=password],input[type=file]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;max-width:100%}
+input[type=text],input[type=password],input[type=number],input[type=search],input[type=file],select{font:inherit;color:inherit;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:0 12px;min-height:44px;min-width:0;max-width:100%}
+input[type=file]{padding:9px 12px}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--acc);flex:none;margin:0}
 .row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.row2 input[type=text],.row2 input[type=password]{flex:1;min-width:180px}
-.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all}
-.msg{margin:0;padding:10px 14px;border-radius:10px;background:var(--warnbg);color:var(--warn);font-size:14px}
-.msg.ok{background:var(--okbg);color:var(--ok)}
-.bar{height:10px;border-radius:999px;background:var(--dis);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+.row2>input[type=text],.row2>input[type=password],.row2>input[type=search]{flex:1 1 200px}
+.fld{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fld>label,.lab{font-weight:600;font-size:14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;border-radius:0;background:var(--card);color:var(--mut);min-height:42px}
+.seg button.on{background:var(--accbg);color:var(--ink)}
+details.more>summary{cursor:pointer;color:var(--acc);font-size:13px;font-weight:600;min-height:32px;display:inline-flex;align-items:center;list-style:none}
+details.more>summary::-webkit-details-marker{display:none}
+details.grp{border-top:1px solid var(--line2)}
+details.grp>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;min-height:52px;font-weight:700}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp>summary::before{content:"▸";color:var(--mut);width:14px}
+details.grp[open]>summary::before{content:"▾"}
+details.grp>summary .note{margin-left:auto;font-weight:500}
+/* tabele i listy */
+.tbl{overflow-x:auto;margin:0 -4px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;color:var(--mut);font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:8px 8px;border-bottom:1px solid var(--line)}
+td{padding:10px 8px;border-bottom:1px solid var(--line2);vertical-align:top;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:0}
+.list .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.list .row:last-child{border-bottom:0}
 .cur{font-size:12px;font-weight:700;color:var(--ok);background:var(--okbg);border-radius:999px;padding:3px 9px}
-.grp{display:flex;flex-direction:column;gap:2px;cursor:pointer;list-style:none;min-height:44px;justify-content:center}
-.grp::-webkit-details-marker{display:none}
-.grp h2::before{content:"▸ ";color:var(--mut)}details[open]>.grp h2::before{content:"▾ "}
-.grpb{display:flex;flex-direction:column;gap:16px;margin-top:12px}
-.big{display:flex;flex-direction:column;gap:12px}
-.big .bar{height:16px}
-.st{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.steps{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
-.steps li{display:flex;gap:10px;align-items:center;font-size:15px}
-.steps .ic{width:22px;text-align:center;font-weight:700}
-.steps .t{margin-left:auto;color:var(--mut);font-size:13px}
-.steps li.now{font-weight:700}.steps li.done{color:var(--mut)}
-nav{flex-wrap:wrap}
-nav a{min-height:44px;display:inline-flex;align-items:center}
-</style>
-<style>
-/* Układ „panel operatora”: menu z boku na komputerze, dolny pasek na telefonie */
-.brand{display:flex;align-items:center;gap:10px}.brand b{color:var(--acc);letter-spacing:.06em;font-size:15px}
-header h1{display:none}
-#app>nav{position:fixed;z-index:5;background:var(--side);border:1px solid var(--line)}
-.wrap{max-width:1180px}
-@media(min-width:900px){#app>nav{left:0;top:0;bottom:0;width:190px;flex-direction:column;padding:70px 12px 12px;gap:6px;border-width:0 1px 0 0}
- #app>nav a{border-radius:10px;background:none;color:var(--mut)}#app>nav a.on{background:var(--card);color:var(--ink);box-shadow:inset 3px 0 0 var(--acc)}
- .wrap{margin-left:190px;max-width:none;width:calc(100% - 190px);padding:24px 32px 48px}.wrap>header{position:fixed;left:18px;top:20px;z-index:6}.wrap>#app{max-width:1180px}}
-@media(max-width:899px){#app>nav{left:0;right:0;bottom:0;justify-content:space-around;flex-wrap:nowrap;gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-width:1px 0 0}
- #app>nav a{flex:1;justify-content:center;font-size:13px;padding:8px 4px;text-align:center;background:none;color:var(--mut)}#app>nav a.on{background:var(--card);color:var(--ink)}
- .wrap{padding-bottom:90px}}
-.pill.ok{background:var(--okbg)}
-.zr{width:100%;border-collapse:collapse;min-width:0}.zr td,.zr th{padding:8px 6px;border-bottom:1px solid var(--line2);text-align:left}
-.zr .tg{display:inline-block;border-radius:99px;padding:1px 10px;font-size:12px;font-weight:700;background:var(--dis);color:var(--mut)}
-.zr .tg.ok{background:var(--okbg);color:var(--ok)}.zr .tg.w{background:var(--warnbg);color:var(--warn)}.zr .tg.bad{background:var(--badbg);color:var(--bad)}
-.axis{display:flex;gap:3px}.axis div{flex:1;min-width:0;padding:6px 2px;text-align:center;font-size:11px;background:var(--dis);color:var(--mut);border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.axis .d{background:var(--okbg);color:var(--ok)}.axis .n{background:var(--acc);color:var(--onacc);font-weight:700}
-.tbl{overflow-x:auto}@media(max-width:640px){.zr{display:block;overflow-x:auto}}
+/* budowa */
+.bar{height:10px;border-radius:999px;background:var(--dis);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+.axis{display:flex;gap:3px}
+.axis div{flex:1;min-width:0;padding:7px 4px;text-align:center;font-size:12px;font-weight:600;background:var(--dis);color:var(--mut);border-radius:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.axis .d{background:var(--okbg);color:var(--ok)}.axis .n{background:var(--acc);color:var(--onacc)}
+.steps{list-style:none;padding:0;margin:0;display:flex;flex-direction:column}
+.steps li{display:flex;gap:10px;align-items:center;min-height:36px;border-bottom:1px solid var(--line2)}
+.steps li:last-child{border-bottom:0}
+.steps .ic{width:20px;text-align:center;font-weight:700}
+.steps .t{margin-left:auto;color:var(--mut);font-size:13px;text-align:right}
+.steps li.now{font-weight:700}.steps li.now .ic{color:var(--acc)}.steps li.done{color:var(--mut)}.steps li.done .ic{color:var(--ok)}
+/* parametry i warstwy */
+.prm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:12px 0;border-bottom:1px solid var(--line2);align-items:center}
+.prm:last-child{border-bottom:0}
+.prm.zm{box-shadow:inset 3px 0 0 var(--acc);padding-left:12px}
+.prm .ctl{display:flex;align-items:center;gap:8px}
+.prm .ctl input[type=number]{width:104px}.prm .ctl input[type=text]{width:min(240px,46vw)}
+.prm .ds{grid-column:1/-1}
+.lay{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:0 18px}
+.lay label{display:flex;align-items:center;gap:10px;min-height:44px}
+.save[hidden]{display:none}
+.save{position:sticky;bottom:12px;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;background:var(--card);border:1px solid var(--acc);border-radius:12px;padding:10px 14px;box-shadow:0 6px 20px #0004}
+.att{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.att:last-child{border-bottom:0}.att>span:first-child{flex:1 1 220px}
+/* arkusz */
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+.sheet{background:var(--card);border-radius:14px;max-width:820px;width:100%;max-height:90vh;display:flex;flex-direction:column;gap:12px;padding:18px}
+.sheet textarea{width:100%;flex:1;min-height:50vh;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px}
+.hd{display:flex;align-items:center;gap:10px}
+.login{max-width:420px;margin:12vh auto 0;padding:0 16px}
+/* tablet i telefon */
+@media(max-width:1099px){.side{width:84px;padding:14px 8px}.side .brand span,.side .sub,.side .ft,.side a span,.side .cnt{display:none}.side .brand{padding:4px 0 14px;justify-content:center}.side a{justify-content:center;padding:0}.main{margin-left:84px;padding:22px 24px 56px}.chips{display:flex;margin:0;padding:0}}
+@media(max-width:719px){.side{display:none}.main{margin-left:0;padding:16px 16px calc(92px + env(safe-area-inset-bottom))}h1{font-size:21px}.card{padding:16px}
+ .chips{margin:0 -16px;padding:0 16px}
+ .bot{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--side);border-top:1px solid var(--line);padding:6px max(6px,env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-right))}
+ .bot a{flex:1;min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--mut);text-decoration:none;font-size:12px;font-weight:600;border-radius:10px;position:relative}
+ .bot a.on{color:var(--ink)}.bot a.on svg{color:var(--acc)}
+ .bot .cnt{position:absolute;top:4px;left:calc(50% + 6px);margin:0}
+ .kv{grid-template-columns:1fr}.kv>span:nth-child(odd){font-size:13px;margin-top:4px}
+ .prm{grid-template-columns:1fr}.prm .ctl{justify-content:flex-start}
+ .save{bottom:calc(84px + env(safe-area-inset-bottom))}
+ .steps .t{font-size:12px}.axis div{font-size:11px;padding:7px 2px}
+ table.rw thead{display:none}table.rw tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line2)}table.rw tr:last-child{border-bottom:0}table.rw td{border:0;padding:0}table.rw td.s2{grid-column:1/-1;font-size:13px;color:var(--mut)}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .4s}}
 </style>
 </head>
 <body>
-<div class="wrap">
-<header><div class="brand"><b>APEX STACJA</b></div></header>
-<div id="app"><p class="note">Ładuję…</p></div>
-<p class="note" id="akt"></p>
-</div>
+<div id="app"><p class="note" style="padding:24px">Ładuję…</p></div>
 <script src="/qrcode.js"></script>
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
+const $$=s=>document.querySelectorAll(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const rozm=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.round(b/1024)+" KB";
+const rozm=b=>b>=1048576?(b/1048576).toLocaleString("pl-PL",{minimumFractionDigits:1,maximumFractionDigits:1})+" MB":Math.round(b/1024)+" KB";
+const REG=r=>r==="polska"?"Polska":String(r??"");
+const bajty=b=>Number(b).toLocaleString("pl-PL")+" B";
+const tg=(k,t)=>`<span class="tg ${k||""}">${esc(t)}</span>`;
 let SES=null;try{SES=sessionStorage.getItem("apexSesja")}catch(e){}
 let KOL=null,KOLNOWY=null,D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="stan",REV=false,USL=null,UST=null,PAL=null,UW=null,UWB="",MAPA=null,WSZ=false;
-const naStronie=()=>TAB==="stan"||TAB==="mapy"||TAB==="ust";
+let OFF="",OKTS=0,AKT="",UWL=false;
+const F={};          // wpisane, niezapisane wartości pól (id -> tekst): odświeżanie stanu ich nie kasuje
+// Nawigacja: 4 obszary, w każdym ekrany. TAB = identyfikator ekranu (także w adresie: #budowa), więc Wstecz i zakładki przeglądarki działają.
+const IK={stan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
+ mapy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>',
+ ekipa:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.900 1.900 6.500 5.500"/><path d="M16 4.700a3.500 3.500 0 0 1 0 6.600M18.500 14.800c1.700.800 2.700 2.500 3 5.200"/></svg>',
+ ust:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>'};
+const GR=[["stan","Stan",[["stan","Przegląd","Przegląd Stacji"],["tablet","Tablet","Tablet i aplikacja"]]],
+ ["mapy","Mapy",[["mapy","Przegląd","Mapa Polski"],["zawartosc","Zawartość","Zawartość mapy"],["zrodla","Źródła","Źródła i jakość"],["budowa","Budowa","Budowa i harmonogram"],["wydania","Wydania","Wydania i publikacja"]]],
+ ["ekipa","Ekipa",[["koledzy","Koledzy","Koledzy"],["uwagi","Uwagi","Uwagi z aplikacji"]]],
+ ["ust","Ustawienia",[["polaczenia","Połączenia","Połączenia"],["uslugi","Usługi","Usługi i klucze"],["aplikacja","Aplikacja","Ustawienia aplikacji"],["system","System","System"]]]];
+const grupa=t=>GR.find(g=>g[2].some(x=>x[0]===t))||GR[0];
+const OSTATNI={};
+const naStronie=()=>TAB!=="uwagi"&&TAB!=="koledzy";
+const MAPOWE=["stan","mapy","zawartosc","zrodla","budowa","wydania"];
+const pisze=()=>{const a=document.activeElement;return !!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=="checkbox"&&a.type!=="radio")};
 async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&&!raw)h["Content-Type"]="application/json";
  let r;try{r=await fetch(p,b===undefined?{headers:h}:{method:"POST",headers:h,body:raw?b:JSON.stringify(b)})}catch(e){throw new Error("Brak połączenia ze Stacją – sprawdź sieć i spróbuj ponownie.")}
  const j=await r.json().catch(()=>({}));if(r.status===401&&SES){SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}}
  if(r.status===401)throw new Error(j.blad||"Sesja wygasła – wpisz PIN ponownie (odśwież stronę).");
  if(!r.ok)throw new Error(j.blad||("Błąd "+r.status+" – spróbuj ponownie."));return j}
 function ustawSesje(t){SES=t;try{sessionStorage.setItem("apexSesja",t)}catch(e){}}
+function motywTeraz(){try{return localStorage.getItem("stacjaMotyw")||"auto"}catch(e){return "auto"}}
 function motyw(m){try{if(m==="auto")localStorage.removeItem("stacjaMotyw");else localStorage.setItem("stacjaMotyw",m)}catch(e){}if(m==="auto")document.documentElement.removeAttribute("data-motyw");else document.documentElement.setAttribute("data-motyw",m)}
-try{const m=localStorage.getItem("stacjaMotyw");if(m)document.documentElement.setAttribute("data-motyw",m)}catch(e){}
+{const m=motywTeraz();if(m!=="auto")document.documentElement.setAttribute("data-motyw",m)}
 function msg(t,ok){KOM=t;KOMOK=!!ok}
-function render(){const d=D;let h="";
+function czysc(...ids){for(const i of ids)delete F[i]}
+function idz(t,zHash){if(!GR.some(g=>g[2].some(x=>x[0]===t)))t="stan";TAB=t;OSTATNI[grupa(t)[0]]=t;KOM="";
+ if(!zHash){try{history.pushState(null,"","#"+t)}catch(e){location.hash=t}}
+ if(D&&D.zalogowany){if(t==="uwagi")ladujUwagi();else if(t==="koledzy")ladujKoledzy();else render()}
+ window.scrollTo(0,0);const h=$("h1");if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true})}}
+window.addEventListener("hashchange",()=>{const t=location.hash.slice(1);if(t&&t!==TAB)idz(t,true)});
+window.addEventListener("popstate",()=>{const t=location.hash.slice(1)||"stan";if(t!==TAB)idz(t,true)});
+{const t=location.hash.slice(1);if(t&&GR.some(g=>g[2].some(x=>x[0]===t))){TAB=t;OSTATNI[grupa(t)[0]]=t}}
+function render(){const d=D;
  if(!d||!d.zalogowany){const nowy=d&&!d.pin_ustawiony;
-  $("#app").innerHTML=`<section class="card" style="max-width:420px"><h2>${nowy?"Ustaw PIN do strony Apex":"Podaj PIN"}</h2>
-  <p class="note">${nowy?"Pierwsze uruchomienie: wybierz PIN (4–12 cyfr). Chroni wgrywanie wersji i klucze.":"PIN chroni wgrywanie wersji i klucze aplikacji."}</p>
-  <input type="password" id="pin" inputmode="numeric" autocomplete="${nowy?"new-password":"current-password"}" placeholder="PIN">
+  $("#app").innerHTML=`<div class="login"><section class="card"><div class="brand" style="padding:0"><i>A</i><span>APEX STACJA</span></div><h2>${nowy?"Ustaw PIN do Stacji":"Podaj PIN"}</h2>
+  <p class="note">${nowy?"Pierwsze uruchomienie: wybierz PIN (4–12 cyfr). Chroni mapy, klucze i ustawienia.":"PIN chroni mapy, klucze i ustawienia."}</p>
+  <input type="password" id="pin" inputmode="numeric" autocomplete="${nowy?"new-password":"current-password"}" placeholder="PIN" aria-label="PIN">
   ${KOM?`<p class="msg">${esc(KOM)}</p>`:""}
-  <button type="button" class="b-main" id="blog">${nowy?"Ustaw PIN":"Wejdź"}</button></section>`;
+  <button type="button" class="b-main" id="blog">${nowy?"Ustaw PIN":"Wejdź"}</button></section></div>`;
   const f=async()=>{try{const j=await api(nowy?"/api/apex/pin":"/api/apex/login",{pin:$("#pin").value});ustawSesje(j.sesja);KOM="";odswiez()}catch(e){msg(e.message);render()}};
   $("#blog").onclick=f;$("#pin").onkeydown=e=>{if(e.key==="Enter")f()};return}
- const bz=d.biezaca,k=d.kontakt;
- const nowych=UW?UW.filter(u=>!u.zalatwiona).length:null;
- const tab=(k,t)=>`<a href="#" data-tab="${k}" class="${TAB===k?"on":""}">${t}</a>`;
- const tabs=`<nav>${tab("stan","Stan")}${tab("mapy","Mapy")}${tab("ust","Ustawienia")}${tab("koledzy","Koledzy")}${tab("uwagi","Uwagi"+(nowych?" ("+nowych+")":""))}</nav>`;
- if(TAB==="uwagi"){$("#app").innerHTML=tabs+widokUwag();wiaz();return}
- if(TAB==="koledzy"){$("#app").innerHTML=tabs+widokKoledzow();wiaz();wiazKoledzy();return}
+ const g=grupa(TAB),lisc=g[2].find(x=>x[0]===TAB)||g[2][0];
+ const nowych=UW?UW.filter(u=>!u.zalatwiona).length:0;
+ const cel=x=>OSTATNI[x[0]]||x[2][0][0];
+ const licz=k=>k==="ekipa"&&nowych?`<b class="cnt" aria-label="nowe uwagi: ${nowych}">${nowych}</b>`:"";
+ const liczL=k=>k==="uwagi"&&nowych?`<b class="cnt">${nowych}</b>`:"";
+ const side=GR.map(x=>`<a href="#${cel(x)}" data-tab="${cel(x)}" class="${x===g?"on":""}"${x===g?' aria-current="page"':""} title="${x[1]}">${IK[x[0]]}<span>${x[1]}</span>${licz(x[0])}</a>${x===g?`<div class="sub">${x[2].map(l=>`<a href="#${l[0]}" data-tab="${l[0]}" class="${l[0]===TAB?"on":""}"><span>${l[1]}</span>${liczL(l[0])}</a>`).join("")}</div>`:""}`).join("");
+ const chips=g[2].length>1?`<nav class="chips" aria-label="Ekrany: ${g[1]}">${g[2].map(l=>`<a href="#${l[0]}" data-tab="${l[0]}" class="${l[0]===TAB?"on":""}">${l[1]}${l[0]==="uwagi"&&nowych?" ("+nowych+")":""}</a>`).join("")}</nav>`:"";
+ const bot=GR.map(x=>`<a href="#${cel(x)}" data-tab="${cel(x)}" class="${x===g?"on":""}">${IK[x[0]]}<span>${x[1]}</span>${licz(x[0])}</a>`).join("");
+ const wiek=OKTS?new Date(OKTS).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";
+ $("#app").innerHTML=`<aside class="side"><div class="brand"><i>A</i><span>APEX STACJA</span></div><nav aria-label="Menu" style="display:contents">${side}</nav><div class="ft akt">${AKT.replace(/<button.*<\/button>/,"")}</div></aside>
+ <main class="main"><div class="top"><div><div class="crumb">${g[1]}</div><h1>${lisc[2]}</h1></div>${pigulkaAgenta()}</div>${chips}
+ ${OFF?`<p class="msg bad" role="alert">Brak połączenia ze Stacją. Widzisz ostatni znany stan${wiek?" z "+wiek:""}. ${esc(OFF)}</p>`:""}
+ ${KOM?`<p class="msg ${KOMOK?"ok":""}" role="status">${esc(KOM)}</p>`:""}
+ <div class="view" id="view"></div></main><nav class="bot" aria-label="Menu">${bot}</nav>`;
+ const V=$("#view");
+ if(TAB==="uwagi"){V.innerHTML=widokUwag();wiaz();return}
+ if(TAB==="koledzy"){V.innerHTML=widokKoledzow();wiaz();wiazKoledzy();return}
+ V.innerHTML=(WIDOK[TAB]||WIDOK.stan)();wiaz();wiazStrone()}
+function pigulkaAgenta(){const g=BM&&BM.agent;if(!g)return "";const po=g.postep,b=g.status==="buduje"||g.status==="publikuje";
+ return `<a href="#budowa" data-tab="budowa" class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}" style="text-decoration:none"><i></i>Mapa: ${esc(BMSTAN[g.status]||g.status||"?")}${b&&po?" "+esc(po.procent)+"%":""}</a>`}
+// ---------------------------------------------------------------- STAN
+function vStan(){const d=D,u=USL||{},b=BM,g=b&&b.agent,k=d.kontakt,U=[];
+ const att=(t,leaf,btn)=>U.push(`<div class="att"><span>${t}</span>${leaf?`<a href="#${leaf}" data-tab="${leaf}" class="b-link" style="display:inline-flex;align-items:center;text-decoration:none">${btn||"Otwórz"} →</a>`:""}</div>`);
+ if(!d.klucz_app_ustawiony)att("<b>Brak klucza aplikacji.</b> Tablet dostaje odmowę (401).","polaczenia","Ustaw klucz");
+ if(b&&!g)att("<b>Agent map nie odpowiada.</b> "+esc(b.agent_blad||b.blad||""),"polaczenia","Sprawdź adres");
+ if(g&&g.status==="blad")att("<b>Budowa mapy zakończyła się błędem.</b> "+esc(g.blad||""),"budowa","Zobacz");
+ if(g&&g.status==="gotowa_do_publikacji")att("<b>Zbudowana mapa czeka na Twoją decyzję o publikacji.</b>","wydania","Zobacz");
+ if(g&&(g.ciekawe_miesiac||{}).status==="czeka_na_decyzje")att("<b>Odświeżone ciekawe miejsca czekają na decyzję.</b>","budowa","Zobacz");
+ if(u.ekipa===false)att("<b>Serwis Ekipy nie odpowiada.</b>","uslugi","Sprawdź");
+ if(u.mapa===false)att("<b>Silnik map nie odpowiada.</b>","polaczenia","Sprawdź adres");
+ const nowych=UW?UW.filter(x=>!x.zalatwiona).length:0;if(nowych)att(`<b>Nowe uwagi z aplikacji: ${nowych}.</b>`,"uwagi","Czytaj");
+ const kaf=(e,v,n,t)=>`<div class="card"><div class="ch"><span class="eye">${e}</span>${t||""}</div><div class="val">${v}</div><p class="note">${n||"&nbsp;"}</p></div>`;
+ const zyje=(x,brak)=>x===undefined?tg("","sprawdzam"):x===null?tg("",brak||"nie ustawiono"):x?tg("ok","działa"):tg("bad","nie odpowiada");
+ const po=g&&g.postep,bud=g&&(g.status==="buduje"||g.status==="publikuje"),ms=b&&b.stacja_mapa;
+ const wyd=b&&(b.opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
+ return `<section class="card"><div class="ch"><h2>Wymaga uwagi</h2>${U.length?tg("w",String(U.length)):tg("ok","nic")}</div>${U.length?`<div>${U.join("")}</div>`:'<p class="note">Nic nie czeka na Twoją decyzję.</p>'}</section>
+ <div class="cols">
+ ${kaf("Budowa mapy",g?esc(BMSTAN[g.status]||g.status||"?")+(bud&&po?" · "+esc(po.procent)+"%":""):b?"brak danych":"sprawdzam…",bud&&po?"krok "+esc(po.nr_kroku||"?")+" z "+esc(po["kroków"]||"?")+" · koniec ok. "+esc(po.koniec||"?"):g&&g.region?"region: "+esc(g.region==="polska"?"Polska":g.region):"",b===null?tg("","sprawdzam"):g?tg(g.status==="blad"?"bad":bud?"run":"ok",g.status==="blad"?"błąd":bud?"w toku":"agent działa"):tg("bad","agent nie odpowiada"))}
+ ${kaf("Mapa u kolegów",wyd?esc((wyd.nazwa||wyd.id||"")+" "+(wyd.data||"")):"brak danych",wyd&&wyd.bytes?rozm(wyd.bytes):b&&b.katalog_blad?esc(b.katalog_blad):"",wyd?tg("ok","opublikowana"):tg("","nieznane"))}
+ ${kaf("Mapa na Stacji",ms&&ms.mapa?esc(REG(ms.mapa.region)+" "+(ms.mapa.built||"")):b?"brak":"sprawdzam…",ms&&ms.mapa&&ms.mapa.bytes?rozm(ms.mapa.bytes)+" · podawana tabletowi w domu":"",b===null?tg("","sprawdzam"):ms&&ms.mapa?tg("ok","jest"):tg("","brak"))}
+ ${kaf("Tablet",k?esc(k.ts):"brak kontaktu",k?esc(k.ip)+(k.wersja?" · Apex "+esc(k.wersja):""):"tablet jeszcze się nie połączył",d.klucz_app_ustawiony?tg(k?"ok":"",k?"łączył się":"czeka"):tg("bad","brak klucza"))}
+ ${kaf("Serwis Ekipy",u.ekipa===undefined?"sprawdzam…":u.ekipa===null?"nie ustawiono":u.ekipa?"działa":"nie odpowiada","uwagi i zbiórki kolegów",zyje(u.ekipa))}
+ ${kaf("Silnik map",u.mapa===undefined?"sprawdzam…":u.mapa===null?"nie ustawiono":u.mapa?"działa":"nie odpowiada","paczka mapy i trasy w domu",zyje(u.mapa))}
+ </div>
+ <section class="card"><div class="ch"><h2>Zużycie usług zewnętrznych</h2></div>${uslugiKarta()}</section>`}
+function vTablet(){const d=D,bz=d.biezaca,k=d.kontakt;
  const kontakt=k?`${esc(k.ts)} · ${esc(k.ip)}${k.wersja?" · Apex "+esc(k.wersja):""}`:"tablet jeszcze się nie połączył";
- const sx={};
- sx.stan=przegladKarta()+`<section class="card"><h2>Szczegóły</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
- <span>Ostatnie połączenie tabletu</span><span>${kontakt}</span>
- <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?"ustawiony":"<b style='color:var(--bad)'>NIE ustawiony – tablet dostaje 401</b>"}</span>
- <span>Klucz TomTom</span><span>${d.tomtom_ustawiony?"ustawiony":"brak (korki wyłączone)"}</span><span>Klucz HERE</span><span>${d.here_ustawiony?"ustawiony":"brak (tylko TomTom)"}</span></div>
- <p class="note">Tablet pobiera: <span class="mono">/api/nav/apex/app/manifest.json</span>, <span class="mono">…/app/apex.apk</span>, <span class="mono">…/config</span>; wysyła <span class="mono">…/log</span>. Dostęp tylko z sieci domowej.</p></section>
- ${d.apk_aktywne?` <section class="card"><h2>Wersje</h2>
- <div class="tbl"><table><thead><tr><th>Wersja</th><th>Kod</th><th>Dodano</th><th>Rozmiar</th><th>sha256</th><th></th></tr></thead><tbody>
- ${d.wersje.map(x=>`<tr><td style="font-weight:600">${esc(x.versionName)} ${x.versionCode===bz?'<span class="cur">bieżąca</span>':""}</td><td>${x.versionCode}</td><td>${esc(x.dodano)}</td><td>${rozm(x.bytes)}</td><td class="mono">${esc(x.sha256.slice(0,16))}…</td>
- <td style="white-space:nowrap">${x.versionCode===bz?"":`<button type="button" class="b-link" data-bz="${x.versionCode}">Ustaw jako bieżącą</button> · `}<button type="button" class="b-link" data-us="${x.versionCode}" style="color:var(--bad)">Usuń</button></td></tr>`).join("")||'<tr><td colspan="6" class="note">Brak wgranych wersji.</td></tr>'}
+ return `<section class="card"><h2>Połączenie tabletu</h2><div class="kv"><span>Ostatnie połączenie</span><span>${kontakt}</span>
+ <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?tg("ok","ustawiony"):tg("bad","brak – tablet dostaje 401")}</span>
+ <span>Korki TomTom</span><span>${d.tomtom_ustawiony?tg("ok","klucz ustawiony"):tg("","brak klucza – korki wyłączone")}</span><span>Korki HERE</span><span>${d.here_ustawiony?tg("ok","klucz ustawiony"):tg("","brak klucza – tylko TomTom")}</span></div>
+ <details class="more"><summary>Adresy, z których korzysta tablet</summary><p class="note">Tablet pobiera: <span class="mono">/api/nav/apex/app/manifest.json</span>, <span class="mono">…/app/apex.apk</span>, <span class="mono">…/config</span>; wysyła <span class="mono">…/log</span>. Dostęp tylko z sieci domowej.</p></details></section>
+ ${d.apk_aktywne?`<section class="card"><div class="ch"><h2>Wersje APK ze Stacji</h2><span class="note">bieżąca: ${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span></div>
+ <div class="tbl"><table class="rw"><thead><tr><th>Wersja</th><th>Kod</th><th>Dodano</th><th>Rozmiar</th><th>SHA-256</th><th></th></tr></thead><tbody>
+ ${d.wersje.map(x=>`<tr><td style="font-weight:600">${esc(x.versionName)} ${x.versionCode===bz?'<span class="cur">bieżąca</span>':""}</td><td>${x.versionCode}</td><td class="s2">${esc(x.dodano)}</td><td class="s2">${rozm(x.bytes)}</td><td class="mono s2">${esc(x.sha256.slice(0,16))}…</td>
+ <td class="s2" style="white-space:nowrap">${x.versionCode===bz?"":`<button type="button" class="b-link" data-bz="${x.versionCode}">Ustaw jako bieżącą</button> · `}<button type="button" class="b-link" data-us="${x.versionCode}" style="color:var(--bad)">Usuń</button></td></tr>`).join("")||'<tr><td colspan="6" class="note">Brak wgranych wersji.</td></tr>'}
  </tbody></table></div>
- <h2 style="margin-top:8px">Wgraj APK</h2>
- <p class="note">Plik <b>app-debug.apk</b> z GitHub Actions (artefakt nt1100-debug, rozpakowany z ZIP-a). Wersję odczytam z pliku; przyjmuję tylko pakiet pl.nt1100 i wyższy kod niż najnowszy wgrany.</p>
- <input type="file" id="plik" accept=".apk,application/vnd.android.package-archive">
- <details><summary class="note">Ręcznie, gdy wersji nie da się odczytać</summary><div class="row2" style="margin-top:8px"><input type="text" id="vc" inputmode="numeric" placeholder="versionCode"><input type="text" id="vn" placeholder="versionName"></div></details>
- <label class="note"><input type="checkbox" id="wym"> wymuś świadomie (niższy/równy kod albo wersja z formularza)</label>
+ <h3>Wgraj APK</h3>
+ <p class="note">Plik <b>app-debug.apk</b> z GitHub Actions. Wersję odczytam z pliku; przyjmuję tylko pakiet pl.nt1100 i wyższy kod niż najnowszy wgrany.</p>
+ <input type="file" id="plik" accept=".apk,application/vnd.android.package-archive" aria-label="Plik APK">
+ <details class="more"><summary>Ręcznie, gdy wersji nie da się odczytać</summary><div class="row2" style="margin-top:8px"><input type="text" id="vc" inputmode="numeric" placeholder="versionCode" aria-label="versionCode"><input type="text" id="vn" placeholder="versionName" aria-label="versionName"></div></details>
+ <label class="row2 note"><input type="checkbox" id="wym"> wymuś świadomie (niższy/równy kod albo wersja z formularza)</label>
  <div class="bar" id="pasek" hidden><i></i></div>
- <button type="button" class="b-main" id="bwg">Wgraj APK</button></section>`:`<section class="card"><h2>Wersje APK ze Stacji</h2><p class="note">Wyłączone: Apex aktualizuje się z publicznej strony apex-pobieranie. Kod i wgrane wersje zostają; można to włączyć jako zapas.</p><button type="button" class="b-out" id="apkon">Włącz dystrybucję APK ze Stacji</button></section>`}
- <section class="card"><h2>Stan usług</h2>${uslugiKarta()}</section>
- <section class="card"><h2>Kopie tras i ulubionych</h2>${d.kopie.length?'<div class="list">'+d.kopie.map(x=>`<div class="row"><div class="mono">${esc(x.plik)} <span class="note">${rozm(x.bajty)}</span></div><button type="button" class="b-link" data-kop="${esc(x.plik)}" style="display:inline">Pobierz</button></div>`).join("")+"</div>":'<p class="note">Brak kopii – aplikacja wysyła ją na adres …/kopia (ostatnie 10 zostaje).</p>'}</section>
- <section class="card"><h2>Dziennik z tabletu</h2>
- <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div style="white-space:nowrap">${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}" style="display:inline">Podgląd</button> · `:""}${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pc="${esc(x.plik)}" style="display:inline">Skopiuj do czatu</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}" style="display:inline">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników – w Apex przycisk „Wyślij dziennik”.</p>'}</div></section>`;
- sx.mapy=mapyPanel(bz)+zrodlaKarta()+`
- <section class="card" id="budowa"><h2>Zawartość mapy i publikacja</h2>${budowaKarta()}</section>
- <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}<a href="/apex/podglad" class="b-link" style="display:block">Podgląd mapy w przeglądarce →</a></section>`;
- sx.ust=`<section class="card"><h2>Klucz do wpisania w Apex</h2>${kluczKarta()}</section>
- <section class="card"><h2>Klucz aplikacji</h2><p class="msg">Uwaga: po zmianie klucza tablet przestaje się łączyć, dopóki nie wpiszesz nowego w Apex. Zapis prosi o potwierdzenie.</p>
- <div><div class="note">Klucz aplikacji (wpisujesz go raz w Apex: Ustawienia → Połączenia; zmiana wymaga wpisania go na tablecie od nowa)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kap" autocomplete="off" placeholder="${d.klucz_app_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak – wygeneruj"}" value="${SEK?esc(SEK.kluczApp):""}"><button type="button" class="b-out" id="pokk">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zk">Zapisz</button><button type="button" class="b-out" id="gk">Generuj nowy</button></div></div>
-</section>
- <section class="card"><details open><summary class="grp"><h2>Klucze usług</h2><span class="note">TomTom (korki), HERE, Google Places (ceny paliw), Ekipa</span></summary><div class="grpb">
- <div><div class="note">Klucz TomTom (korki, zamknięcia; trzymany tylko tu, nie w repo ani w APK)</div><div class="row2"><input type="${SEK?"text":"password"}" id="ktt" autocomplete="off" placeholder="${d.tomtom_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.tomtomKey):""}"><button type="button" class="b-out" id="pokt">${SEK?"Ukryj":"Pokaż"}</button><button type="button" class="b-main" id="zt">Zapisz</button></div></div>
- <div><div class="note">Klucz HERE (drugie źródło korków, darmowy plan Limited; zwykle pobierany z dodatku przyciskiem „Pobierz z dodatku”)</div><div class="row2"><input type="${SEK?"text":"password"}" id="khe" autocomplete="off" placeholder="${d.here_ustawiony?"ustawiony – wpisz nowy, by zmienić":"wklej klucz"}" value="${SEK?esc(SEK.hereKey||""):""}"><button type="button" class="b-main" id="zhe">Zapisz</button></div></div>
- <div><div class="note">Klucz Google Places (ceny paliw; trzymany tylko tu) i limit zapytań na dobę</div><div class="row2"><input type="${SEK?"text":"password"}" id="kgp" autocomplete="off" placeholder="${d.places_ustawiony?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.googlePlacesKey):""}"><input type="text" id="kgl" inputmode="numeric" value="${d.places_limit}" style="max-width:90px" title="limit na dobę"><button type="button" class="b-main" id="zgp">Zapisz</button></div>
- ${d.places_ustawiony?`<div class="row2" style="margin-top:8px"><input type="text" id="pla" value="50.2649" style="max-width:110px"><input type="text" id="plo" value="19.0238" style="max-width:110px"><button type="button" class="b-out" id="ptest">Test: ceny paliw w pobliżu</button></div><div id="pwyn">${PAL?palWynik():""}</div>`:""}</div>
- <div><div class="note">Klucz administratora Ekipy (EKIPA_ADMIN z pliku env serwisu Ekipy; do czytania uwag)</div><div class="row2"><input type="${SEK?"text":"password"}" id="kek" autocomplete="off" placeholder="${d.ekipa_ustawiona?"ustawiony – wpisz nowy, by zmienić":"brak"}" value="${SEK?esc(SEK.ekipaAdmin):""}"><button type="button" class="b-main" id="zek">Zapisz</button></div></div>
-</div></details></section>
-<section class="card"><details><summary class="grp"><h2>Dodatek Home Assistant i dostęp spoza domu</h2><span class="note">adresy i klucz dodatku, kod QR</span></summary><div class="grpb">
- <div><div class="note">Dodatek HA „NT1100 Jazdy” (parowanie jednym kodem QR): adres i klucz ekranu; trafiają do kodu QR razem z kluczem Stacji</div><div class="row2"><input type="text" id="kdu" placeholder="http://adres:port" value="${esc(d.dodatek_url)}"><input type="${SEK?"text":"password"}" id="kdk" autocomplete="off" placeholder="${d.dodatek_klucz_ustawiony?"klucz ustawiony – wpisz nowy, by zmienić":"klucz ekranu"}" value="${SEK?esc(SEK.dodatekKlucz):""}"><button type="button" class="b-main" id="zdo">Zapisz</button></div></div>
- <div><div class="note">Poza domem (do kodu QR): adres dodatku z internetu – Stacja pobiera go sama z dodatku (razem z kluczem TomTom) po zapisaniu danych dodatku albo przyciskiem „Pobierz z dodatku”; opcjonalnie adres Stacji z internetu. Tylko https://. Puste = Apex łączy się tylko w domu.</div><div class="row2"><input type="text" id="kduz" placeholder="https://dodatek-z-internetu" value="${esc(d.dodatek_url_zew||"")}"><input type="text" id="ksuz" placeholder="https://stacja-z-internetu (opcjonalnie)" value="${esc(d.stacja_url_zew||"")}"><button type="button" class="b-main" id="zdoz">Zapisz</button><button type="button" class="b-out" id="zdod">Pobierz z dodatku</button></div></div>
-</div></details></section>
-<section class="card"><details><summary class="grp"><h2>Adresy serwerów (rzadko zmieniane)</h2><span class="note">agent map na Macu, silnik map, mapy dla kolegów z internetu</span></summary><div class="grpb">
- <div><div class="note">Adres map dla kolegów z internetu (Tailscale Funnel, https://…ts.net): jest podawany aplikacji kolegi po wpisaniu kodu (karta „Koledzy”). Puste = koledzy biorą mapy z GitHuba.</div><div class="row2"><input type="text" id="kmuz" placeholder="https://stacja.nazwa-sieci.ts.net" value="${esc(d.mapy_url_zew||"")}"><button type="button" class="b-main" id="zmuz">Zapisz</button></div></div>
- <div><div class="note">Adres agenta map na Macu (jedyny adres: z niego idą przycisk „Zbuduj”, stan i postęp budowy, link w „Mapa dla kolegów”). Puste = ${esc(d.agent_map_url_domyslny||"http://192.168.1.31:8091/apex-mapy")}</div><div class="row2"><input type="text" id="kam" placeholder="${esc(d.agent_map_url_domyslny||"http://adres:port/apex-mapy")}" value="${esc(d.agent_map_url)}"><button type="button" class="b-main" id="zam">Zapisz</button></div></div>
- <div><div class="note">Adres silnika map (do stanu paczki mapy; np. http://adres:8988)</div><div class="row2"><input type="text" id="kmu" placeholder="http://adres:port" value="${esc(d.mapa_url)}"><button type="button" class="b-main" id="zmu">Zapisz</button></div></div>
-</div></details></section>
- <section class="card"><h2>Ustawienia aplikacji</h2>${ustawieniaKarta()}</section>
- <section class="card"><h2>Wygląd</h2><div class="row2"><button type="button" class="b-out" data-mt="auto">Systemowy</button><button type="button" class="b-out" data-mt="ciemny">Ciemny</button><button type="button" class="b-out" data-mt="jasny">Jasny</button></div></section>
- <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="npin" inputmode="numeric" placeholder="nowy PIN (4–12 cyfr)"><button type="button" class="b-out" id="zp">Zmień PIN</button><button type="button" class="b-link" id="wyl">Wyloguj</button></div></section>`;
- h+=`${tabs}${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}`+sx[TAB==="mapy"||TAB==="ust"?TAB:"stan"];
- $("#app").innerHTML=h;wiaz();
- const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
- on("#apkon",()=>akcja("/api/apex/ustawienia",{apkAktywne:true},"Dystrybucja APK ze Stacji włączona."));
- on("#zgp",async()=>{try{await api("/api/apex/ustawienia",{googlePlacesKey:$("#kgp").value||undefined,placesLimitDobowy:+$("#kgl").value});msg("Ustawienia Google Places zapisane.",true)}catch(e){msg(e.message)}odswiez()});
- on("#ptest",async()=>{PAL={tryb:"czekaj"};$("#pwyn").innerHTML=palWynik();try{PAL=await api("/api/apex/paliwo-test?lat="+encodeURIComponent($("#pla").value)+"&lon="+encodeURIComponent($("#plo").value)+"&r=10000")}catch(e){PAL={blad:e.message}}$("#pwyn").innerHTML=palWynik()});
- on("#usz",()=>{UST.push(["",""]);render()});on("#usw",zapiszUst);
- document.querySelectorAll("[data-udel]").forEach(b=>b.onclick=()=>{UST.splice(+b.dataset.udel,1);render()});
- document.querySelectorAll("[data-uk],[data-uv]").forEach(i=>i.oninput=()=>{const n=+(i.dataset.uk??i.dataset.uv);UST[n][i.dataset.uk!==undefined?0:1]=i.value});
- document.querySelectorAll("[data-kop]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/kopia/"+encodeURIComponent(b.dataset.kop),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.kop;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}});
- if(USL===null)ladujUslugi();if(UST===null)ladujUst();if(TAB==='stan'&&BM===null)ladujBudowe();
- on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
- on("#zmuz",async()=>{try{await api("/api/apex/ustawienia",{mapyUrlZew:$("#kmuz").value});msg("Adres map dla kolegów zapisany.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
- on("#zdoz",async()=>{try{await api("/api/apex/ustawienia",{dodatekUrlZew:$("#kduz").value,stacjaUrlZew:$("#ksuz").value});msg("Adresy poza domem zapisane – kod QR je zawiera.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
- on("#zdo",async()=>{try{const b={dodatekUrl:$("#kdu").value};if($("#kdk").value)b.dodatekKlucz=$("#kdk").value;await api("/api/apex/ustawienia",b);
-  let dop="";try{const z=await api("/api/apex/z-dodatku",{});dop=" Z dodatku pobrano: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":"",z.google?"klucz Google Places":""].filter(Boolean).join(", ")||"nic (uzupełnij w dodatku)")+"."}catch(x){dop=" Pobranie z dodatku: "+x.message}
-  msg("Dane dodatku zapisane – kod QR je zawiera."+dop,true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
- on("#zdod",async()=>{try{const z=await api("/api/apex/z-dodatku",{});msg("Pobrano z dodatku: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":"",z.google?"klucz Google Places":""].filter(Boolean).join(", ")||"nic – uzupełnij adres_spoza_domu i TomTom w dodatku"),true)}catch(e){msg("NIE pobrano: "+e.message)}odswiez()});
- on("#zam",async()=>{try{await api("/api/apex/ustawienia",{agentMapUrl:$("#kam").value});AGS=null;BM=null;msg("Adres agenta map zapisany.",true)}catch(e){msg(e.message)}odswiez()});
- on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany."));
- if(MAPA===null)ladujMape();
- wiazBudowe();
- document.querySelectorAll("[data-mt]").forEach(b=>b.onclick=()=>motyw(b.dataset.mt));
- on("#bwg",wgraj);on("#wyl",()=>{SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
- on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony."));
- on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany."));
- on("#zhe",()=>akcja("/api/apex/ustawienia",{hereKey:$("#khe").value},"Klucz HERE zapisany."));
- on("#zk",()=>{if(!confirm("Zapisać ten klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz go w Apex (Ustawienia → Połączenia)."))return;akcja("/api/apex/ustawienia",{kluczApp:$("#kap").value},"Klucz aplikacji zapisany.")});
- on("#gk",async()=>{if(!confirm("Wygenerować nowy klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz nowego w Apex."))return;await akcja("/api/apex/ustawienia",{kluczApp:"generuj"},"Nowy klucz aplikacji wygenerowany – pokaż go i wpisz na tablecie.");REV=true;await pokaz()});
- on("#kpok",async()=>{try{SEK=await api("/api/apex/sekrety");REV=true;render()}catch(e){msg(e.message);render()}});
- on("#kukr",()=>{REV=false;render()});
- on("#kkop",async()=>{const k=SEK&&SEK.kluczApp;if(!k)return;let ok=false;try{await navigator.clipboard.writeText(k);ok=true}catch(e){const t=document.createElement("textarea");t.value=k;document.body.appendChild(t);t.select();try{ok=document.execCommand("copy")}catch(e2){}t.remove()}$("#kkop").textContent=ok?"Skopiowano":"Zaznacz i skopiuj ręcznie"});
- rysujQR();
- const pok=async()=>{if(SEK)SEK=null;else SEK=await api("/api/apex/sekrety");render()};
- on("#pokt",()=>pok().catch(e=>{msg(e.message);render()}));on("#pokk",()=>pok().catch(e=>{msg(e.message);render()}));
- document.querySelectorAll("[data-bz]").forEach(b=>b.onclick=()=>akcja("/api/apex/biezaca",{versionCode:+b.dataset.bz},"Ustawiono bieżącą wersję."));
- document.querySelectorAll("[data-us]").forEach(b=>b.onclick=async()=>{const vc=+b.dataset.us;if(!confirm("Usunąć wersję "+vc+"? Tego nie da się cofnąć."))return;
-  try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true});msg("Wersja usunięta.",true)}catch(e){if(/wymuś/.test(e.message)&&confirm(e.message+"\n\nUsunąć mimo to?")){try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true,wymus:true});msg("Wersja usunięta.",true)}catch(e2){msg(e2.message)}}else msg(e.message)}odswiez()});
- document.querySelectorAll("[data-pc]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pc)+"?claude=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
- document.querySelectorAll("[data-pd]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pd)+"?podglad=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
- document.querySelectorAll("[data-pb]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pb),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.pb;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}})}
-async function ladujUslugi(){USL={};try{USL=await api("/api/apex/uslugi")}catch(e){USL={blad:e.message}}if(naStronie())render()}
-async function ladujUst(){UST=[];try{UST=Object.entries((await api("/api/apex/ustawienia-app")).ustawienia)}catch(e){}if(naStronie()&&!document.activeElement.matches?.("input"))render()}
-async function zapiszUst(){const o={};for(const [k,v] of UST){if(k.trim())o[k.trim()]=v}try{await api("/api/apex/ustawienia-app",{ustawienia:o});msg("Ustawienia aplikacji zapisane – tablet pobierze je przy następnym połączeniu.",true)}catch(e){msg(e.message)}ladujUst();odswiez()}
-// Zużycie korków w tym miesiącu: aplikacja (ostatnio zgłoszona) + dodatek; darmowe limity TomTom 2500 zdarzeń / 20 000 tras, HERE Limited 1000 dziennie.
-function korkiWiersze(u){const k=u.korki;if(!k)return "";const a=k.app||{},d=k.dodatek;const n=x=>(x||0).toLocaleString("pl-PL");
- const tt=`zdarzenia ${n((a["TOMTOM.INCIDENTS"]||0)+(d?d.tomtom:0))} / 2 500 · czas ${n(a["TOMTOM.ROUTING"])} / 20 000`;
- const he=`zdarzenia ${n((a["HERE.INCIDENTS"]||0)+(d?d.here:0))} · czas ${n(a["HERE.ROUTING"])} (limit 1 000 dziennie)`;
- const sk=`aplikacja${k.app_kiedy?" (zgłoszone "+esc(String(k.app_kiedy).slice(0,16).replace("T"," "))+")":" (jeszcze nie zgłosiła)"}${d?" + dodatek":" (dodatek nie odpowiada)"}`;
- return `<span>TomTom w tym miesiącu</span><span>${u.tomtom?tt:"brak klucza"}</span><span>HERE w tym miesiącu</span><span>${u.here?he:"brak klucza"}</span><span>Źródło liczników</span><span>${sk}</span>`}
-function uslugiKarta(){const u=USL;if(!u||u.ekipa===undefined)return '<p class="note">Sprawdzam…</p>';const z=(ok,t)=>`<span>${t}</span><span style="color:${ok===null?"var(--mut)":ok?"var(--ok)":"var(--bad)"}">${ok===null?"nie ustawiono":ok?"działa":"nie odpowiada"}</span>`;
- return `<div class="kv">${z(u.ekipa,"Serwis Ekipy")}${z(u.mapa,"Silnik map")}<span>Google Places dziś</span><span>${u.places_dzis} zapytań</span>${korkiWiersze(u)}</div><button type="button" class="b-link" id="uslodsw" onclick="USL=null;ladujUslugi()">Odśwież</button>`}
-function ustawieniaKarta(){if(UST===null)return '<p class="note">Ładuję…</p>';return `<p class="note">Pola trafiają do tabletu w odpowiedzi …/config (pole „ustawienia”). Nazwy ustala aplikacja.</p>${UST.map((p,i)=>`<div class="row2"><input type="text" data-uk="${i}" value="${esc(p[0])}" placeholder="nazwa" style="max-width:200px"><input type="text" data-uv="${i}" value="${esc(p[1])}" placeholder="wartość"><button type="button" class="b-link" data-udel="${i}" style="color:var(--bad)">Usuń</button></div>`).join("")}<div class="row2"><button type="button" class="b-out" id="usz">+ Dodaj pole</button><button type="button" class="b-main" id="usw">Zapisz ustawienia</button></div>`}
-function palWynik(){const p=PAL;if(!p)return"";if(p.tryb==="czekaj")return '<p class="note">Pytam Google…</p>';if(p.blad)return `<p class="msg">${esc(p.blad)}</p>`;
- const z=p.stacje.filter(x=>x.ceny.length);return `<p class="msg ${z.length?"ok":""}">${p.stacje.length} stacji, z cenami: ${z.length}. Zapytań dziś: ${p.zapytan_dzis}/${p.limit}.${z.length?"":" Brak cen w tym rejonie – paliwo przez Google nie będzie działać w Polsce."}</p>${z.slice(0,5).map(x=>`<div class="note"><b>${esc(x.nazwa)}</b>: ${x.ceny.map(c=>esc(c.typ)+" "+c.cena+" "+esc(c.waluta||"")).join(", ")}</div>`).join("")}`}
-function kluczKarta(){const d=D;if(!d.klucz_app_ustawiony)return '<p class="note">Brak klucza aplikacji – w sekcji Klucze kliknij „Generuj nowy”.</p>';
- if(!(REV&&SEK&&SEK.kluczApp))return '<p class="note">Klucz wpisujesz raz w Apex (Ustawienia → Połączenia) razem z adresem Stacji. Albo zeskanuj kod QR z ekranu tabletu.</p><button type="button" class="b-main" id="kpok">Pokaż klucz i kod QR</button>';
- const k=SEK.kluczApp,u=location.origin;
- return `<div class="kv"><span>Adres Stacji</span><span class="mono">${esc(u)}</span><span>Klucz</span><span class="mono" style="font-size:16px;letter-spacing:.04em">${esc(k)}</span></div>
- <div class="row2"><button type="button" class="b-main" id="kkop">Kopiuj klucz</button><button type="button" class="b-out" id="kukr">Ukryj</button></div>
- <div id="qr" style="background:#fff;padding:10px;border-radius:12px;align-self:flex-start"></div>
- <p class="note">Kod QR zawiera adres i klucz Stacji${D.dodatek_url&&SEK.dodatekKlucz?" oraz adres i klucz ekranu dodatku HA"+(D.dodatek_url_zew?" (w domu i z internetu)":" (tylko w domu – adres z internetu wpisz w Kluczach)"):" (dodatek HA: wpisz jego adres i klucz w sekcji Klucze, a trafią do kodu)"}. Nie pokazuj go osobom spoza domu.</p>
- <p class="note">Kody dla kolegów (mapy i trasy online, osobny odwołalny klucz dla każdego): zakładka „Koledzy”.</p>`}
-function trescQR(){let t="apex://stacja?u="+encodeURIComponent(location.origin)+"&k="+encodeURIComponent(SEK.kluczApp);
- if(D.stacja_url_zew)t+="&ua="+encodeURIComponent(D.stacja_url_zew);
- if(D.dodatek_url&&SEK.dodatekKlucz){t+="&a="+encodeURIComponent(D.dodatek_url)+"&ak="+encodeURIComponent(SEK.dodatekKlucz);if(D.dodatek_url_zew)t+="&aa="+encodeURIComponent(D.dodatek_url_zew)}return t}
-function rysujJeden(e,tresc){try{const q=qrcode(0,"M");q.addData(tresc);q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="220px";sv.style.height="220px"}}catch(x){e.textContent="Nie udało się zrobić kodu QR."}}
-function rysujQR(){const e=$("#qr");if(!e)return;if(typeof qrcode==="undefined"){e.remove();return}
- try{const q=qrcode(0,"M");q.addData(trescQR());q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="220px";sv.style.height="220px"}}catch(x){e.textContent="Nie udało się zrobić kodu QR – przepisz klucz."}}
-function wiaz(){document.querySelectorAll("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.tab;KOM="";if(TAB==="uwagi")ladujUwagi();else if(TAB==="koledzy")ladujKoledzy();else render()});
- const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
- on("#uwodsw",()=>ladujUwagi());on("#uwwsz",()=>{WSZ=!WSZ;render()});on("#mapaodsw",()=>{MAPA=null;ladujMape()});
- document.querySelectorAll("[data-uz]").forEach(b=>b.onclick=async()=>{try{await api("/api/apex/uwaga-status",{id:b.dataset.uz,zalatwiona:b.dataset.stan==="1"});await ladujUwagi(true)}catch(e){UWB=e.message;render()}});
- document.querySelectorAll("img[data-img]").forEach(async im=>{if(im.src)return;try{const r=await fetch("/api/apex/uwaga-plik/"+im.dataset.img,{headers:{"X-Sesja":SES}});if(!r.ok)throw 0;im.src=URL.createObjectURL(await r.blob());im.onclick=()=>window.open(im.src)}catch(e){im.alt="brak obrazu"}})}
-async function ladujUwagi(cicho){if(!cicho){UW=null;UWB="";TAB="uwagi";render()}try{UW=(await api("/api/apex/uwagi")).uwagi;UWB=""}catch(e){UW=[];UWB=e.message}render()}
-let BM=null,BMR="polska",BMW=null,BMP=false;
-async function ladujBudowe(){BM={};try{BM=await api("/api/apex/mapy")}catch(e){BM={blad:e.message}}
+ <div><button type="button" class="b-main" id="bwg">Wgraj APK</button></div></section>`:`<section class="card"><div class="ch"><h2>Wersje APK ze Stacji</h2>${tg("","wyłączone")}</div><p class="note">Apex aktualizuje się z publicznej strony apex-pobieranie. Kod i wgrane wersje zostają; można to włączyć jako zapas.</p><div><button type="button" class="b-out" id="apkon">Włącz dystrybucję APK ze Stacji</button></div></section>`}
+ <div class="cols2"><section class="card"><h2>Kopie tras i ulubionych</h2>${d.kopie.length?'<div class="list">'+d.kopie.map(x=>`<div class="row"><div class="mono">${esc(x.plik)} <span class="note">${rozm(x.bajty)}</span></div><button type="button" class="b-link" data-kop="${esc(x.plik)}">Pobierz</button></div>`).join("")+"</div>":'<p class="note">Brak kopii. Aplikacja wysyła ją sama (zostaje ostatnie 10).</p>'}</section>
+ <section class="card"><h2>Dzienniki z tabletu</h2>
+ <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div>${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}">Podgląd</button> · `:""}${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pc="${esc(x.plik)}">Skopiuj do czatu</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników. W Apex: przycisk „Wyślij dziennik”.</p>'}</div></section></div>`}
+// ---------------------------------------------------------------- MAPY
+let BM=null,BMR="polska",BMW=null,BMW0="",BMP=false,BMBUSY=false,LQ="";
+const odcisk=()=>BMW?JSON.stringify([BMW.budynki,[...BMW.pola].sort()]):"";
+async function ladujBudowe(){if(BMBUSY)return;BMBUSY=true;let n;try{n=await api("/api/apex/mapy")}catch(e){n={blad:e.message}}BMBUSY=false;BM=n;
  if(BM.regiony&&BM.regiony.length&&!BM.regiony.includes(BMR)){BMR=BM.regiony[0];BMW=null}
- if(BMW===null&&BM.warstwy){const w=(BM.wybor||{})[BMR];BMW={budynki:w?w.budynki:"uproszczone",pola:new Set(w?w.pola:BM.warstwy.filter(x=>x[3]).map(x=>x[0]))}}
- if(naStronie()&&!document.activeElement.matches?.("input"))render()}
+ if(BMW===null&&BM.warstwy){const w=(BM.wybor||{})[BMR];BMW={budynki:w?w.budynki:"uproszczone",pola:new Set(w?w.pola:BM.warstwy.filter(x=>x[3]).map(x=>x[0]))};BMW0=odcisk()}
+ if(naStronie()&&!pisze())render()}
 const KROKI={przygotowanie:"Przygotowanie",dane:"Dane z OpenStreetMap",core:"Mapa i graf tras","mapa i graf tras":"Mapa i graf tras",kafle:"Kafle i paczka","kafle i paczka":"Kafle i paczka",kontrola:"Kontrola paczki","podział na części":"Podział na części"};
 const min=s=>Math.max(0,Math.round((s||0)/60));
-function mapyPanel(){const b=BM;if(b===null)return '<section class="card"><h2>Budowa mapy</h2><p class="note">Sprawdzam agenta map…</p></section>';
- if(!b.agent)return `<section class="card"><h2>Budowa mapy</h2><p class="msg">${esc(b.agent_blad||b.blad||"Agent map nie odpowiada.")}</p><p class="note">Agent map działa na Macu. Adres ustawisz w Ustawienia → Adresy serwerów.</p></section>`;
- const g=b.agent,po=g.postep,pk=g.paczka||{},wyd=(b.opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
- const buduje=g.status==="buduje"||g.status==="publikuje";
- const pill=`<span class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":""}"><i></i>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region==="polska"?"Polska":g.region):""}</span>`;
- let h=`<section class="card big"><div class="st"><h2>Budowa mapy</h2>${pill}</div>`;
- if(g.status==="blad"&&g.blad)h+=`<p class="msg">${esc(g.blad)}</p>`;
- if(buduje&&po){h+=`<div><div class="row2" style="justify-content:space-between"><b style="font-size:22px">${esc(po.procent)}%</b><span class="note">krok ${esc(po.nr_kroku||"?")} z ${esc(po["kroków"]||6)} · pozostało ok. ${min(po.pozostalo_s)} min · koniec ok. <b>${esc(po.koniec||"?")}</b></span></div><div class="bar" role="progressbar" aria-valuenow="${esc(po.procent)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100,+po.procent||0)}%"></i></div></div>`;
-  h+='<div class="axis" aria-hidden="true">'+(po.kroki||[]).map(k=>`<div class="${k.stan==="trwa"?"n":k.stan==="zrobiony"?"d":""}" title="${esc(KROKI[k.krok]||k.krok)}">${esc(KROKI[k.krok]||k.krok)}</div>`).join("")+'</div>';
-  h+='<ol class="steps" style="padding:0">'+(po.kroki||[]).map(k=>{const n=KROKI[k.krok]||k.krok;return `<li class="${k.stan==="trwa"?"now":k.stan==="zrobiony"?"done":""}"><span class="ic">${k.stan==="zrobiony"?"✓":k.stan==="trwa"?"●":"○"}</span><span>${esc(n)}</span><span class="t">${k.stan==="trwa"?min(k.s)+" z ok. "+min(k.oczekiwane_s)+" min":k.stan==="zrobiony"?"gotowe":"ok. "+min(k.oczekiwane_s)+" min"}</span></li>`}).join("")+"</ol>";
-  if(po.uwaga)h+=`<p class="note">${esc(po.uwaga)}</p>`}
- else if(!buduje)h+=`<p class="note">${g.status==="gotowa_do_publikacji"?"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (przycisk niżej, w szczegółach budowy).":g.status==="wstrzymany"?"Agent jest wstrzymany. Wznów go w szczegółach budowy niżej.":"Nic się teraz nie buduje."}</p>`;
- if(typeof g.decyzja==="string"&&g.decyzja)h+=`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`;
- h+=`<div class="kv"><span>Zbudowana</span><span>${pk.nazwa||pk.id?esc((pk.nazwa||pk.id)+" "+(pk.data||""))+(pk.bytes?" · "+rozm(pk.bytes):""):"brak"}</span><span>U kolegów (GitHub)</span><span>${wyd?esc((wyd.nazwa||wyd.id||"")+" "+wyd.data)+" · "+rozm(wyd.bytes):(b.katalog_blad?esc(b.katalog_blad):"brak")}</span></div>`;
- return h+"</section>"}
-// Źródła i jakość: tylko to, co agent map faktycznie poda (g.zrodla = [{nazwa,wersja,stan,sprawdzono,raport}]); reszta = „brak danych”, nigdy zielone na zgadnięcie.
-const ZR_DOMYSLNE=["OSM (PBF)","Overture Places","Wikipedia / Wikidata","Adresy","DEM (wysokości)","PRG (granice)","PMTiles (kartografia)","Graf tras (GRAPH2)"];
-const ZR_STAN={ok:["ok","ok"],ostrzezenie:["uwaga","w"],blad:["błąd","bad"],nie_wykonano:["nie wykonano",""],nieznane:["nieznane",""]};
-function zrodlaKarta(){const b=BM;if(!b||!b.agent)return "";const g=b.agent,mapa=((b.stacja_mapa||{}).mapa)||{};
- const dane=Array.isArray(g.zrodla)?g.zrodla:[];const po=n=>dane.find(x=>x&&x.nazwa===n);
- const wiersze=ZR_DOMYSLNE.map(n=>{const x=po(n);if(!x)return `<tr><td>${esc(n)}</td><td>—</td><td><span class="tg">brak danych</span></td><td>—</td></tr>`;const st=ZR_STAN[x.stan]||["nieznane",""];
-  return `<tr><td>${esc(n)}</td><td>${esc(x.wersja||"—")}</td><td><span class="tg ${st[1]}">${esc(st[0])}</span></td><td>${esc(x.sprawdzono||"—")}</td></tr>`}).join("");
- const fmt=mapa.graph_contract||mapa.format_grafu;
- return `<section class="card"><h2>Źródła i jakość</h2><div class="kv"><span>Format grafu paczki</span><span>${fmt?esc(fmt):'<span class="tg" style="display:inline-block">brak w manifeście</span>'}</span></div>
- <div class="tbl"><table class="zr"><thead><tr><th>Źródło</th><th>Wersja</th><th>Stan</th><th>Sprawdzono</th></tr></thead><tbody>${wiersze}</tbody></table></div>
- <p class="note">„Brak danych” = agent map jeszcze nie podaje tej informacji (nie znaczy, że jest dobrze ani źle). Publikacja nadal wymaga Twojego potwierdzenia w szczegółach budowy.</p></section>`}
-// Ekran Stan: co działa, co wymaga uwagi. Tylko z danych, które Stacja już ma; brak danych = „nie sprawdzono”.
-function przegladKarta(){const d=D||{},u=USL||{},b=BM,g=b&&b.agent;const U=[],O=[];
- const w=(t,ok,nz)=>{const x=`<div class="kv"><span>${esc(t)}</span><span><span class="zr"><span class="tg ${ok===true?"ok":ok===false?"bad":""}">${ok===true?"ok":ok===false?"uwaga":"nie sprawdzono"}</span></span></span></div>`;(ok===false?U:O).push(x)};
- w("Klucz aplikacji",d.klucz_app_ustawiony?true:false);
- w("Agent map",b===null?null:g?true:false);
- w("Serwis Ekipy",u.ekipa===undefined?null:u.ekipa);
- w("Silnik map",u.mapa===undefined?null:u.mapa);
- w("Ostatnie połączenie tabletu",d.kontakt?true:null);
- if(g&&g.status==="gotowa_do_publikacji")U.push('<div class="kv"><span>Mapa</span><span>czeka na Twoją decyzję o publikacji</span></div>');
- if(g&&g.status==="blad")U.push('<div class="kv"><span>Budowa mapy</span><span>błąd – szczegóły w zakładce Mapy</span></div>');
- return `<section class="card"><h2>Wymaga uwagi</h2>${U.length?U.join(""):'<p class="note">Nic nie wymaga decyzji.</p>'}</section><section class="card"><h2>Działa</h2>${O.join("")||'<p class="note">Sprawdzam…</p>'}${g?`<div class="kv"><span>Budowa mapy</span><span>${esc(BMSTAN[g.status]||g.status||"?")}</span></div>`:""}</section>`}
 const BMSTAN={bezczynny:"bezczynny",buduje:"buduje",gotowa_do_publikacji:"gotowa do publikacji",publikuje:"publikuje",wstrzymany:"wstrzymany",blad:"błąd"};
+// Stany kontroli: tylko to, co poda agent map. Nieznany albo brakujący stan nigdy nie staje się zielony.
+const ST={ok:["zaliczone","ok"],pass:["zaliczone","ok"],ostrzezenie:["ostrzeżenie","w"],blad:["błąd","bad"],fail:["błąd","bad"],zablokowane:["zablokowane","bad"],w_toku:["w toku","run"],oczekuje:["oczekuje",""],nie_wykonano:["nie wykonano",""],nieznane:["nieznane",""],odebrane:["odebrane","ok"],dopuszczone:["dopuszczone","ok"]};
+const stan=x=>{const s=ST[String(x||"").toLowerCase()];return s?tg(s[1],s[0]):tg("",x?String(x):"brak danych")};
+const najnowsze=b=>((b||{}).opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
+function ladowanieMap(){const b=BM;if(b===null)return '<section class="card"><p class="note">Sprawdzam agenta map…</p></section>';return ""}
+function agentBlad(){const b=BM;if(!b||b.agent)return "";return `<p class="msg bad">${esc(b.agent_blad||b.blad||"Agent map nie odpowiada.")} Adres agenta: <a href="#polaczenia" data-tab="polaczenia">Ustawienia → Połączenia</a>.</p>`}
+function artefakt(tyt,o,znak,dol){return `<section class="card"><div class="ch"><span class="eye">${tyt}</span>${znak||""}</div>${o?`<div class="val">${esc(o.nazwa||"Polska")} ${esc(o.data||"")}</div>
+ <div class="kv"><span>Rozmiar</span><span>${o.bytes?rozm(o.bytes)+' <span class="note">'+bajty(o.bytes)+"</span>":"brak danych"}</span><span>SHA-256</span><span class="mono">${o.sha256?esc(String(o.sha256).slice(0,16))+"…":"brak danych"}</span><span>Format grafu</span><span>${o.format?esc(o.format):tg("","brak w manifeście")}</span></div>`:'<div class="val" style="color:var(--mut)">brak</div>'}${dol||""}</section>`}
+function postepHtml(po,pelny){let h=`<div><div class="ch"><b class="val">${esc(po.procent)}%</b><span class="note">krok ${esc(po.nr_kroku||"?")} z ${esc(po["kroków"]||6)} · pozostało ok. ${min(po.pozostalo_s)} min · koniec ok. <b>${esc(po.koniec||"?")}</b></span></div><div class="bar" role="progressbar" aria-valuenow="${esc(po.procent)}" aria-valuemin="0" aria-valuemax="100" style="margin-top:8px"><i style="width:${Math.min(100,+po.procent||0)}%"></i></div></div>`;
+ h+='<div class="axis" aria-hidden="true">'+(po.kroki||[]).map(k=>`<div class="${k.stan==="trwa"?"n":k.stan==="zrobiony"?"d":""}" title="${esc(KROKI[k.krok]||k.krok)}">${esc(KROKI[k.krok]||k.krok)}</div>`).join("")+'</div>';
+ if(pelny)h+='<ol class="steps">'+(po.kroki||[]).map(k=>{const n=KROKI[k.krok]||k.krok;return `<li class="${k.stan==="trwa"?"now":k.stan==="zrobiony"?"done":""}"><span class="ic">${k.stan==="zrobiony"?"✓":k.stan==="trwa"?"●":"○"}</span><span>${esc(n)}</span><span class="t">${k.stan==="trwa"?min(k.s)+" z ok. "+min(k.oczekiwane_s)+" min":k.stan==="zrobiony"?"gotowe":"ok. "+min(k.oczekiwane_s)+" min"}</span></li>`}).join("")+"</ol>";
+ if(po.uwaga)h+=`<p class="note">${esc(po.uwaga)}</p>`;return h}
+function pigulka(g){const b=g.status==="buduje"||g.status==="publikuje";return `<span class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}"><i></i>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region==="polska"?"Polska":g.region):""}</span>`}
+const BR_DOM=[["generator","Generator"],["dataset","Dane i graf (GRAPH2)"],["poi","POI i Overture"],["binaria","Binaria paczki"],["konsument","Zgodność z aplikacją Apex"],["odbior","Odbiór i zgoda na wydanie"]];
+function bramkiKarta(){const g=(BM||{}).agent||{},dane=Array.isArray(g.bramki)?g.bramki:[];
+ const w=BR_DOM.map(([id,n])=>{const x=dane.find(y=>y&&y.id===id);return `<tr><td>${n}</td><td>${stan(x&&x.stan)}</td><td class="s2">${x&&(x.przyczyna||x.raport)?esc(x.przyczyna||"")+(x.raport?' <span class="mono">'+esc(x.raport)+"</span>":""):"—"}</td></tr>`}).join("");
+ return `<section class="card"><div class="ch"><h2>Bramki wydania</h2>${dane.length?"":tg("","agent nie podaje wyników")}</div>
+ <div class="tbl"><table class="rw"><thead><tr><th>Kontrola</th><th>Wynik</th><th>Przyczyna i raport</th></tr></thead><tbody>${w}</tbody></table></div>
+ <p class="note">Każda kontrola ma osobny wynik. „Brak danych” nie znaczy „zaliczone”. Dopóki agent map nie podaje wyników, Stacja nie blokuje publikacji sama: decyzja należy do Ciebie.</p></section>`}
+function vMapy(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent,pk=(g&&g.paczka)||null,wyd=najnowsze(b),mo=(b.stacja_mapa||{}).mapa;
+ const kand=pk&&(pk.nazwa||pk.id||pk.data)?{nazwa:pk.nazwa||pk.id,data:pk.data,bytes:pk.bytes,sha256:pk.sha256,format:pk.format_grafu||pk.graph_contract}:null;
+ const publ=wyd?{nazwa:wyd.nazwa||wyd.id,data:wyd.data,bytes:wyd.bytes,sha256:wyd.sha256,format:wyd.format_grafu}:null;
+ const dom=mo?{nazwa:REG(mo.region),data:mo.built,bytes:mo.bytes,sha256:mo.sha256,format:mo.graph_contract||mo.format_grafu}:null;
+ let roz="";if(kand&&publ&&kand.bytes&&publ.bytes){const r=kand.bytes-publ.bytes;roz=kand.sha256&&publ.sha256?(kand.sha256===publ.sha256?"Zbudowana i opublikowana to ta sama paczka (zgodny SHA-256).":"Zbudowana i opublikowana to różne paczki (inny SHA-256).")+" ":"";
+  roz+=r?`Różnica rozmiaru: ${(r>0?"+":"−")+rozm(Math.abs(r))}. Sam rozmiar nie dowodzi ani zgodności, ani regresji.`:(roz?"":"Rozmiar identyczny co do bajta; bez SHA-256 to jeszcze nie dowód, że paczki są te same.")}
+ let krok="",akcja="";
+ if(!g){krok="Agent map nie odpowiada, więc nie widać stanu budowy."}
+ else if(g.status==="buduje"||g.status==="publikuje"){krok="Budowa trwa. Nic nie trzeba robić.";akcja='<a href="#budowa" data-tab="budowa" class="b-link">Szczegóły budowy →</a>'}
+ else if(g.status==="gotowa_do_publikacji"){krok="Paczka jest zbudowana i czeka na Twoją decyzję.";akcja='<button type="button" class="b-main" data-tab="wydania">Przejdź do publikacji</button>'}
+ else if(g.status==="blad"){krok="Ostatnia budowa zakończyła się błędem.";akcja='<button type="button" class="b-main" data-tab="budowa">Zobacz błąd</button>'}
+ else if(g.status==="wstrzymany"){krok="Agent map jest wstrzymany.";akcja='<button type="button" class="b-main" data-tab="budowa">Przejdź do budowy</button>'}
+ else{const z=((b.harmonogram||{}).zadania||[]).filter(x=>x.wlaczone&&x.nastepne).sort((x,y)=>String(x.nastepne).localeCompare(String(y.nastepne)))[0];krok="Nic się teraz nie buduje."+(z?" Następne zadanie: "+esc(z.nazwa)+", "+esc(NASTEPNE(z.nastepne))+".":"");akcja='<a href="#budowa" data-tab="budowa" class="b-link">Budowa i harmonogram →</a>'}
+ return agentBlad()+`<section class="card"><div class="ch"><h2>Co teraz</h2>${g?pigulka(g):tg("bad","agent nie odpowiada")}</div>
+ ${g&&g.status==="blad"&&g.blad?`<p class="msg bad">${esc(g.blad)}</p>`:""}
+ ${g&&(g.status==="buduje"||g.status==="publikuje")&&g.postep?postepHtml(g.postep,false):""}
+ <div class="ch"><p>${krok}</p>${akcja}</div>${g&&typeof g.decyzja==="string"&&g.decyzja?`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`:""}</section>
+ <div class="cols">${artefakt("Opublikowana u kolegów",publ,publ?tg("ok","opublikowana"):tg("",b.katalog_blad?"katalog niedostępny":"brak"),b.katalog_blad?`<p class="note">${esc(b.katalog_blad)}</p>`:"")}
+ ${artefakt("Ostatnio zbudowana",kand,g?(g.status==="gotowa_do_publikacji"?tg("w","czeka na decyzję"):g.status==="buduje"?tg("run","nowa w budowie"):tg("","zbudowana")):"")}
+ ${artefakt("Na Stacji (w domu)",dom,dom?tg("ok","podawana tabletowi"):tg("","brak"))}</div>
+ ${roz?`<p class="note">${roz}</p>`:""}
+ ${bramkiKarta()}
+ <div class="cols"><a class="card" href="#zawartosc" data-tab="zawartosc" style="text-decoration:none;color:inherit"><span class="eye">Zawartość</span><b>Warstwy, miejsca, budynki</b></a><a class="card" href="#zrodla" data-tab="zrodla" style="text-decoration:none;color:inherit"><span class="eye">Źródła</span><b>OSM, Overture, Wikipedia i inne</b></a><a class="card" href="/apex/podglad" style="text-decoration:none;color:inherit"><span class="eye">Podgląd</span><b>Mapa w przeglądarce →</b></a></div>`}
 function budowaCo(c){if(c.blad)return `<span>Co budowane</span><span>${esc(c.blad)}</span>`;const l=a=>(a||[]).map(x=>esc(String(x).replace(/_/g," "))).join(", ")||"brak";
  return `<span>Skrypty</span><span>${c.skrypty_commit?esc(c.skrypty_commit)+" ("+esc(c.skrypty_ref||"")+")":"jeszcze nie ustalone"}</span>
   <span>Profil</span><span>budynki: <b>${esc(c.budynki||"?")}</b> · ${c.profil_zamrozony?"zamrożony na kaflach":"bieżący zapisany, może się jeszcze zmienić"}</span>
   <span>Miejsca</span><span>${l(c.poi)}</span><span>Ciekawe (Wikipedia)</span><span>${l(c.ciekawe)}</span>
   <span>Drzewa</span><span>${c.drzewa_las_mb?"rozsypane w lasach: budżet <b>"+esc(c.drzewa_las_mb)+" MB</b>":"bez rozsypanych w lasach"}${c.drzewa_pas_m?" · pas od dróg "+esc(c.drzewa_pas_m)+" m":""}</span>
   <span>Dodatki (${(c.dodatki||[]).length})</span><span>${l(c.dodatki)}<br><span class="note">Wyłączone (${(c.dodatki_wylaczone||[]).length}): ${l(c.dodatki_wylaczone)}</span></span>`}
-function budowaKarta(){const b=BM;if(b===null){ladujBudowe();return '<p class="note">Sprawdzam agenta map…</p>'}if(!b.warstwy)return `<p class="msg">${esc(b.blad||"Brak danych")}</p>`;
- const g=b.agent||{},wyd=(b.opublikowane||[]).find(x=>x.id===BMR),pk=g.paczka||{};
- const st=b.agent_blad?`<p class="msg">${esc(b.agent_blad)}</p>`:(g.budowa?`<details><summary class="note" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Co zawiera ta budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`:"");
- const reg=`<div class="row2">${b.regiony.map(r=>`<button type="button" class="${r===BMR?"b-main":"b-out"}" data-bmr="${r}">Polska</button>`).join("")}</div>`;
- const bud=`<div class="row2"><span class="note">Budynki</span>${[["wyl","bez"],["uproszczone","uproszczone"],["pelne","pełne"]].map(([v,t])=>`<label class="note"><input type="radio" name="bmb" value="${v}" ${BMW.budynki===v?"checked":""}> ${t}</label>`).join("")}</div>`;
- let grp="",lst="";for(const w of b.warstwy){if(w[2]!==grp){grp=w[2];lst+=`<div class="note" style="margin-top:6px;font-weight:700">${esc(grp)}</div>`}
-  lst+=`<label class="row2" style="min-height:40px"><input type="checkbox" data-bmw="${w[0]}" ${BMW.pola.has(w[0])?"checked":""}> <span>${esc(w[1])}</span></label>`}
- const pub=g.status==="gotowa_do_publikacji"&&g.region===BMR,ms=b.stacja_mapa||{},mo=ms.mapa,pb=ms.pobieranie||{};
- return st+reg+bud+`<div style="columns:2 260px">${lst}</div>
- <p class="note">Domyślnie zaznaczony jest Twój wybór z 29.11. „Zapisz zawartość” wysyła go do Maca; zmiana działa przy następnym „Zbuduj”.</p>
- <div class="row2"><button type="button" class="b-out" id="bmzap">Zapisz zawartość</button><button type="button" class="b-main" id="bmbud">Zbuduj Polskę</button>
- <button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów":"Wstrzymaj"}</button><button type="button" class="b-link" id="bmods">Sprawdź wersje</button></div>
- ${pub?(BMP?`<p class="msg">Opublikować ${esc(pk.nazwa||BMR)} dla wszystkich (GitHub + katalog)? Tego nie cofa się jednym kliknięciem.</p><div class="row2"><button type="button" class="b-rec" id="bmpubtak">Tak, opublikuj</button><button type="button" class="b-out" id="bmpubnie">Anuluj</button></div>`:`<button type="button" class="b-main" id="bmpub">Opublikuj</button>`):'<p class="note">„Opublikuj” pojawi się, gdy paczka tego regionu będzie gotowa.</p>'}
- <div class="kv" style="margin-top:10px"><span>Mapa na Stacji</span><span>${mo?esc((mo.region||"")+" "+(mo.built||""))+" · "+rozm(mo.bytes):"brak"}</span>${pb.stan?`<span>Pobieranie</span><span>${esc(pb.stan)}${pb.stan==="pobieram"&&pb.bytes?" "+Math.round(100*(pb.pobrano||0)/pb.bytes)+"%":""}${pb.blad?" · "+esc(pb.blad):""}</span>`:""}</div>
- <div class="kv"><span>Powiaty na Stacji</span><span>${ms.powiaty?esc(ms.powiaty.liczba||"")+" · "+esc(ms.powiaty.data||"")+" · "+rozm(ms.powiaty.bytes):"brak"}${ms.powiaty_blad?" · "+esc(ms.powiaty_blad):""}</span></div>
- <div class="row2"><button type="button" class="b-out" id="bmmapa">Pobierz mapę i powiaty z katalogu na Stację</button></div>
- <p class="note">Stacja co 30 min sprawdza katalog i po publikacji sama pobiera nowszą mapę Polski (sprawdza SHA-256, stara paczka służy do końca).</p>${wdrozoneKarta(b)}${harmonogramKarta(b)}${parametryKarta(b)}`}
+function budowaKarta(){const b=BM;if(b===null)return ladowanieMap();if(!b.warstwy)return `<p class="msg bad">${esc(b.blad||"Brak danych")}</p>`;
+ const g=b.agent||{};
+ const st=b.agent_blad?"":(g.budowa?`<details><summary class="note" style="cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--acc);font-weight:600">Co zawiera trwająca budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`:"");
+ const reg=b.regiony.length>1?`<div class="fld"><span class="lab">Region</span><div class="seg">${b.regiony.map(r=>`<button type="button" class="${r===BMR?"on":""}" data-bmr="${r}">${r==="polska"?"Polska":esc(r)}</button>`).join("")}</div></div>`:"";
+ const bud=`<div class="fld"><span class="lab">Budynki</span><div class="seg" role="radiogroup" aria-label="Budynki">${[["wyl","bez"],["uproszczone","uproszczone"],["pelne","pełne"]].map(([v,t])=>`<button type="button" role="radio" aria-checked="${BMW.budynki===v}" class="${BMW.budynki===v?"on":""}" data-bmb="${v}">${t}</button>`).join("")}</div></div>`;
+ const grupy=[];for(const w of b.warstwy){let x=grupy.find(y=>y[0]===w[2]);if(!x){x=[w[2],[]];grupy.push(x)}x[1].push(w)}
+ const lst=grupy.map(([n,ws])=>{const zazn=ws.filter(w=>BMW.pola.has(w[0])).length;return `<details class="grp" data-lg open><summary>${esc(n)}<span class="note">${zazn} z ${ws.length}</span></summary><div class="lay">${ws.map(w=>`<label data-ln="${esc(String(w[1]).toLowerCase())}"><input type="checkbox" data-bmw="${w[0]}" ${BMW.pola.has(w[0])?"checked":""}> <span>${esc(w[1])}</span></label>`).join("")}</div></details>`}).join("");
+ const zm=odcisk()!==BMW0;
+ return agentBlad()+`<section class="card"><div class="ch"><h2>Co ma zawierać mapa</h2><span class="note">zaznaczone ${BMW.pola.size} z ${b.warstwy.length}</span></div>
+ <p class="note">Zmiana działa przy następnej budowie. Drogi, ograniczenia i graf tras są zawsze w mapie: tu wybierasz tylko to, co mapa pokazuje dodatkowo.</p>${st}
+ <div class="row2" style="gap:16px 24px;align-items:flex-end">${reg}${bud}<div class="fld" style="flex:1 1 220px"><label for="lq">Szukaj warstwy</label><input type="search" id="lq" placeholder="np. stacje paliw" value="${esc(LQ)}"></div></div>
+ <div>${lst}</div></section>
+ ${zm?`<div class="save" role="status"><span><b>Niezapisane zmiany zawartości.</b> <span class="note">Zadziałają przy następnej budowie.</span></span><span class="row2"><button type="button" class="b-out" id="bmanul">Anuluj</button><button type="button" class="b-main" id="bmzap">Zapisz zawartość</button></span></div>`:`<p class="note">Zawartość jest zapisana. Zmień zaznaczenie, a pojawi się przycisk zapisu.</p>`}`}
+// Źródła: tylko to, co agent map faktycznie poda (g.zrodla = [{nazwa,rola,wersja,stan,sprawdzono,raport}]); reszta = „brak danych”.
+const ZR_DOM=[["OSM (PBF)","graf, kartografia, infrastruktura"],["Overture Places","miejsca komercyjne (POI)"],["Wikipedia / Wikidata","ciekawe miejsca i atrakcje"],["Adresy","wyszukiwanie adresów"],["DEM (wysokości)","profil wysokości"],["PRG (granice)","powiaty i granice"],["PMTiles (kartografia)","kafle mapy"],["Graf tras (GRAPH2)","trasowanie w aplikacji"]];
+function zrodlaKarta(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent||{},mapa=((b.stacja_mapa||{}).mapa)||{},pk=g.paczka||{};
+ const dane=Array.isArray(g.zrodla)?g.zrodla:[];
+ const w=ZR_DOM.map(([n,rola])=>{const x=dane.find(y=>y&&y.nazwa===n);return `<tr><td><b>${esc(n)}</b><div class="note">${esc((x&&x.rola)||rola)}</div></td><td>${stan(x&&x.stan)}</td><td class="s2">${x&&x.wersja?esc(x.wersja):"—"}</td><td class="s2">${x&&x.sprawdzono?esc(x.sprawdzono):"—"}</td></tr>`}).join("");
+ const inne=dane.filter(x=>x&&!ZR_DOM.some(z=>z[0]===x.nazwa)).map(x=>`<tr><td><b>${esc(x.nazwa)}</b><div class="note">${esc(x.rola||"")}</div></td><td>${stan(x.stan)}</td><td class="s2">${esc(x.wersja||"—")}</td><td class="s2">${esc(x.sprawdzono||"—")}</td></tr>`).join("");
+ const fmt=pk.format_grafu||pk.graph_contract||mapa.graph_contract||mapa.format_grafu,bd=g.budowa||{};
+ return agentBlad()+`<section class="card"><div class="ch"><h2>Z czego zbudowano mapę</h2>${dane.length?"":tg("","agent nie podaje źródeł")}</div>
+ <div class="kv"><span>Format grafu w paczce</span><span>${fmt?esc(fmt):tg("","brak w manifeście")}</span><span>Generator (skrypty budowy)</span><span>${bd.skrypty_commit?'<span class="mono">'+esc(bd.skrypty_commit)+"</span> ("+esc(bd.skrypty_ref||"")+")":tg("","brak danych")}</span></div>
+ <div class="tbl"><table class="rw"><thead><tr><th>Źródło</th><th>Stan</th><th>Wersja</th><th>Sprawdzono</th></tr></thead><tbody>${w}${inne}</tbody></table></div>
+ <p class="note">„Brak danych” znaczy, że agent map jeszcze nie przekazuje tej informacji. To nie jest ani potwierdzenie, ani błąd.</p></section>`}
 const CIST={bezczynne:"nic się nie liczy",liczy:"liczy się teraz",czeka_na_decyzje:"czeka na Twoją decyzję",zatwierdzona:"zatwierdzona, czeka na publikację",odrzucona:"odrzucona",blad:"błąd"};
 const NASTEPNE=iso=>{if(!iso)return "—";try{return new Date(iso).toLocaleString("pl-PL",{dateStyle:"medium",timeStyle:"short"})}catch(e){return iso}};
+function mapyPanel(){const b=BM;if(b===null)return ladowanieMap();
+ if(!b.agent)return `<section class="card"><h2>Budowa mapy</h2><p class="msg bad">${esc(b.agent_blad||b.blad||"Agent map nie odpowiada.")}</p><p class="note">Agent map działa na Macu. Adres: Ustawienia → Połączenia.</p></section>`;
+ const g=b.agent,po=g.postep,pk=g.paczka||{},buduje=g.status==="buduje"||g.status==="publikuje";
+ let h=`<section class="card"><div class="ch"><h2>Budowa mapy</h2>${pigulka(g)}</div>`;
+ if(g.status==="blad"&&g.blad)h+=`<p class="msg bad">${esc(g.blad)}</p>`;
+ if(buduje&&po)h+=postepHtml(po,true);
+ else if(!buduje)h+=`<p>${g.status==="gotowa_do_publikacji"?"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (ekran Wydania).":g.status==="wstrzymany"?"Agent jest wstrzymany. Wznów go przyciskiem niżej.":"Nic się teraz nie buduje."}</p>`;
+ if(typeof g.decyzja==="string"&&g.decyzja)h+=`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`;
+ if(g.budowa)h+=`<details class="more"><summary>Co zawiera ta budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`;
+ h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Zbuduj Polskę teraz</button><button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów agenta":"Wstrzymaj agenta"}</button><button type="button" class="b-link" id="bmods">Odśwież stan</button></div>
+ <p class="note">Ręczna budowa trwa kilka godzin, obciąża Maca i pomija okno nocne. Budowa niczego nie publikuje.</p>`;
+ return h+"</section>"}
 function harmonogramKarta(b){const g=(b||{}).agent||{},hz=((b||{}).harmonogram||{}).zadania;if(!hz||!hz.length)return "";const cm=g.ciekawe_miesiac||{},st=cm.status||"bezczynne",l=cm.liczby||{};
  const zajety=g.status==="buduje"||g.status==="publikuje"||st==="liczy";
- let h=`<section class="card" style="margin-top:12px"><h2>Harmonogram zadań</h2><p class="note">Co agent robi sam i kiedy. Zadania cykliczne nigdy niczego nie publikują: publikacja jest tylko po Twoim kliknięciu „Opublikuj”.</p>`;
+ let h=`<section class="card"><h2>Harmonogram</h2><p class="note">Co agent robi sam i kiedy. Zadania cykliczne niczego nie publikują.</p><div>`;
  for(const z of hz){const tm=z.termin||{},opis=tm.typ==="miesiac"?`dzień ${esc(tm.dzien)} miesiąca, noc ${esc(tm.godzina)}–${esc(tm.do)}`:`noc ${esc(tm.od)}–${esc(tm.do)}`,o=z.ostatnie||{};
-  h+=`<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid #8883"><div class="row2"><b>${esc(z.nazwa)}</b> <span class="pill ${z.wlaczone?"ok":""}"><i></i>${z.wlaczone?"włączone":"wyłączone"}${z.dziala_teraz?" · liczy się teraz":""}</span></div>
-  <div class="note">${esc(z.opis)}</div><div class="kv"><span>Termin</span><span>${opis}</span><span>Następne</span><span>${esc(NASTEPNE(z.nastepne))}</span><span>Ostatnie</span><span>${o.start?esc(o.start)+(o.wynik?" · "+esc(o.wynik):""):"jeszcze nie było"}${o.raport_id?` · raport ${esc(o.raport_id)}`:""}</span></div>
-  <div class="row2"><button type="button" class="b-out" data-zad="${esc(z.id)}" data-zop="${z.wlaczone?"zadanie_wylacz":"zadanie_wlacz"}">${z.wlaczone?"Wyłącz":"Włącz"}</button><button type="button" class="b-out" data-zad="${esc(z.id)}" data-zop="zadanie_uruchom"${zajety?" disabled":""}>Uruchom teraz</button></div></div>`}
- h+=`<h3 style="margin:14px 0 4px">Ciekawe miejsca: ostatnie odświeżenie</h3><div class="kv"><span>Stan</span><span>${esc(CIST[st]||st)}${cm.uruchomiono?" · "+esc(cm.uruchomiono):""}</span>
+  h+=`<div class="prm"><div><b>${esc(z.nazwa)}</b> ${z.dziala_teraz?tg("run","liczy się teraz"):z.wlaczone?tg("ok","włączone"):tg("","wyłączone")}</div>
+  <div class="ctl"><button type="button" class="b-out" data-zad="${esc(z.id)}" data-zop="${z.wlaczone?"zadanie_wylacz":"zadanie_wlacz"}">${z.wlaczone?"Wyłącz":"Włącz"}</button><button type="button" class="b-out" data-zad="${esc(z.id)}" data-zop="zadanie_uruchom"${zajety?" disabled":""}>Uruchom teraz</button></div>
+  <div class="ds"><div class="kv"><span>Start</span><span>${opis}</span><span>Następne</span><span>${esc(NASTEPNE(z.nastepne))}</span><span>Ostatnie</span><span>${o.start?esc(o.start)+(o.wynik?" · "+esc(o.wynik):""):"jeszcze nie było"}${o.raport_id?` · raport ${esc(o.raport_id)}`:""}</span></div>
+  <details class="more"><summary>Opis</summary><p class="note">${esc(z.opis)} Godziny oznaczają okno rozpoczęcia, a nie koniec pracy.</p></details></div></div>`}
+ h+=`</div><h3>Ciekawe miejsca: ostatnie odświeżenie</h3><div class="kv"><span>Stan</span><span>${esc(CIST[st]||st)}${cm.uruchomiono?" · "+esc(cm.uruchomiono):""}</span>
  ${cm.liczby?`<span>Wpisów</span><span>${esc(l.wybrane)} ciekawych, ${esc(l.do_miejsca_poi)} w „Miejscach”${l.wykluczonych_recznie?", wykluczonych ręcznie "+esc(l.wykluczonych_recznie):""}</span>`:""}
- ${(cm.alarmy||[]).length?`<span>Alarm &gt; 20%</span><span class="msg">${esc(cm.alarmy.join("; "))}</span>`:""}${cm.raport?`<span>Raport różnic</span><span>${esc(cm.raport)}</span>`:""}${cm.blad?`<span>Błąd</span><span>${esc(cm.blad)}</span>`:""}</div>
- ${st==="czeka_na_decyzje"?`<div class="row2"><button type="button" class="b-main" id="hmtak">Zatwierdź próbną (gotowa do publikacji)</button><button type="button" class="b-out" id="hmnie">Odrzuć</button></div><p class="note">„Zatwierdź” podmienia zbudowaną paczkę na próbną, ustawia ją jako gotową do publikacji i przesuwa punkt odniesienia dla następnego miesiąca. Samo opublikowanie to osobny przycisk „Opublikuj” wyżej. „Odrzuć” niczego nie zmienia.</p>`:""}</section>`;return h}
+ ${(cm.alarmy||[]).length?`<span>Alarm zmiany</span><span class="msg">${esc(cm.alarmy.join("; "))}</span>`:""}${cm.raport?`<span>Raport różnic</span><span>${esc(cm.raport)}</span>`:""}${cm.blad?`<span>Błąd</span><span>${esc(cm.blad)}</span>`:""}</div>
+ ${st==="czeka_na_decyzje"?`<div class="row2"><button type="button" class="b-main" id="hmtak">Zatwierdź próbną paczkę</button><button type="button" class="b-out" id="hmnie">Odrzuć</button></div><p class="note">„Zatwierdź” podmienia zbudowaną paczkę na próbną i ustawia ją jako gotową do publikacji. Samo opublikowanie to osobna decyzja na ekranie Wydania. „Odrzuć” niczego nie zmienia.</p>`:""}</section>`;return h}
+// Parametry: edycja w pamięci strony (PE), jeden zapis wszystkich zmian, jawny wynik częściowy. Odświeżanie nie kasuje wpisanych wartości.
+let PE={},PQ="",PZM=false,PGO=null;
+const pWart=p=>p.typ==="przelacznik"?!!p.wartosc:String(p.wartosc??"");
+const pDom=p=>p.typ==="przelacznik"?!!p.domyslna:String(p.domyslna??"");
 function parametryKarta(b){const L=(((b||{}).parametry)||{}).grupy,hist=(((b||{}).parametry)||{}).historia||[];if(!L||!L.length)return "";
- let h='<section class="card" style="margin-top:12px"><h2>Parametry</h2><p class="note">Tu zmieniasz ustawienia budowy map i odświeżania ciekawych miejsc bez pytania programisty. Każdy parametr ma opis, zakres i informację, od kiedy działa. „Domyślna” przywraca wartość fabryczną; każda zmiana trafia do historii i można ją cofnąć.</p>';
- for(const gr of L){h+=`<h3 style="margin:14px 0 4px">${esc(gr.nazwa)}</h3>`;
-  for(const p of gr.parametry){const v=p.wartosc,tk=p.typ==="przelacznik",def=tk?(p.domyslna?"tak":"nie"):p.domyslna,kiedy=p.kiedy==="od_razu"?"od razu":"po następnej budowie";
-   const pole=tk?`<input type="checkbox" data-pp="${esc(p.id)}" ${v?"checked":""}>`:p.typ==="liczba"?`<input type="number" data-pp="${esc(p.id)}" min="${esc(p.min)}" max="${esc(p.max)}" value="${esc(v)}" style="width:100px"> ${esc(p.jednostka)}`:`<input type="text" data-pp="${esc(p.id)}" value="${esc(v)}" style="width:220px">`;
-   h+=`<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid #8883"><div class="row2"><b>${esc(p.nazwa)}</b> ${pole} <button type="button" class="b-out" data-ppz="${esc(p.id)}">Zapisz</button><button type="button" class="b-link" data-ppd="${esc(p.id)}">Domyślna</button></div>
-   <div class="note">${esc(p.opis)}</div><div class="note">Domyślnie: ${esc(def)}${p.typ==="liczba"?" "+esc(p.jednostka)+" · zakres "+esc(p.min)+"–"+esc(p.max):""} · działa: ${kiedy}</div></div>`}}
- if(hist.length)h+=`<h3 style="margin:14px 0 4px">Historia zmian</h3><div class="kv">`+hist.slice(0,10).map(w=>`<span>${esc(w.kiedy)}</span><span>${esc(w.id)}: ${esc(String(w.bylo))} → ${esc(String(w.jest))} <button type="button" class="b-link" data-ppc="${esc(w.n)}">Cofnij</button></span>`).join("")+`</div>`;
- return h+"</section>"}
-function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budowa||{},pk=g.paczka||{},cm=g.ciekawe_miesiac||{},hm=((g.harmonogramy||{}).ciekawe_miesiecznie)||{},wyd=((b||{}).opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
- return `<section class="card" style="margin-top:12px"><h2>Co jest wdrożone</h2><div class="kv">
+ if(PGO===null)PGO=new Set([L[0].nazwa]);
+ let h=`<section class="card"><div class="ch"><h2>Parametry budowy</h2><span class="note">każda zmiana trafia do historii i da się ją cofnąć</span></div>
+ <div class="row2"><input type="search" id="pq" placeholder="Szukaj parametru" aria-label="Szukaj parametru" value="${esc(PQ)}"><label class="row2 note" style="min-height:44px"><input type="checkbox" id="pzm" ${PZM?"checked":""}> tylko zmienione względem domyślnych</label></div><div>`;
+ for(const gr of L){const zmn=gr.parametry.filter(p=>pWart(p)!==pDom(p)).length;
+  h+=`<details class="grp" data-pg="${esc(gr.nazwa)}" ${PGO.has(gr.nazwa)?"open":""}><summary>${esc(gr.nazwa)}<span class="note">${gr.parametry.length} · inne niż domyślne: ${zmn}</span></summary>`;
+  for(const p of gr.parametry){const tk=p.typ==="przelacznik",ed=Object.prototype.hasOwnProperty.call(PE,p.id),v=ed?PE[p.id]:pWart(p),def=tk?(p.domyslna?"tak":"nie"):p.domyslna,kiedy=p.kiedy==="od_razu"?"od razu":"przy następnej budowie";
+   const pole=tk?`<input type="checkbox" data-pp="${esc(p.id)}" aria-label="${esc(p.nazwa)}" ${v?"checked":""}>`:p.typ==="liczba"?`<input type="number" data-pp="${esc(p.id)}" aria-label="${esc(p.nazwa)}" min="${esc(p.min)}" max="${esc(p.max)}" value="${esc(v)}"><span class="note">${esc(p.jednostka||"")}</span>`:`<input type="text" data-pp="${esc(p.id)}" aria-label="${esc(p.nazwa)}" value="${esc(v)}">`;
+   const opis=String(p.opis||""),kr=opis.split(/(?<=[.!?])\s/)[0];
+   h+=`<div class="prm ${ed?"zm":""}" data-pn="${esc((p.nazwa+" "+opis).toLowerCase())}" data-pd="${pWart(p)!==pDom(p)?1:0}"><div><b>${esc(p.nazwa)}</b>${ed?" "+tg("w","niezapisane"):""}<div class="note">${esc(kr)}</div></div><div class="ctl">${pole}</div>
+   <div class="ds"><details class="more"><summary>Szczegóły</summary><p class="note">${esc(opis)}</p><p class="note">Domyślnie: ${esc(def)}${p.typ==="liczba"?" "+esc(p.jednostka||"")+" · zakres "+esc(p.min)+"–"+esc(p.max):""} · działa: ${kiedy}. <button type="button" class="b-link" data-ppd="${esc(p.id)}" style="min-height:32px;font-size:13px">Przywróć domyślną</button></p></details></div></div>`}
+  h+="</details>"}
+ h+="</div>";
+ if(hist.length)h+=`<details class="grp"><summary>Historia zmian<span class="note">${hist.length}</span></summary><div class="kv">`+hist.slice(0,10).map(w=>`<span>${esc(w.kiedy)}</span><span>${esc(w.id)}: ${esc(String(w.bylo))} → ${esc(String(w.jest))} <button type="button" class="b-link" data-ppc="${esc(w.n)}" style="min-height:32px">Cofnij</button></span>`).join("")+`</div></details>`;
+ h+="</section>";const n=Object.keys(PE).length;
+ h+=`<div class="save" id="ppbar" role="status"${n?"":" hidden"}><span><b>Niezapisane parametry: <span id="ppn">${n}</span></b></span><span class="row2"><button type="button" class="b-out" id="ppanul">Anuluj</button><button type="button" class="b-main" id="ppzap">Zapisz zmiany</button></span></div>`;
+ return h}
+function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budowa||{},pk=g.paczka||{},cm=g.ciekawe_miesiac||{},hm=((g.harmonogramy||{}).ciekawe_miesiecznie)||{},wyd=najnowsze(b);
+ return `<section class="card"><h2>Co jest wdrożone</h2><div class="kv">
  <span>Skrypty budowy</span><span>${bd.skrypty_commit?esc(bd.skrypty_commit)+" ("+esc(bd.skrypty_ref||"")+")":"jeszcze nie ustalone"}</span>
  <span>Ostatnia budowa mapy</span><span>${pk.data?esc(pk.data)+" · "+rozm(pk.bytes||0):"brak"}</span>
  <span>Opublikowana u kolegów</span><span>${wyd?esc(wyd.data)+" · "+rozm(wyd.bytes):"brak"}</span>
- <span>Stan budowy</span><span>${esc(BMSTAN[g.status]||g.status||"?")}</span>
  <span>Samodzielne budowanie</span><span>${(((((b||{}).parametry||{}).grupy||[]).flatMap(x=>x.parametry).find(p=>p.id==="auto")||{}).wartosc)?"włączone (w oknie nocnym)":"wyłączone (tylko ręcznie)"}</span>
  <span>Odświeżanie ciekawych</span><span>${hm.wlaczony?"co miesiąc, dzień "+esc(hm.dzien)+", noc "+esc(hm.okno?hm.okno[0]+"–"+hm.okno[1]:""):"wyłączone"} · ostatnio: ${esc(CIST[cm.status||"bezczynne"]||cm.status)}</span></div>
- <p class="note">Wersja dodatku w HA i stan grafu silnika tras (data importu) nie są jeszcze tu widoczne: dodatek sprawdzisz w HA, a import grafu robi się ręcznym skryptem na Macu.</p></section>`}
+ <p class="note">Wersja dodatku w HA i stan grafu silnika tras nie są tu jeszcze widoczne.</p></section>`}
+function vBudowa(){const b=BM;if(b===null)return ladowanieMap();return mapyPanel()+`<div class="cols2"><div class="stack">${harmonogramKarta(b)}</div><div class="stack">${wdrozoneKarta(b)}</div></div>`+parametryKarta(b)}
+function vWydania(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent||{},pk=g.paczka||{},wyd=najnowsze(b),ms=b.stacja_mapa||{},mo=ms.mapa,pb=ms.pobieranie||{};
+ const pub=g.status==="gotowa_do_publikacji"&&g.region===BMR,br=Array.isArray(g.bramki)?g.bramki:[],zle=br.filter(x=>x&&["blad","fail","zablokowane"].includes(String(x.stan).toLowerCase()));
+ let p=`<section class="card"><div class="ch"><h2>Publikacja dla kolegów</h2>${pub?tg("w","czeka na decyzję"):g.status==="publikuje"?tg("run","publikuje"):tg("","nic do publikacji")}</div>`;
+ if(pub){p+=`<div class="kv"><span>Co zostanie opublikowane</span><span>${esc((pk.nazwa||pk.id||BMR)+" "+(pk.data||""))}${pk.bytes?" · "+rozm(pk.bytes)+' <span class="note">'+bajty(pk.bytes)+"</span>":""}</span><span>SHA-256</span><span class="mono">${pk.sha256?esc(pk.sha256):"brak danych"}</span><span>Gdzie</span><span>GitHub i katalog pobierania (wszyscy koledzy)</span><span>Zastąpi</span><span>${wyd?esc((wyd.nazwa||wyd.id||"")+" "+wyd.data)+" · "+rozm(wyd.bytes):"brak poprzedniej"}</span><span>Bramki</span><span>${br.length?(zle.length?tg("bad","niezaliczone: "+zle.length):tg("ok","brak błędów w "+br.length+" kontrolach")):tg("","agent nie podaje wyników")}</span></div>`;
+  if(zle.length)p+=`<p class="msg bad">Nie publikuj: niezaliczone kontrole (${esc(zle.map(x=>x.id).join(", "))}). Szczegóły na ekranie Przegląd.</p>`;
+  else if(!br.length)p+=`<p class="msg">Stacja nie dostaje jeszcze wyników kontroli GRAPH2 i Overture, więc nie potwierdzi za Ciebie, że paczka jest gotowa.</p>`;
+  p+=BMP?`<p class="msg">Opublikować ${esc(pk.nazwa||BMR)} dla wszystkich (GitHub + katalog)? Tego nie cofa się jednym kliknięciem.</p><div class="row2"><button type="button" class="b-rec" id="bmpubtak">Tak, opublikuj</button><button type="button" class="b-out" id="bmpubnie">Anuluj</button></div>`:`<div><button type="button" class="b-main" id="bmpub"${zle.length?" disabled":""}>Opublikuj…</button></div>`}
+ else p+=`<p class="note">Publikacja będzie możliwa, gdy paczka regionu zostanie zbudowana i sprawdzona. Nic nie publikuje się samo.</p>`;
+ p+="</section>";
+ const hist=(b.opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)));
+ return agentBlad()+p+`<div class="cols2"><section class="card"><div class="ch"><h2>Mapa na Stacji (w domu)</h2>${mo?tg("ok","jest"):tg("","brak")}</div>
+ <div class="kv"><span>Mapa</span><span>${mo?esc(REG(mo.region)+" "+(mo.built||""))+" · "+rozm(mo.bytes):"brak"}</span>${mo&&mo.sha256?`<span>SHA-256</span><span class="mono">${esc(mo.sha256.slice(0,16))}…</span>`:""}${pb.stan?`<span>Pobieranie</span><span>${esc(pb.stan)}${pb.stan==="pobieram"&&pb.bytes?" "+Math.round(100*(pb.pobrano||0)/pb.bytes)+"%":""}${pb.blad?" · "+esc(pb.blad):""}</span>`:""}
+ <span>Powiaty</span><span>${ms.powiaty?esc(ms.powiaty.liczba||"")+" · "+esc(ms.powiaty.data||"")+" · "+rozm(ms.powiaty.bytes):"brak"}${ms.powiaty_blad?" · "+esc(ms.powiaty_blad):""}</span></div>
+ <div><button type="button" class="b-out" id="bmmapa">Pobierz mapę i powiaty z katalogu</button></div>
+ <p class="note">Stacja co 30 min sprawdza katalog i po publikacji sama pobiera nowszą mapę (sprawdza SHA-256, stara służy do końca pobierania).</p></section>
+ <section class="card"><h2>Paczka w silniku map</h2>${mapaKarta()}</section></div>
+ <section class="card"><h2>Katalog pobierania</h2>${hist.length?`<div class="tbl"><table class="rw"><thead><tr><th>Mapa</th><th>Data</th><th>Rozmiar</th><th>SHA-256</th></tr></thead><tbody>${hist.map(x=>`<tr><td><b>${esc(x.nazwa||x.id)}</b></td><td>${esc(x.data||"—")}</td><td class="s2">${x.bytes?rozm(x.bytes)+" · "+bajty(x.bytes):"—"}</td><td class="mono s2">${x.sha256?esc(String(x.sha256).slice(0,16))+"…":"brak danych"}</td></tr>`).join("")}</tbody></table></div>`:`<p class="note">${esc(b.katalog_blad||"Katalog jest pusty.")}</p>`}
+ <p class="note">Poprzednie wydania i powrót do starszej mapy: Stacja nie ma jeszcze takiej funkcji, więc jej tu nie udaje.</p></section>`}
+// ---------------------------------------------------------------- USTAWIENIA
+const sekPole=(id,lab,ust,val,pusty,btn,hint)=>`<div class="fld"><label for="${id}">${lab} ${ust?tg("ok","ustawiony"):tg("","brak")}</label><div class="row2"><input type="${SEK?"text":"password"}" id="${id}" autocomplete="off" placeholder="${ust?"wpisz nowy, aby zmienić":pusty}" value="${SEK?esc(val||""):""}">${btn}</div>${hint?`<p class="note">${hint}</p>`:""}</div>`;
+const pokazBtn=id=>`<button type="button" class="b-out" id="${id}">${SEK?"Ukryj klucze":"Pokaż klucze"}</button>`;
+function vPolaczenia(){const d=D;
+ return `<section class="card"><h2>Tablet: klucz i kod QR</h2>${kluczKarta()}</section>
+ <div class="cols2"><section class="card"><h2>Dodatek Home Assistant</h2>
+ <div class="fld"><label for="kdu">Adres dodatku „NT1100 Jazdy” w domu</label><input type="text" id="kdu" placeholder="http://adres:port" value="${esc(d.dodatek_url)}"></div>
+ ${sekPole("kdk","Klucz ekranu dodatku",d.dodatek_klucz_ustawiony,SEK&&SEK.dodatekKlucz,"klucz ekranu","","Adres i klucz trafiają do kodu QR razem z kluczem Stacji.")}
+ <div class="row2"><button type="button" class="b-main" id="zdo">Zapisz dodatek</button><button type="button" class="b-out" id="zdod">Pobierz z dodatku</button></div>
+ <p class="note">„Pobierz z dodatku” ściąga adres spoza domu i klucze korków wpisane w dodatku.</p></section>
+ <section class="card"><h2>Dostęp spoza domu</h2>
+ <div class="fld"><label for="kduz">Adres dodatku z internetu</label><input type="text" id="kduz" placeholder="https://dodatek-z-internetu" value="${esc(d.dodatek_url_zew||"")}"></div>
+ <div class="fld"><label for="ksuz">Adres Stacji z internetu (opcjonalnie)</label><input type="text" id="ksuz" placeholder="https://stacja-z-internetu" value="${esc(d.stacja_url_zew||"")}"></div>
+ <div><button type="button" class="b-main" id="zdoz">Zapisz adresy</button></div>
+ <p class="note">Tylko https://. Puste pola: Apex łączy się tylko w domu. Adresy trafiają do kodu QR.</p></section></div>
+ <section class="card"><div class="ch"><h2>Adresy serwerów</h2><span class="note">rzadko zmieniane</span></div>
+ <div class="cols2">
+ <div class="fld"><label for="kam">Agent map (Mac)</label><div class="row2"><input type="text" id="kam" placeholder="${esc(d.agent_map_url_domyslny||"http://adres:port/apex-mapy")}" value="${esc(d.agent_map_url)}"><button type="button" class="b-main" id="zam">Zapisz</button></div><p class="note">Stąd idzie budowa, postęp i publikacja. Puste = ${esc(d.agent_map_url_domyslny||"http://192.168.1.31:8091/apex-mapy")}</p></div>
+ <div class="fld"><label for="kmu">Silnik map</label><div class="row2"><input type="text" id="kmu" placeholder="http://adres:port" value="${esc(d.mapa_url)}"><button type="button" class="b-main" id="zmu">Zapisz</button></div><p class="note">Do sprawdzania paczki mapy, np. http://adres:8988.</p></div>
+ <div class="fld"><label for="kmuz">Mapy dla kolegów z internetu</label><div class="row2"><input type="text" id="kmuz" placeholder="https://stacja.nazwa-sieci.ts.net" value="${esc(d.mapy_url_zew||"")}"><button type="button" class="b-main" id="zmuz">Zapisz</button></div><p class="note">Adres podawany aplikacji kolegi po wpisaniu kodu. Puste = koledzy biorą mapy z GitHuba.</p></div>
+ </div></section>
+ <section class="card"><div class="ch"><h2>Zmiana klucza aplikacji</h2>${tg("w","ostrożnie")}</div><p class="msg">Po zmianie klucza tablet przestaje się łączyć, dopóki nie wpiszesz nowego w Apex (Ustawienia → Połączenia) albo nie zeskanujesz kodu QR.</p>
+ ${sekPole("kap","Klucz aplikacji",d.klucz_app_ustawiony,SEK&&SEK.kluczApp,"brak – wygeneruj",pokazBtn("pokk"),"")}
+ <div class="row2"><button type="button" class="b-out" id="zk">Zapisz wpisany klucz</button><button type="button" class="b-out" id="gk">Generuj nowy</button></div></section>`}
+function vUslugi(){const d=D,u=USL||{},k=u.korki||{},a=k.app||{},dd=k.dodatek,n=x=>(x||0).toLocaleString("pl-PL");
+ const zuz=t=>u.ekipa===undefined?"":`<p class="note">${t}</p>`;
+ return `<div class="ch"><p class="note">Klucze są trzymane tylko na Stacji, nie w repozytorium ani w aplikacji. Żaden test nie uruchamia się sam.</p>${pokazBtn("pokt")}</div>
+ <div class="cols2">
+ <section class="card"><div class="ch"><h2>TomTom</h2><span class="note">korki i zamknięcia</span></div>
+ ${sekPole("ktt","Klucz",d.tomtom_ustawiony,SEK&&SEK.tomtomKey,"wklej klucz",'<button type="button" class="b-main" id="zt">Zapisz</button>',"")}
+ ${zuz(d.tomtom_ustawiony?`W tym miesiącu: zdarzenia ${n((a["TOMTOM.INCIDENTS"]||0)+(dd?dd.tomtom:0))} z 2 500 · czas przejazdu ${n(a["TOMTOM.ROUTING"])} z 20 000.`:"Bez klucza korki są wyłączone.")}</section>
+ <section class="card"><div class="ch"><h2>HERE</h2><span class="note">drugie źródło korków</span></div>
+ ${sekPole("khe","Klucz",d.here_ustawiony,SEK&&SEK.hereKey,"wklej klucz",'<button type="button" class="b-main" id="zhe">Zapisz</button>',"")}
+ ${zuz(d.here_ustawiony?`W tym miesiącu: zdarzenia ${n((a["HERE.INCIDENTS"]||0)+(dd?dd.here:0))} · czas przejazdu ${n(a["HERE.ROUTING"])} (limit 1 000 dziennie).`:"Bez klucza działa tylko TomTom. Zwykle pobierany z dodatku.")}</section>
+ <section class="card"><div class="ch"><h2>Google Places</h2><span class="note">ceny paliw</span></div>
+ ${sekPole("kgp","Klucz",d.places_ustawiony,SEK&&SEK.googlePlacesKey,"brak","","")}
+ <div class="fld"><label for="kgl">Limit zapytań na dobę</label><div class="row2"><input type="text" id="kgl" inputmode="numeric" value="${esc(d.places_limit)}" style="flex:0 1 110px"><button type="button" class="b-main" id="zgp">Zapisz klucz i limit</button></div></div>
+ ${zuz(`Dziś: ${esc(u.places_dzis??"?")} zapytań z ${esc(d.places_limit)}.`)}
+ ${d.places_ustawiony?`<details class="more"><summary>Test na żądanie: ceny paliw w pobliżu</summary><div class="row2" style="margin-top:8px"><input type="text" id="pla" value="50.2649" aria-label="szerokość" style="flex:0 1 110px"><input type="text" id="plo" value="19.0238" aria-label="długość" style="flex:0 1 110px"><button type="button" class="b-out" id="ptest">Sprawdź (zużywa limit)</button></div><div id="pwyn">${PAL?palWynik():""}</div></details>`:""}</section>
+ <section class="card"><div class="ch"><h2>Ekipa</h2>${u.ekipa===undefined?tg("","sprawdzam"):u.ekipa===null?tg("","nie ustawiono"):u.ekipa?tg("ok","działa"):tg("bad","nie odpowiada")}</div>
+ ${sekPole("kek","Klucz administratora",d.ekipa_ustawiona,SEK&&SEK.ekipaAdmin,"brak",'<button type="button" class="b-main" id="zek">Zapisz</button>',"EKIPA_ADMIN z pliku env serwisu Ekipy. Potrzebny do czytania uwag.")}</section>
+ </div>
+ <section class="card"><div class="ch"><h2>Stan i liczniki</h2></div>${uslugiKarta()}</section>`}
+function vAplikacja(){return `<section class="card"><div class="ch"><h2>Ustawienia wysyłane do tabletu</h2><span class="note">odpowiedź …/config, pole „ustawienia”</span></div>${ustawieniaKarta()}</section>`}
+function vSystem(){const m=motywTeraz();
+ return `<div class="cols2"><section class="card"><h2>Wygląd</h2><div class="seg" role="radiogroup" aria-label="Motyw">${[["auto","Systemowy"],["ciemny","Ciemny"],["jasny","Jasny"]].map(([v,t])=>`<button type="button" role="radio" aria-checked="${m===v}" class="${m===v?"on":""}" data-mt="${v}">${t}</button>`).join("")}</div></section>
+ <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="npin" inputmode="numeric" autocomplete="new-password" placeholder="nowy PIN (4–12 cyfr)" aria-label="Nowy PIN"><button type="button" class="b-out" id="zp">Zmień PIN</button></div><div><button type="button" class="b-out" id="wyl">Wyloguj</button></div></section></div>
+ <section class="card"><h2>Wersja Stacji</h2><p class="akt">${AKT||"Sprawdzam…"}</p></section>`}
+const WIDOK={stan:vStan,tablet:vTablet,mapy:vMapy,zawartosc:budowaKarta,zrodla:zrodlaKarta,budowa:vBudowa,wydania:vWydania,polaczenia:vPolaczenia,uslugi:vUslugi,aplikacja:vAplikacja,system:vSystem};
+// ---------------------------------------------------------------- podpinanie
+function wiazStrone(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ $$("#view input[id]").forEach(i=>{if(i.type==="file"||i.type==="checkbox"||i.type==="radio"||i.type==="search")return;if(F[i.id]!==undefined)i.value=F[i.id];i.addEventListener("input",()=>{F[i.id]=i.value})});
+ on("#apkon",()=>akcja("/api/apex/ustawienia",{apkAktywne:true},"Dystrybucja APK ze Stacji włączona."));
+ on("#zgp",async()=>{try{await api("/api/apex/ustawienia",{googlePlacesKey:$("#kgp").value||undefined,placesLimitDobowy:+$("#kgl").value});czysc("kgp","kgl");msg("Ustawienia Google Places zapisane.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez(true)});
+ on("#ptest",async()=>{PAL={tryb:"czekaj"};$("#pwyn").innerHTML=palWynik();try{PAL=await api("/api/apex/paliwo-test?lat="+encodeURIComponent($("#pla").value)+"&lon="+encodeURIComponent($("#plo").value)+"&r=10000")}catch(e){PAL={blad:e.message}}$("#pwyn").innerHTML=palWynik()});
+ on("#usz",()=>{UST.push(["",""]);USTZ=true;render()});on("#usw",zapiszUst);on("#usanul",()=>{UST=null;USTZ=false;ladujUst()});
+ $$("[data-udel]").forEach(b=>b.onclick=()=>{UST.splice(+b.dataset.udel,1);USTZ=true;render()});
+ $$("[data-uk],[data-uv]").forEach(i=>i.oninput=()=>{const n=+(i.dataset.uk??i.dataset.uv);UST[n][i.dataset.uk!==undefined?0:1]=i.value;if(!USTZ){USTZ=true;const s=$("#ustst");if(s)s.hidden=false}});
+ $$("[data-kop]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/kopia/"+encodeURIComponent(b.dataset.kop),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.kop;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}});
+ if(USL===null)ladujUslugi();if(UST===null&&TAB==="aplikacja")ladujUst();
+ if(BM===null&&MAPOWE.includes(TAB))ladujBudowe();
+ if(TAB==="stan"&&!UWL&&D.ekipa_ustawiona){UWL=true;ladujUwagi(true)}
+ on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany.",["kek"]));
+ on("#zmuz",async()=>{try{await api("/api/apex/ustawienia",{mapyUrlZew:$("#kmuz").value});czysc("kmuz");msg("Adres map dla kolegów zapisany.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez(true)});
+ on("#zdoz",async()=>{try{await api("/api/apex/ustawienia",{dodatekUrlZew:$("#kduz").value,stacjaUrlZew:$("#ksuz").value});czysc("kduz","ksuz");msg("Adresy poza domem zapisane – kod QR je zawiera.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez(true)});
+ on("#zdo",async()=>{try{const b={dodatekUrl:$("#kdu").value};if($("#kdk").value)b.dodatekKlucz=$("#kdk").value;await api("/api/apex/ustawienia",b);czysc("kdu","kdk");
+  let dop="";try{const z=await api("/api/apex/z-dodatku",{});dop=" Z dodatku pobrano: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":"",z.google?"klucz Google Places":""].filter(Boolean).join(", ")||"nic (uzupełnij w dodatku)")+"."}catch(x){dop=" Pobranie z dodatku: "+x.message}
+  msg("Dane dodatku zapisane – kod QR je zawiera."+dop,true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez(true)});
+ on("#zdod",async()=>{try{const z=await api("/api/apex/z-dodatku",{});czysc("kduz");msg("Pobrano z dodatku: "+([z.dodatek_url_zew?"adres spoza domu":"",z.tomtom?"klucz TomTom":"",z.here?"klucz HERE":"",z.google?"klucz Google Places":""].filter(Boolean).join(", ")||"nic – uzupełnij adres_spoza_domu i TomTom w dodatku"),true)}catch(e){msg("NIE pobrano: "+e.message)}odswiez(true)});
+ on("#zam",async()=>{try{await api("/api/apex/ustawienia",{agentMapUrl:$("#kam").value});czysc("kam");AGS=null;BM=null;msg("Adres agenta map zapisany.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez(true)});
+ on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany.",["kmu"]));
+ if(MAPA===null&&TAB==="wydania")ladujMape();
+ wiazBudowe();
+ $$("[data-mt]").forEach(b=>b.onclick=()=>{motyw(b.dataset.mt);render()});
+ on("#bwg",wgraj);on("#wyl",()=>{SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
+ on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony.",["npin"]));
+ on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany.",["ktt"]));
+ on("#zhe",()=>akcja("/api/apex/ustawienia",{hereKey:$("#khe").value},"Klucz HERE zapisany.",["khe"]));
+ on("#zk",()=>{if(!confirm("Zapisać ten klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz go w Apex (Ustawienia → Połączenia)."))return;akcja("/api/apex/ustawienia",{kluczApp:$("#kap").value},"Klucz aplikacji zapisany.",["kap"])});
+ on("#gk",async()=>{if(!confirm("Wygenerować nowy klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz nowego w Apex."))return;await akcja("/api/apex/ustawienia",{kluczApp:"generuj"},"Nowy klucz aplikacji wygenerowany – pokaż go i wpisz na tablecie.",["kap"]);REV=true;await pokaz()});
+ on("#kpok",async()=>{try{SEK=await api("/api/apex/sekrety");REV=true;render()}catch(e){msg(e.message);render()}});
+ on("#kukr",()=>{REV=false;SEK=null;render()});
+ on("#kkop",async()=>{const k=SEK&&SEK.kluczApp;if(!k)return;let ok=false;try{await navigator.clipboard.writeText(k);ok=true}catch(e){const t=document.createElement("textarea");t.value=k;document.body.appendChild(t);t.select();try{ok=document.execCommand("copy")}catch(e2){}t.remove()}$("#kkop").textContent=ok?"Skopiowano":"Zaznacz i skopiuj ręcznie"});
+ rysujQR();
+ const pok=async()=>{if(SEK){SEK=null;REV=false}else SEK=await api("/api/apex/sekrety");render()};
+ on("#pokt",()=>pok().catch(e=>{msg(e.message);render()}));on("#pokk",()=>pok().catch(e=>{msg(e.message);render()}));
+ $$("[data-bz]").forEach(b=>b.onclick=()=>akcja("/api/apex/biezaca",{versionCode:+b.dataset.bz},"Ustawiono bieżącą wersję."));
+ $$("[data-us]").forEach(b=>b.onclick=async()=>{const vc=+b.dataset.us;if(!confirm("Usunąć wersję "+vc+"? Tego nie da się cofnąć."))return;
+  try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true});msg("Wersja usunięta.",true)}catch(e){if(/wymuś/.test(e.message)&&confirm(e.message+"\n\nUsunąć mimo to?")){try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true,wymus:true});msg("Wersja usunięta.",true)}catch(e2){msg(e2.message)}}else msg(e.message)}odswiez(true)});
+ $$("[data-pc]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pc)+"?claude=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
+ $$("[data-pd]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pd)+"?podglad=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
+ $$("[data-pb]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pb),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.pb;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}})}
+async function ladujUslugi(){USL={};try{USL=await api("/api/apex/uslugi")}catch(e){USL={blad:e.message}}if(naStronie()&&!pisze())render()}
+let USTZ=false;
+async function ladujUst(){let n=[];try{n=Object.entries((await api("/api/apex/ustawienia-app")).ustawienia)}catch(e){}UST=n;USTZ=false;if(naStronie()&&!pisze())render()}
+async function zapiszUst(){const o={};for(const [k,v] of UST){if(k.trim())o[k.trim()]=v}try{await api("/api/apex/ustawienia-app",{ustawienia:o});msg("Ustawienia aplikacji zapisane – tablet pobierze je przy następnym połączeniu.",true);await ladujUst()}catch(e){msg("NIE zapisano: "+e.message);render()}}
+// Zużycie korków w tym miesiącu: aplikacja (ostatnio zgłoszona) + dodatek; darmowe limity TomTom 2500 zdarzeń / 20 000 tras, HERE Limited 1000 dziennie.
+function korkiWiersze(u){const k=u.korki;if(!k)return "";const a=k.app||{},d=k.dodatek;const n=x=>(x||0).toLocaleString("pl-PL");
+ const tt=`zdarzenia ${n((a["TOMTOM.INCIDENTS"]||0)+(d?d.tomtom:0))} / 2 500 · czas ${n(a["TOMTOM.ROUTING"])} / 20 000`;
+ const he=`zdarzenia ${n((a["HERE.INCIDENTS"]||0)+(d?d.here:0))} · czas ${n(a["HERE.ROUTING"])} (limit 1 000 dziennie)`;
+ const sk=`aplikacja${k.app_kiedy?" (zgłoszone "+esc(String(k.app_kiedy).slice(0,16).replace("T"," "))+")":" (jeszcze nie zgłosiła)"}${d?" + dodatek":" (dodatek nie odpowiada)"}`;
+ return `<span>TomTom w tym miesiącu</span><span>${u.tomtom?tt:"brak klucza"}</span><span>HERE w tym miesiącu</span><span>${u.here?he:"brak klucza"}</span><span>Źródło liczników</span><span>${sk}</span>`}
+function uslugiKarta(){const u=USL;if(u&&u.blad)return `<p class="msg bad">${esc(u.blad)}</p>`;if(!u||u.ekipa===undefined)return '<p class="note">Sprawdzam…</p>';const z=(ok,t)=>`<span>${t}</span><span>${ok===null?tg("","nie ustawiono"):ok?tg("ok","działa"):tg("bad","nie odpowiada")}</span>`;
+ return `<div class="kv">${z(u.ekipa,"Serwis Ekipy")}${z(u.mapa,"Silnik map")}<span>Google Places dziś</span><span>${esc(u.places_dzis)} zapytań</span>${korkiWiersze(u)}</div><div><button type="button" class="b-link" id="uslodsw" onclick="USL=null;ladujUslugi()">Sprawdź ponownie</button></div>`}
+function ustawieniaKarta(){if(UST===null)return '<p class="note">Ładuję…</p>';return `<p class="note">Nazwy pól ustala aplikacja. Tablet pobiera je przy następnym połączeniu.</p>${UST.map((p,i)=>`<div class="row2"><input type="text" data-uk="${i}" value="${esc(p[0])}" placeholder="nazwa" aria-label="nazwa pola" style="flex:1 1 160px"><input type="text" data-uv="${i}" value="${esc(p[1])}" placeholder="wartość" aria-label="wartość pola"><button type="button" class="b-link" data-udel="${i}" style="color:var(--bad)">Usuń</button></div>`).join("")||'<p class="note">Brak pól.</p>'}
+ <p class="msg" id="ustst" ${USTZ?"":"hidden"}>Niezapisane zmiany.</p>
+ <div class="row2"><button type="button" class="b-out" id="usz">+ Dodaj pole</button><button type="button" class="b-main" id="usw">Zapisz ustawienia</button><button type="button" class="b-link" id="usanul">Anuluj zmiany</button></div>`}
+function palWynik(){const p=PAL;if(!p)return"";if(p.tryb==="czekaj")return '<p class="note">Pytam Google…</p>';if(p.blad)return `<p class="msg bad">${esc(p.blad)}</p>`;
+ const z=p.stacje.filter(x=>x.ceny.length);return `<p class="msg ${z.length?"ok":""}">${p.stacje.length} stacji, z cenami: ${z.length}. Zapytań dziś: ${p.zapytan_dzis}/${p.limit}.${z.length?"":" Brak cen w tym rejonie – paliwo przez Google nie będzie działać w Polsce."}</p>${z.slice(0,5).map(x=>`<div class="note"><b>${esc(x.nazwa)}</b>: ${x.ceny.map(c=>esc(c.typ)+" "+c.cena+" "+esc(c.waluta||"")).join(", ")}</div>`).join("")}`}
+function kluczKarta(){const d=D;if(!d.klucz_app_ustawiony)return '<p class="note">Brak klucza aplikacji. Wygeneruj go niżej, w „Zmiana klucza aplikacji”.</p>';
+ if(!(REV&&SEK&&SEK.kluczApp))return '<p class="note">Klucz wpisujesz raz w Apex (Ustawienia → Połączenia) razem z adresem Stacji. Najprościej: zeskanuj kod QR tabletem.</p><div><button type="button" class="b-main" id="kpok">Pokaż klucz i kod QR</button></div>';
+ const k=SEK.kluczApp,u=location.origin;
+ return `<div class="row2" style="align-items:flex-start;gap:18px"><div id="qr" style="background:#fff;padding:10px;border-radius:12px"></div>
+ <div class="stack" style="flex:1 1 260px;gap:10px"><div class="kv"><span>Adres Stacji</span><span class="mono">${esc(u)}</span><span>Klucz</span><span class="mono" style="font-size:15px;letter-spacing:.04em">${esc(k)}</span></div>
+ <div class="row2"><button type="button" class="b-main" id="kkop">Kopiuj klucz</button><button type="button" class="b-out" id="kukr">Ukryj</button></div>
+ <p class="note">Kod QR zawiera adres i klucz Stacji${D.dodatek_url&&SEK.dodatekKlucz?" oraz adres i klucz ekranu dodatku HA"+(D.dodatek_url_zew?" (w domu i z internetu)":" (tylko w domu – adres z internetu wpisz niżej)"):" (dodatek HA: wpisz jego adres i klucz niżej, a trafią do kodu)"}. Nie pokazuj go osobom spoza domu.</p>
+ <p class="note">Kody dla kolegów (osobny, odwołalny klucz dla każdego): zakładka „Koledzy” w Ekipie.</p></div></div>`}
+function trescQR(){let t="apex://stacja?u="+encodeURIComponent(location.origin)+"&k="+encodeURIComponent(SEK.kluczApp);
+ if(D.stacja_url_zew)t+="&ua="+encodeURIComponent(D.stacja_url_zew);
+ if(D.dodatek_url&&SEK.dodatekKlucz){t+="&a="+encodeURIComponent(D.dodatek_url)+"&ak="+encodeURIComponent(SEK.dodatekKlucz);if(D.dodatek_url_zew)t+="&aa="+encodeURIComponent(D.dodatek_url_zew)}return t}
+function rysujQR(){const e=$("#qr");if(!e)return;if(typeof qrcode==="undefined"){e.remove();return}
+ try{const q=qrcode(0,"M");q.addData(trescQR());q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="200px";sv.style.height="200px";sv.style.display="block"}}catch(x){e.textContent="Nie udało się zrobić kodu QR – przepisz klucz."}}
+function wiaz(){$$("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();idz(a.dataset.tab)});
+ const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ on("#uwodsw",()=>ladujUwagi());on("#uwwsz",()=>{WSZ=!WSZ;render()});on("#mapaodsw",()=>{MAPA=null;ladujMape()});
+ const b=$("#bakt");if(b)b.onclick=aktZadaj;
+ $$("[data-uz]").forEach(b=>b.onclick=async()=>{try{await api("/api/apex/uwaga-status",{id:b.dataset.uz,zalatwiona:b.dataset.stan==="1"});await ladujUwagi(true)}catch(e){UWB=e.message;render()}});
+ $$("img[data-img]").forEach(async im=>{if(im.src)return;try{const r=await fetch("/api/apex/uwaga-plik/"+im.dataset.img,{headers:{"X-Sesja":SES}});if(!r.ok)throw 0;im.src=URL.createObjectURL(await r.blob());im.onclick=()=>window.open(im.src)}catch(e){im.alt="brak obrazu"}})}
+async function ladujUwagi(cicho){if(!cicho){UWB="";TAB="uwagi";render()}try{UW=(await api("/api/apex/uwagi")).uwagi;UWB=""}catch(e){if(!cicho||UW===null)UW=UW||[];UWB=e.message}if(!pisze())render()}
+function filtrWarstw(){const q=LQ.trim().toLowerCase();$$("[data-ln]").forEach(l=>{l.hidden=!!q&&!l.dataset.ln.includes(q)});$$("[data-lg]").forEach(d=>{d.hidden=!!q&&![...d.querySelectorAll("[data-ln]")].some(l=>!l.hidden);if(q)d.open=true})}
+function filtrParam(){const q=PQ.trim().toLowerCase();$$("[data-pn]").forEach(r=>{r.hidden=(!!q&&!r.dataset.pn.includes(q))||(PZM&&r.dataset.pd!=="1")});
+ $$("[data-pg]").forEach(d=>{d.hidden=(!!q||PZM)&&![...d.querySelectorAll("[data-pn]")].some(r=>!r.hidden);if(q||PZM)d.open=!d.hidden;})}
 function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
- document.querySelectorAll("[data-bmr]").forEach(x=>x.onclick=()=>{BMR=x.dataset.bmr;BMW=null;BMP=false;ladujBudowe()});
- document.querySelectorAll("[data-bmw]").forEach(x=>x.onchange=()=>{x.checked?BMW.pola.add(x.dataset.bmw):BMW.pola.delete(x.dataset.bmw)});
- document.querySelectorAll("input[name=bmb]").forEach(x=>x.onchange=()=>{BMW.budynki=x.value});
- const zrob=async(p,b,ok)=>{try{const j=await api(p,b);msg((ok?ok+" ":"")+(j.odp||""),true)}catch(e){msg("NIE wykonano: "+e.message)}BMP=false;BM=null;render();location.hash="budowa";
-  [3000,10000,30000].forEach(t=>setTimeout(()=>{BM=null;ladujBudowe()},t))};
- on("#bmzap",()=>zrob("/api/apex/mapy-profil",{region:BMR,budynki:BMW.budynki,pola:[...BMW.pola]},"Zawartość zapisana."));
+ $$("[data-bmr]").forEach(x=>x.onclick=()=>{BMR=x.dataset.bmr;BMW=null;BMP=false;BM=null;render()});
+ $$("[data-bmw]").forEach(x=>x.onchange=()=>{x.checked?BMW.pola.add(x.dataset.bmw):BMW.pola.delete(x.dataset.bmw);render()});
+ $$("[data-bmb]").forEach(x=>x.onclick=()=>{BMW.budynki=x.dataset.bmb;render()});
+ const lq=$("#lq");if(lq){lq.oninput=()=>{LQ=lq.value;filtrWarstw()};filtrWarstw()}
+ on("#bmanul",()=>{BMW=null;BM=null;render()});
+ const pq=$("#pq");if(pq){pq.oninput=()=>{PQ=pq.value;filtrParam()};filtrParam()}
+ const pzm=$("#pzm");if(pzm)pzm.onchange=()=>{PZM=pzm.checked;filtrParam()};
+ $$("[data-pg]").forEach(d=>d.addEventListener("toggle",()=>{if(PQ||PZM)return;d.open?PGO.add(d.dataset.pg):PGO.delete(d.dataset.pg)}));
+ const zrob=async(p,b,ok)=>{try{const j=await api(p,b);msg((ok?ok+" ":"")+(j.odp||""),true)}catch(e){msg("NIE wykonano: "+e.message)}BMP=false;render();ladujBudowe();
+  [3000,10000,30000].forEach(t=>setTimeout(ladujBudowe,t))};
+ on("#bmzap",async()=>{try{const j=await api("/api/apex/mapy-profil",{region:BMR,budynki:BMW.budynki,pola:[...BMW.pola]});BMW0=odcisk();msg("Zawartość zapisana. "+(j.odp||""),true)}catch(e){msg("NIE zapisano: "+e.message)}render();ladujBudowe()});
  on("#bmbud",()=>{if(!confirm("Zbudować "+"Polskę"+" teraz? Budowa trwa kilka godzin, obciąża Maca i pomija okno nocne (01:00–06:00)."))return;zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR})});
  on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
- on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{BM=null;render()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
+ on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{ladujBudowe()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
  on("#bmpubtak",()=>zrob("/api/apex/mapy-akcja",{op:"publikuj",region:BMR,potwierdzam:true}));
  on("#hmtak",()=>{if(!confirm("Zatwierdzić próbną paczkę jako gotową do publikacji? Nie opublikuje jej jeszcze."))return;zrob("/api/apex/mapy-akcja",{op:"ciekawe_zatwierdz"})});
  on("#hmnie",()=>zrob("/api/apex/mapy-akcja",{op:"ciekawe_odrzuc"}));
- document.querySelectorAll("[data-zop]").forEach(bt=>bt.onclick=()=>{const op=bt.dataset.zop,id=bt.dataset.zad;if(op==="zadanie_uruchom"&&!confirm("Uruchomić to zadanie teraz? Mac będzie liczył kilkadziesiąt minut (bez publikacji)."))return;zrob("/api/apex/mapy-polecenie",{op,id,potwierdzam:op==="zadanie_uruchom"})});
- document.querySelectorAll("[data-ppz]").forEach(bt=>bt.onclick=()=>{const id=bt.dataset.ppz,el=document.querySelector('[data-pp="'+id+'"]');zrob("/api/apex/mapy-polecenie",{op:"parametr_ustaw",id,wartosc:el.type==="checkbox"?(el.checked?"tak":"nie"):el.value})});
- document.querySelectorAll("[data-ppd]").forEach(bt=>bt.onclick=()=>zrob("/api/apex/mapy-polecenie",{op:"parametr_domyslny",id:bt.dataset.ppd}));
- document.querySelectorAll("[data-ppc]").forEach(bt=>bt.onclick=()=>zrob("/api/apex/mapy-polecenie",{op:"parametr_cofnij",wpis:bt.dataset.ppc}))}
-async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(naStronie()&&!document.activeElement.matches?.("input"))render()}
-let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/agent-status")}catch(e){AGS={ustawiony:true,ok:false,blad:e.message}}if(naStronie()&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches("input")))render()}
+ $$("[data-zop]").forEach(bt=>bt.onclick=()=>{const op=bt.dataset.zop,id=bt.dataset.zad;if(op==="zadanie_uruchom"&&!confirm("Uruchomić to zadanie teraz? Mac będzie liczył kilkadziesiąt minut (bez publikacji)."))return;zrob("/api/apex/mapy-polecenie",{op,id,potwierdzam:op==="zadanie_uruchom"})});
+ // parametry: zmiana trafia do PE; zapis wszystkich naraz, po kolei, z jawnym wynikiem częściowym
+ const par=id=>(((BM||{}).parametry||{}).grupy||[]).flatMap(x=>x.parametry).find(p=>p.id===id);
+ $$("[data-pp]").forEach(el=>{const id=el.dataset.pp,zm=()=>{const p=par(id);if(!p)return;const v=el.type==="checkbox"?el.checked:el.value;if(v===pWart(p))delete PE[id];else PE[id]=v;const r=el.closest(".prm");if(r)r.classList.toggle("zm",id in PE);
+   const n=Object.keys(PE).length,bar=$("#ppbar");if(bar){bar.hidden=!n;$("#ppn").textContent=n}};
+  if(el.type==="checkbox")el.onchange=zm;else el.oninput=zm});
+ on("#ppanul",()=>{PE={};render()});
+ on("#ppzap",async()=>{const ids=Object.keys(PE),zle=[];let ok=0;$("#ppzap").disabled=true;
+  for(const id of ids){const v=PE[id];try{await api("/api/apex/mapy-polecenie",{op:"parametr_ustaw",id,wartosc:typeof v==="boolean"?(v?"tak":"nie"):v});delete PE[id];ok++}catch(e){zle.push(((par(id)||{}).nazwa||id)+" ("+e.message+")")}}
+  if(zle.length)msg(`Zapisano ${ok} z ${ids.length}. NIE zapisano: ${zle.join("; ")}. Niezapisane wartości zostały w polach.`);else msg(`Zapisano parametry: ${ok}.`,true);render();ladujBudowe()});
+ $$("[data-ppd]").forEach(bt=>bt.onclick=()=>{delete PE[bt.dataset.ppd];zrob("/api/apex/mapy-polecenie",{op:"parametr_domyslny",id:bt.dataset.ppd})});
+ $$("[data-ppc]").forEach(bt=>bt.onclick=()=>zrob("/api/apex/mapy-polecenie",{op:"parametr_cofnij",wpis:bt.dataset.ppc}))}
+async function ladujMape(){MAPA={};try{MAPA=await api("/api/apex/mapa")}catch(e){MAPA={ustawiona:true,ok:false,blad:e.message}}if(naStronie()&&!pisze())render()}
+let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/agent-status")}catch(e){AGS={ustawiony:true,ok:false,blad:e.message}}if(naStronie()&&!pisze())render()}
 function agentStan(){const g=AGS;if(!g||g.ustawiony===undefined)return '<p class="note">Sprawdzam agenta…</p>';if(!g.ustawiony)return "";
- return g.ok?`<div class="kv">${g.pola.map(p=>`<span>${esc(p[0])}</span><span>${esc(p[1])}</span>`).join("")}</div>`:`<p class="msg">${esc(g.blad)}</p>`}
+ return g.ok?`<div class="kv">${g.pola.map(p=>`<span>${esc(p[0])}</span><span>${esc(p[1])}</span>`).join("")}</div>`:`<p class="msg bad">${esc(g.blad)}</p>`}
 function agentKarta(){const a=D&&(D.agent_map_url||D.agent_map_url_domyslny);if(AGS===null)ladujAgenta();
- return agentStan()+(a?`<a href="${esc(a)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;background:var(--acc);color:var(--onacc);font-weight:600;text-decoration:none;margin-top:8px">Agent map: zbuduj, wstrzymaj, opublikuj</a><p class="note">Sterowanie mapami (Zbuduj teraz, Wstrzymaj, Opublikuj po potwierdzeniu) jest w osobnej aplikacji agenta; Stacja tylko do niej prowadzi i niczego tu nie duplikuje.</p>`:'<p class="note">Adres agenta map wpisz w sekcji Klucze, a pojawi się tu przycisk do jego strony.</p>')}
+ return agentStan()+(a?`<div><a href="${esc(a)}" target="_blank" rel="noopener" class="b-link" style="display:inline-flex;align-items:center;text-decoration:none">Otwórz stronę agenta map →</a></div>`:'<p class="note">Adres agenta map wpisz w Ustawienia → Połączenia.</p>')}
 function mapaKarta(){const m=MAPA;if(!m||m.ustawiona===undefined)return '<p class="note">Sprawdzam…</p>';
- if(!m.ustawiona)return '<p class="note">Wpisz adres silnika map w sekcji Klucze, żeby zobaczyć stan paczki.</p>';
- const st=m.ok?`<div class="kv"><span>Zbudowana</span><span>${esc(m.built||"?")}</span><span>Rozmiar</span><span>${m.bytes?rozm(m.bytes):"?"}</span><span>sha256</span><span class="mono">${esc((m.sha256||"").slice(0,16))}…</span></div>`:`<p class="msg">${esc(m.blad||"brak danych")}</p>`;
- return st+'<p class="note">Publikacja mapy dla kolegów: zakładka Mapy → szczegóły budowy → „Opublikuj” (po zbudowaniu paczki, z potwierdzeniem; robi to agent map na Macu).</p><button type="button" class="b-link" id="mapaodsw">Odśwież stan</button>'+agentKarta()}
+ if(!m.ustawiona)return '<p class="note">Wpisz adres silnika map w Ustawienia → Połączenia, żeby zobaczyć stan paczki.</p>';
+ const st=m.ok?`<div class="kv"><span>Zbudowana</span><span>${esc(m.built||"?")}</span><span>Rozmiar</span><span>${m.bytes?rozm(m.bytes):"?"}</span><span>SHA-256</span><span class="mono">${esc((m.sha256||"").slice(0,16))}…</span></div>`:`<p class="msg bad">${esc(m.blad||"brak danych")}</p>`;
+ return st+'<div><button type="button" class="b-link" id="mapaodsw">Sprawdź ponownie</button></div>'+agentKarta()}
+// ---------------------------------------------------------------- EKIPA
 async function ladujKoledzy(cicho){if(!cicho){KOL=null;TAB="koledzy";render()}try{KOL=await api("/api/apex/koledzy")}catch(e){KOL={koledzy:[],adres_map:"",blad:e.message}}render()}
 function wiazKoledzy(){
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#kolgen",async()=>{const im=$("#kolimie").value;try{const j=await api("/api/apex/koledzy-dodaj",{imie:im});KOLNOWY={imie:im.trim(),kod:j.kod};KOM="";await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
  on("#kolkop",async()=>{try{await navigator.clipboard.writeText(KOLNOWY.kod);msg("Kod skopiowany.",true)}catch(e){msg("Nie udało się skopiować – przepisz kod ręcznie.")}render()});
  on("#kolzamknij",()=>{KOLNOWY=null;render()});
- document.querySelectorAll("[data-kodw]").forEach(b=>b.onclick=async()=>{if(!confirm("Odwołać klucz: "+b.dataset.imie+"? Jego aplikacja przestanie pobierać mapy."))return;try{const j=await api("/api/apex/koledzy-odwolaj",{id:b.dataset.kodw});if(j.ostrzezenie)msg(j.ostrzezenie);else msg("Odwołano: "+b.dataset.imie+" (mapy i trasy online)",true);await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
+ $$("[data-kodw]").forEach(b=>b.onclick=async()=>{if(!confirm("Odwołać klucz: "+b.dataset.imie+"? Jego aplikacja przestanie pobierać mapy."))return;try{const j=await api("/api/apex/koledzy-odwolaj",{id:b.dataset.kodw});if(j.ostrzezenie)msg(j.ostrzezenie);else msg("Odwołano: "+b.dataset.imie+" (mapy i trasy online)",true);await ladujKoledzy(true)}catch(e){msg(e.message);render()}});
 }
-function widokKoledzow(){if(KOL===null){ladujKoledzy(true);return '<p class="note">Ładuję…</p>'}
+function widokKoledzow(){if(KOL===null){ladujKoledzy(true);return '<section class="card"><p class="note">Ładuję…</p></section>'}
  const ok=D&&D.mapy_url_zew,zr=D&&D.dodatek_url_zew;
- let h=`${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}<section class="card"><h2>Koledzy</h2>
- <p class="note">Wpisz imię i kliknij „Nowy kod”. Wyślij koledze kod zwykłą wiadomością. Kolega instaluje Apex i w Ustawienia → Połączenia → „Mam kod od Adriana” wpisuje kod: dostaje osobny klucz do liczenia tras online (nie widzi Twoich tras ani pozycji i nic nie zapisuje) i mapy z katalogu. Kod działa raz i 7 dni; potem aplikacja ma własny klucz do map, który możesz tu odwołać. Nie dostaje Twojego klucza TomTom ani dostępu do reszty Stacji.</p>
- ${!zr?'<p class="msg">Najpierw wpisz w „Wersje i klucze” adres dodatku z internetu (trasy online).</p>':""}${!ok?'<p class="msg">Brak adresu map z internetu (Funnel) w „Wersje i klucze”: bez niego kod nie da map, kolega weźmie je z GitHuba.</p>':""}
- <div class="row2"><input type="text" id="kolimie" placeholder="imię, np. Paweł" maxlength="40"><button type="button" class="b-main" id="kolgen">Nowy kod</button></div>`;
- if(KOLNOWY)h+=`<div class="note"><b>Kod dla: ${esc(KOLNOWY.imie)}</b> (ważny 7 dni, jedno użycie)</div><div class="mono" style="font-size:32px;letter-spacing:.12em;padding:8px 0">${esc(KOLNOWY.kod)}</div><div class="row2"><button type="button" class="b-main" id="kolkop">Kopiuj kod</button><button type="button" class="b-out" id="kolzamknij">Zamknij</button></div><p class="note">Po zamknięciu kodu nie zobaczysz już; w razie potrzeby zrób nowy.</p>`;
- h+=`</section><section class="card"><h2>Lista</h2>${KOL.blad?`<p class="msg">${esc(KOL.blad)}</p>`:""}`;
+ let h=`<section class="card"><h2>Nowy kod dla kolegi</h2>
+ <p class="note">Wpisz imię, kliknij „Nowy kod” i wyślij kod zwykłą wiadomością. Kod działa raz i 7 dni.</p>
+ ${!zr?'<p class="msg">Najpierw wpisz adres dodatku z internetu (Ustawienia → Połączenia): bez niego nie ma tras online.</p>':""}${!ok?'<p class="msg">Brak adresu map z internetu (Ustawienia → Połączenia): kolega weźmie mapy z GitHuba.</p>':""}
+ <div class="row2"><input type="text" id="kolimie" placeholder="imię, np. Paweł" maxlength="40" aria-label="Imię kolegi"><button type="button" class="b-main" id="kolgen">Nowy kod</button></div>
+ <details class="more"><summary>Co dostaje kolega</summary><p class="note">Kolega instaluje Apex i w Ustawienia → Połączenia → „Mam kod od Adriana” wpisuje kod. Dostaje osobny klucz do liczenia tras online (nie widzi Twoich tras ani pozycji i nic nie zapisuje) i mapy z katalogu. Potem aplikacja ma własny klucz do map, który możesz tu odwołać. Nie dostaje Twojego klucza TomTom ani dostępu do reszty Stacji.</p></details>`;
+ if(KOLNOWY)h+=`<div class="card in"><div class="note"><b>Kod dla: ${esc(KOLNOWY.imie)}</b> (ważny 7 dni, jedno użycie)</div><div class="mono" style="font-size:30px;letter-spacing:.12em">${esc(KOLNOWY.kod)}</div><div class="row2"><button type="button" class="b-main" id="kolkop">Kopiuj kod</button><button type="button" class="b-out" id="kolzamknij">Zamknij</button></div><p class="note">Po zamknięciu kodu już nie zobaczysz; w razie potrzeby zrób nowy.</p></div>`;
+ h+=`</section><section class="card"><div class="ch"><h2>Koledzy</h2><span class="note">${KOL.koledzy.length}</span></div>${KOL.blad?`<p class="msg bad">${esc(KOL.blad)}</p>`:""}`;
  if(!KOL.koledzy.length)h+='<p class="note">Nikogo jeszcze nie ma.</p>';
- else h+=KOL.koledzy.map(k=>`<div class="row2"><span style="flex:1"><b>${esc(k.imie)}</b> · ${esc(k.stan)}${k.trasy==="osobny"?" · trasy: osobny klucz":k.trasy==="oczekuje"?" · <b>trasy: odwołanie czeka na dodatek</b>":k.trasy==="wspólny"?" · <b>trasy: WSPÓLNY klucz (stary), odwołaj i wydaj nowy kod</b>":""}<br><span class="note">dodany ${esc(k.utworzony)} · ostatnio ${esc(k.ostatnio||"nigdy")} · pobrań mapy ${k.pobran||0} · ${((k.bajtow||0)/1048576).toFixed(0)} MB</span></span>${k.odwolany?"":`<button type="button" class="b-link" style="color:var(--bad)" data-kodw="${esc(k.id)}" data-imie="${esc(k.imie)}">Odwołaj</button>`}</div>`).join("");
+ else h+='<div class="list">'+KOL.koledzy.map(k=>`<div class="row"><span style="flex:1 1 220px"><b>${esc(k.imie)}</b> ${tg(k.odwolany?"":"ok",k.stan)}${k.trasy==="osobny"?" "+tg("ok","trasy: osobny klucz"):k.trasy==="oczekuje"?" "+tg("w","trasy: odwołanie czeka na dodatek"):k.trasy==="wspólny"?" "+tg("bad","trasy: wspólny klucz, odwołaj i wydaj nowy kod"):""}<br><span class="note">dodany ${esc(k.utworzony)} · ostatnio ${esc(k.ostatnio||"nigdy")} · pobrań mapy ${k.pobran||0} · ${((k.bajtow||0)/1048576).toFixed(0)} MB</span></span>${k.odwolany?"":`<button type="button" class="b-link" style="color:var(--bad)" data-kodw="${esc(k.id)}" data-imie="${esc(k.imie)}">Odwołaj</button>`}</div>`).join("")+"</div>";
  return h+"</section>"}
-function widokUwag(){let h=`${KOM?`<p class="msg">${esc(KOM)}</p>`:""}<section class="card"><div class="row2"><h2 style="flex:1">Uwagi z aplikacji</h2><label class="note"><input type="checkbox" id="uwwsz" ${WSZ?"checked":""}> pokaż załatwione</label><button type="button" class="b-out" id="uwodsw">Odśwież</button></div>`;
- if(UWB)h+=`<p class="msg">${esc(UWB)}</p>`;
+function widokUwag(){let h=`<section class="card"><div class="ch"><h2>Uwagi</h2><span class="row2"><label class="row2 note" style="min-height:44px"><input type="checkbox" id="uwwsz" ${WSZ?"checked":""}> pokaż załatwione</label><button type="button" class="b-out" id="uwodsw">Odśwież</button></span></div>`;
+ if(UWB)h+=`<p class="msg bad">${esc(UWB)}</p>`;
  if(UW===null)h+='<p class="note">Ładuję…</p>';
  else{const l=UW.filter(u=>WSZ||!u.zalatwiona);
-  h+=l.map(u=>`<div class="card" style="background:var(--bg)"><div class="note">${esc(kiedyTs(u.czas))} · ${esc(u.kto||"anonimowo")}${u.wersja?" · Apex "+esc(u.wersja):""}${u.mapa?" · mapa "+esc(u.mapa):""}${u.urzadzenie?" · "+esc(u.urzadzenie):""}${u.zalatwiona?" · <b>załatwiona "+esc(u.zalatwiona)+"</b>":""}</div>
-   <div style="white-space:pre-wrap">${esc(u.tekst)}</div>
-   <div class="row2">${(u.obrazy||[]).map(n=>`<img data-img="${esc(u.id)}/${esc(n)}" alt="zrzut" style="max-width:160px;max-height:160px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in">`).join("")}</div>
-   <button type="button" class="${u.zalatwiona?"b-out":"b-main"}" data-uz="${esc(u.id)}" data-stan="${u.zalatwiona?0:1}">${u.zalatwiona?"Wróć do nowych":"Załatwione"}</button></div>`).join("")||'<p class="note">Brak '+(WSZ?"uwag.":"nowych uwag.")+'</p>'}
+  h+=l.map(u=>`<div class="card in"><div class="note">${esc(kiedyTs(u.czas))} · ${esc(u.kto||"anonimowo")}${u.wersja?" · Apex "+esc(u.wersja):""}${u.mapa?" · mapa "+esc(u.mapa):""}${u.urzadzenie?" · "+esc(u.urzadzenie):""}${u.zalatwiona?" · <b>załatwiona "+esc(u.zalatwiona)+"</b>":""}</div>
+   <div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(u.tekst)}</div>
+   ${(u.obrazy||[]).length?`<div class="row2">${u.obrazy.map(n=>`<img data-img="${esc(u.id)}/${esc(n)}" alt="zrzut" style="max-width:160px;max-height:160px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in">`).join("")}</div>`:""}
+   <div><button type="button" class="${u.zalatwiona?"b-out":"b-main"}" data-uz="${esc(u.id)}" data-stan="${u.zalatwiona?0:1}">${u.zalatwiona?"Wróć do nowych":"Załatwione"}</button></div></div>`).join("")||'<p class="note">Brak '+(WSZ?"uwag.":"nowych uwag.")+'</p>'}
  return h+"</section>"}
 const kiedyTs=t=>{if(!t)return"";const d=new Date(t*1000);return d.toLocaleString("pl-PL",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"})};
 async function pokaz(){SEK=await api("/api/apex/sekrety");render()}
-async function akcja(p,b,ok){try{await api(p,b);msg(ok,true)}catch(e){msg(e.message)}odswiez()}
+async function akcja(p,b,ok,ids){try{await api(p,b);if(ids)czysc(...ids);msg(ok,true)}catch(e){msg("NIE zapisano: "+e.message)}await odswiez(true)}
 function wgraj(){const f=$("#plik").files[0];if(!f){msg("Wybierz plik APK.");render();return}
  const q=new URLSearchParams();if($("#vc").value)q.set("vc",$("#vc").value.trim());if($("#vn").value)q.set("vn",$("#vn").value.trim());if($("#wym").checked)q.set("wymus","1");
  const x=new XMLHttpRequest();x.open("POST","/api/apex/wgraj?"+q);x.setRequestHeader("X-Sesja",SES);
@@ -428,19 +637,27 @@ function wgraj(){const f=$("#plik").files[0];if(!f){msg("Wybierz plik APK.");ren
  x.upload.onprogress=e=>{if(e.lengthComputable)$("#pasek i").style.width=(100*e.loaded/e.total)+"%"};
  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
   if(x.status===401){SES=null}
-  msg(x.status===200?"Wgrano "+j.wersja.versionName+" ("+j.wersja.versionCode+"), jest bieżąca. Tablet zaktualizuje się przy najbliższym sprawdzeniu.":(j.blad||"Błąd "+x.status),x.status===200);odswiez()};
- x.onerror=()=>{msg("Połączenie przerwane podczas wgrywania.");odswiez()};x.send(f)}
+  msg(x.status===200?"Wgrano "+j.wersja.versionName+" ("+j.wersja.versionCode+"), jest bieżąca. Tablet zaktualizuje się przy najbliższym sprawdzeniu.":(j.blad||"Błąd "+x.status),x.status===200);czysc("vc","vn");odswiez(true)};
+ x.onerror=()=>{msg("Połączenie przerwane podczas wgrywania.");odswiez(true)};x.send(f)}
 function arkusz(t){const v=document.createElement("div");v.className="veil";
- v.innerHTML=`<div class="sheet" role="dialog"><div class="hd"><h2>Dziennik</h2><span style="flex:1"></span><button type="button" class="b-out" id="zam">Zamknij</button></div><textarea readonly></textarea></div>`;
+ v.innerHTML=`<div class="sheet" role="dialog" aria-label="Dziennik"><div class="hd"><h2>Dziennik</h2><span style="flex:1"></span><button type="button" class="b-out" id="zam">Zamknij</button></div><textarea readonly></textarea></div>`;
  v.querySelector("textarea").value=t;document.body.appendChild(v);v.querySelector("#zam").onclick=()=>v.remove();v.onclick=e=>{if(e.target===v)v.remove()}}
-async function odswiez(){clearTimeout(timer);try{D=await api("/api/apex/stan");if(!document.querySelector(".veil")&&!(document.querySelector("#plik")&&document.querySelector("#plik").files.length)&&!(document.activeElement&&/INPUT/.test(document.activeElement.tagName)))render()}catch(e){$("#app").innerHTML=`<p class="note">Stacja nie odpowiada: ${esc(e.message)}</p>`}
+// Odświeżanie: stan Stacji co 20 s; stan map sam tylko podczas budowy i nie częściej niż co 60 s (każde pytanie o mapy sięga też do katalogu w internecie).
+let BMTS=0;
+async function odswiez(wymus){clearTimeout(timer);
+ try{D=await api("/api/apex/stan");OFF="";OKTS=Date.now();
+  const wolno=wymus===true||(!document.querySelector(".veil")&&!(document.querySelector("#plik")&&document.querySelector("#plik").files.length)&&!pisze());
+  if(wolno)render()}
+ catch(e){if(D&&D.zalogowany&&!/PIN|Sesja/.test(e.message)){OFF=e.message;if(!pisze())render()}else if(D&&SES===null){D={zalogowany:false,pin_ustawiony:true};msg(e.message);render()}else $("#app").innerHTML=`<div class="login"><p class="msg bad">Stacja nie odpowiada: ${esc(e.message)}</p></div>`}
+ const g=BM&&BM.agent;if(D&&D.zalogowany&&g&&(g.status==="buduje"||g.status==="publikuje")&&MAPOWE.includes(TAB)&&!document.hidden&&Date.now()-BMTS>60000){BMTS=Date.now();ladujBudowe()}
  timer=setTimeout(odswiez,20000)}
-// 1.5.0: wersja Stacji i „Zaktualizuj teraz” (przeniesione ze strony Tab5)
-async function aktStan(){const el=$("#akt");try{const r=await fetch("/api/stan",{cache:"no-store"});const d=await r.json();const a=d.aktualizacja||{};
- el.innerHTML=(a.stoi?'<b style="color:var(--bad,#e5484d)">Uwaga: '+esc(a.stoi)+'. Stacja się nie aktualizuje (w kontenerze: systemctl start stacja-aktualizacja.timer stacja-aktualizacja.path).</b> ':"")+
+// Wersja Stacji i „Zaktualizuj teraz”
+async function aktZadaj(){const b=$("#bakt");if(b)b.disabled=true;try{await fetch("/api/aktualizuj",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}AKT="Sprawdzam aktualizację. Jeśli jest nowa wersja, strona odświeży się za chwilę.";$$(".akt").forEach(e=>e.textContent=AKT);setTimeout(aktStan,15000)}
+async function aktStan(){try{const r=await fetch("/api/stan",{cache:"no-store"});const d=await r.json();const a=d.aktualizacja||{};
+ AKT=(a.stoi?'<b style="color:var(--bad)">Uwaga: '+esc(a.stoi)+'. Stacja się nie aktualizuje (w kontenerze: systemctl start stacja-aktualizacja.timer stacja-aktualizacja.path).</b> ':"")+
   "Stacja "+esc(d.wersja_stacji)+(a.sprawdzono?" · aktualizacje sprawdzone "+esc(a.sprawdzono):"")+". "+
-  (a.przycisk?(a.czeka?"Sprawdzam aktualizację…":'<button type="button" class="b-link" id="bakt" style="min-height:0;font-size:13px">Zaktualizuj teraz</button>'):"Aktualizuje się sama co godzinę.");
- const b=$("#bakt");if(b)b.onclick=async()=>{b.disabled=true;try{await fetch("/api/aktualizuj",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}el.textContent="Sprawdzam aktualizację – jeśli jest nowa wersja, strona odświeży się za chwilę.";setTimeout(aktStan,15000)}}catch(e){el.textContent=""}}
+  (a.przycisk?(a.czeka?"Sprawdzam aktualizację…":'<button type="button" class="b-link" id="bakt" style="min-height:32px;font-size:13px">Zaktualizuj teraz</button>'):"Aktualizuje się sama co godzinę.")}catch(e){AKT=""}
+ const s=$$(".akt");s.forEach((e,i)=>{e.innerHTML=i===s.length-1?AKT:AKT.replace(/<button.*<\/button>/,"")});const b=$("#bakt");if(b)b.onclick=aktZadaj}
 odswiez();aktStan();setInterval(aktStan,60000);
 </script>
 </body>
