@@ -142,7 +142,7 @@ function render(){const d=D;let h="";
  if(TAB==="koledzy"){$("#app").innerHTML=tabs+widokKoledzow();wiaz();wiazKoledzy();return}
  const kontakt=k?`${esc(k.ts)} · ${esc(k.ip)}${k.wersja?" · Apex "+esc(k.wersja):""}`:"tablet jeszcze się nie połączył";
  const sx={};
- sx.stan=`<section class="card"><h2>Stan</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
+ sx.stan=przegladKarta()+`<section class="card"><h2>Szczegóły</h2><div class="kv"><span>Bieżąca wersja</span><span>${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span>
  <span>Ostatnie połączenie tabletu</span><span>${kontakt}</span>
  <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?"ustawiony":"<b style='color:var(--bad)'>NIE ustawiony – tablet dostaje 401</b>"}</span>
  <span>Klucz TomTom</span><span>${d.tomtom_ustawiony?"ustawiony":"brak (korki wyłączone)"}</span><span>Klucz HERE</span><span>${d.here_ustawiony?"ustawiony":"brak (tylko TomTom)"}</span></div>
@@ -199,7 +199,7 @@ function render(){const d=D;let h="";
  document.querySelectorAll("[data-udel]").forEach(b=>b.onclick=()=>{UST.splice(+b.dataset.udel,1);render()});
  document.querySelectorAll("[data-uk],[data-uv]").forEach(i=>i.oninput=()=>{const n=+(i.dataset.uk??i.dataset.uv);UST[n][i.dataset.uk!==undefined?0:1]=i.value});
  document.querySelectorAll("[data-kop]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/kopia/"+encodeURIComponent(b.dataset.kop),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.kop;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}});
- if(USL===null)ladujUslugi();if(UST===null)ladujUst();
+ if(USL===null)ladujUslugi();if(UST===null)ladujUst();if(TAB==='stan'&&BM===null)ladujBudowe();
  on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany."));
  on("#zmuz",async()=>{try{await api("/api/apex/ustawienia",{mapyUrlZew:$("#kmuz").value});msg("Adres map dla kolegów zapisany.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
  on("#zdoz",async()=>{try{await api("/api/apex/ustawienia",{dodatekUrlZew:$("#kduz").value,stacjaUrlZew:$("#ksuz").value});msg("Adresy poza domem zapisane – kod QR je zawiera.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez()});
@@ -297,6 +297,17 @@ function zrodlaKarta(){const b=BM;if(!b||!b.agent)return "";const g=b.agent,mapa
  return `<section class="card"><h2>Źródła i jakość</h2><div class="kv"><span>Format grafu paczki</span><span>${fmt?esc(fmt):'<span class="tg" style="display:inline-block">brak w manifeście</span>'}</span></div>
  <div class="tbl"><table class="zr"><thead><tr><th>Źródło</th><th>Wersja</th><th>Stan</th><th>Sprawdzono</th></tr></thead><tbody>${wiersze}</tbody></table></div>
  <p class="note">„Brak danych” = agent map jeszcze nie podaje tej informacji (nie znaczy, że jest dobrze ani źle). Publikacja nadal wymaga Twojego potwierdzenia w szczegółach budowy.</p></section>`}
+// Ekran Stan: co działa, co wymaga uwagi. Tylko z danych, które Stacja już ma; brak danych = „nie sprawdzono”.
+function przegladKarta(){const d=D||{},u=USL||{},b=BM,g=b&&b.agent;const U=[],O=[];
+ const w=(t,ok,nz)=>{const x=`<div class="kv"><span>${esc(t)}</span><span><span class="zr"><span class="tg ${ok===true?"ok":ok===false?"bad":""}">${ok===true?"ok":ok===false?"uwaga":"nie sprawdzono"}</span></span></span></div>`;(ok===false?U:O).push(x)};
+ w("Klucz aplikacji",d.klucz_app_ustawiony?true:false);
+ w("Agent map",b===null?null:g?true:false);
+ w("Serwis Ekipy",u.ekipa===undefined?null:u.ekipa);
+ w("Silnik map",u.mapa===undefined?null:u.mapa);
+ w("Ostatnie połączenie tabletu",d.kontakt?true:null);
+ if(g&&g.status==="gotowa_do_publikacji")U.push('<div class="kv"><span>Mapa</span><span>czeka na Twoją decyzję o publikacji</span></div>');
+ if(g&&g.status==="blad")U.push('<div class="kv"><span>Budowa mapy</span><span>błąd – szczegóły w zakładce Mapy</span></div>');
+ return `<section class="card"><h2>Wymaga uwagi</h2>${U.length?U.join(""):'<p class="note">Nic nie wymaga decyzji.</p>'}</section><section class="card"><h2>Działa</h2>${O.join("")||'<p class="note">Sprawdzam…</p>'}${g?`<div class="kv"><span>Budowa mapy</span><span>${esc(BMSTAN[g.status]||g.status||"?")}</span></div>`:""}</section>`}
 const BMSTAN={bezczynny:"bezczynny",buduje:"buduje",gotowa_do_publikacji:"gotowa do publikacji",publikuje:"publikuje",wstrzymany:"wstrzymany",blad:"błąd"};
 function budowaCo(c){if(c.blad)return `<span>Co budowane</span><span>${esc(c.blad)}</span>`;const l=a=>(a||[]).map(x=>esc(String(x).replace(/_/g," "))).join(", ")||"brak";
  return `<span>Skrypty</span><span>${c.skrypty_commit?esc(c.skrypty_commit)+" ("+esc(c.skrypty_ref||"")+")":"jeszcze nie ustalone"}</span>
