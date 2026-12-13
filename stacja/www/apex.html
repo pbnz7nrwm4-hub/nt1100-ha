@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Stacja – Apex</title>
 <style>
-:root{--bg:#F4F5F7;--card:#FFFFFF;--line:#DDE1E7;--line2:#EEF0F3;--ink:#15191F;--ink2:#2A303A;--mut:#4A5260;--acc:#1D5FD1;--okbg:#E6F4EA;--ok:#12632D;--okdot:#1E8E3E;--bad:#B3261E;--badbg:#FCE8E6;--rec:#C62828;--warnbg:#FFF1DC;--warn:#8A4B00;--dis:#E3E7ED;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#111418;--card:#1B1F25;--line:#2C323B;--line2:#252A31;--ink:#EEF1F5;--ink2:#D5DAE1;--mut:#9AA3B0;--acc:#7EA8F5;--okbg:#173322;--ok:#7FD69A;--okdot:#3DBB63;--bad:#F2A49C;--badbg:#3A1E1C;--rec:#E04B4B;--warnbg:#3A2A12;--warn:#F2C27A;--dis:#2A3038;color-scheme:dark}}
+:root{--bg:#F4F6F8;--card:#FFFFFF;--side:#FFFFFF;--line:#DDE1E7;--line2:#EEF0F3;--ink:#15191F;--ink2:#2A303A;--mut:#4A5260;--acc:#B45F00;--onacc:#FFFFFF;--okbg:#E6F4EA;--ok:#12632D;--okdot:#1E8E3E;--bad:#B3261E;--badbg:#FCE8E6;--rec:#C62828;--warnbg:#FFF1DC;--warn:#8A4B00;--dis:#E3E7ED;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-motyw=jasny]){--bg:#101820;--card:#1B2834;--side:#0B1117;--line:#2C3A49;--line2:#243241;--ink:#EEF1F5;--ink2:#D5DAE1;--mut:#9AA9B8;--acc:#FFAC42;--onacc:#101820;--okbg:#173322;--ok:#7FD69A;--okdot:#3DBB63;--bad:#F2A49C;--badbg:#3A1E1C;--rec:#E04B4B;--warnbg:#3A2A12;--warn:#F2C27A;--dis:#2A3644;color-scheme:dark}}
+:root[data-motyw=ciemny]{--bg:#101820;--card:#1B2834;--side:#0B1117;--line:#2C3A49;--line2:#243241;--ink:#EEF1F5;--ink2:#D5DAE1;--mut:#9AA9B8;--acc:#FFAC42;--onacc:#101820;--okbg:#173322;--ok:#7FD69A;--okdot:#3DBB63;--bad:#F2A49C;--badbg:#3A1E1C;--rec:#E04B4B;--warnbg:#3A2A12;--warn:#F2C27A;--dis:#2A3644;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:1200px;margin:0 auto;padding:28px 24px 48px;display:flex;flex-direction:column;gap:20px}
@@ -28,7 +29,7 @@ h2{margin:0;font-size:18px;font-weight:700}
 .kv span:nth-child(odd){color:var(--mut)}.kv span:nth-child(even){font-weight:600}
 .note{margin:0;font-size:13px;color:var(--mut)}
 button{font:600 16px Inter,system-ui,sans-serif;min-height:52px;border-radius:12px;cursor:pointer;padding:0 18px}
-.b-main{border:0;background:var(--acc);color:#fff}
+.b-main{border:0;background:var(--acc);color:var(--onacc)}
 .b-rec{border:0;background:var(--rec);color:#fff}
 .b-out{border:2px solid var(--ink);background:var(--card);color:var(--ink)}
 .b-link{border:0;background:none;color:var(--acc);min-height:44px;padding:0;text-align:left;font-size:14px}
@@ -55,7 +56,7 @@ select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--
 <style>
 nav{display:flex;gap:8px}
 nav a{padding:10px 16px;border-radius:999px;background:var(--dis);color:var(--ink);text-decoration:none;font-weight:600}
-nav a.on{background:var(--acc);color:#fff}
+nav a.on{background:var(--acc);color:var(--onacc)}
 input[type=text],input[type=password],input[type=file]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;max-width:100%}
 .row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row2 input[type=text],.row2 input[type=password]{flex:1;min-width:180px}
@@ -79,10 +80,30 @@ input[type=text],input[type=password],input[type=file]{font:inherit;color:inheri
 nav{flex-wrap:wrap}
 nav a{min-height:44px;display:inline-flex;align-items:center}
 </style>
+<style>
+/* Układ „panel operatora”: menu z boku na komputerze, dolny pasek na telefonie */
+.brand{display:flex;align-items:center;gap:10px}.brand b{color:var(--acc);letter-spacing:.06em;font-size:15px}
+header h1{display:none}
+#app>nav{position:fixed;z-index:5;background:var(--side);border:1px solid var(--line)}
+.wrap{max-width:1180px}
+@media(min-width:900px){#app>nav{left:0;top:0;bottom:0;width:190px;flex-direction:column;padding:70px 12px 12px;gap:6px;border-width:0 1px 0 0}
+ #app>nav a{border-radius:10px;background:none;color:var(--mut)}#app>nav a.on{background:var(--card);color:var(--ink);box-shadow:inset 3px 0 0 var(--acc)}
+ .wrap{margin-left:190px;max-width:none;width:calc(100% - 190px);padding:24px 32px 48px}.wrap>header{position:fixed;left:18px;top:20px;z-index:6}.wrap>#app{max-width:1180px}}
+@media(max-width:899px){#app>nav{left:0;right:0;bottom:0;justify-content:space-around;flex-wrap:nowrap;gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-width:1px 0 0}
+ #app>nav a{flex:1;justify-content:center;font-size:13px;padding:8px 4px;text-align:center;background:none;color:var(--mut)}#app>nav a.on{background:var(--card);color:var(--ink)}
+ .wrap{padding-bottom:90px}}
+.pill.ok{background:var(--okbg)}
+.zr{width:100%;border-collapse:collapse;min-width:0}.zr td,.zr th{padding:8px 6px;border-bottom:1px solid var(--line2);text-align:left}
+.zr .tg{display:inline-block;border-radius:99px;padding:1px 10px;font-size:12px;font-weight:700;background:var(--dis);color:var(--mut)}
+.zr .tg.ok{background:var(--okbg);color:var(--ok)}.zr .tg.w{background:var(--warnbg);color:var(--warn)}.zr .tg.bad{background:var(--badbg);color:var(--bad)}
+.axis{display:flex;gap:3px}.axis div{flex:1;min-width:0;padding:6px 2px;text-align:center;font-size:11px;background:var(--dis);color:var(--mut);border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.axis .d{background:var(--okbg);color:var(--ok)}.axis .n{background:var(--acc);color:var(--onacc);font-weight:700}
+.tbl{overflow-x:auto}@media(max-width:640px){.zr{display:block;overflow-x:auto}}
+</style>
 </head>
 <body>
 <div class="wrap">
-<header><div><h1>Apex</h1><p class="sub">Serwer aplikacji nawigacji na tablet · Stacja</p></div></header>
+<header><div class="brand"><b>APEX STACJA</b></div></header>
 <div id="app"><p class="note">Ładuję…</p></div>
 <p class="note" id="akt"></p>
 </div>
@@ -101,6 +122,8 @@ async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&
  if(r.status===401)throw new Error(j.blad||"Sesja wygasła – wpisz PIN ponownie (odśwież stronę).");
  if(!r.ok)throw new Error(j.blad||("Błąd "+r.status+" – spróbuj ponownie."));return j}
 function ustawSesje(t){SES=t;try{sessionStorage.setItem("apexSesja",t)}catch(e){}}
+function motyw(m){try{if(m==="auto")localStorage.removeItem("stacjaMotyw");else localStorage.setItem("stacjaMotyw",m)}catch(e){}if(m==="auto")document.documentElement.removeAttribute("data-motyw");else document.documentElement.setAttribute("data-motyw",m)}
+try{const m=localStorage.getItem("stacjaMotyw");if(m)document.documentElement.setAttribute("data-motyw",m)}catch(e){}
 function msg(t,ok){KOM=t;KOMOK=!!ok}
 function render(){const d=D;let h="";
  if(!d||!d.zalogowany){const nowy=d&&!d.pin_ustawiony;
@@ -140,7 +163,7 @@ function render(){const d=D;let h="";
  <section class="card"><h2>Kopie tras i ulubionych</h2>${d.kopie.length?'<div class="list">'+d.kopie.map(x=>`<div class="row"><div class="mono">${esc(x.plik)} <span class="note">${rozm(x.bajty)}</span></div><button type="button" class="b-link" data-kop="${esc(x.plik)}" style="display:inline">Pobierz</button></div>`).join("")+"</div>":'<p class="note">Brak kopii – aplikacja wysyła ją na adres …/kopia (ostatnie 10 zostaje).</p>'}</section>
  <section class="card"><h2>Dziennik z tabletu</h2>
  <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div style="white-space:nowrap">${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}" style="display:inline">Podgląd</button> · `:""}${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pc="${esc(x.plik)}" style="display:inline">Skopiuj do czatu</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}" style="display:inline">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników – w Apex przycisk „Wyślij dziennik”.</p>'}</div></section>`;
- sx.mapy=mapyPanel(bz)+`
+ sx.mapy=mapyPanel(bz)+zrodlaKarta()+`
  <section class="card" id="budowa"><h2>Zawartość mapy i publikacja</h2>${budowaKarta()}</section>
  <section class="card"><h2>Mapa dla kolegów</h2>${mapaKarta()}<a href="/apex/podglad" class="b-link" style="display:block">Podgląd mapy w przeglądarce →</a></section>`;
  sx.ust=`<section class="card"><h2>Klucz do wpisania w Apex</h2>${kluczKarta()}</section>
@@ -164,6 +187,7 @@ function render(){const d=D;let h="";
  <div><div class="note">Adres silnika map (do stanu paczki mapy; np. http://adres:8988)</div><div class="row2"><input type="text" id="kmu" placeholder="http://adres:port" value="${esc(d.mapa_url)}"><button type="button" class="b-main" id="zmu">Zapisz</button></div></div>
 </div></details></section>
  <section class="card"><h2>Ustawienia aplikacji</h2>${ustawieniaKarta()}</section>
+ <section class="card"><h2>Wygląd</h2><div class="row2"><button type="button" class="b-out" data-mt="auto">Systemowy</button><button type="button" class="b-out" data-mt="ciemny">Ciemny</button><button type="button" class="b-out" data-mt="jasny">Jasny</button></div></section>
  <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="npin" inputmode="numeric" placeholder="nowy PIN (4–12 cyfr)"><button type="button" class="b-out" id="zp">Zmień PIN</button><button type="button" class="b-link" id="wyl">Wyloguj</button></div></section>`;
  h+=`${tabs}${KOM?`<p class="msg ${KOMOK?"ok":""}">${esc(KOM)}</p>`:""}`+sx[TAB==="mapy"||TAB==="ust"?TAB:"stan"];
  $("#app").innerHTML=h;wiaz();
@@ -187,6 +211,7 @@ function render(){const d=D;let h="";
  on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany."));
  if(MAPA===null)ladujMape();
  wiazBudowe();
+ document.querySelectorAll("[data-mt]").forEach(b=>b.onclick=()=>motyw(b.dataset.mt));
  on("#bwg",wgraj);on("#wyl",()=>{SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
  on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony."));
  on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany."));
@@ -254,12 +279,24 @@ function mapyPanel(){const b=BM;if(b===null)return '<section class="card"><h2>Bu
  let h=`<section class="card big"><div class="st"><h2>Budowa mapy</h2>${pill}</div>`;
  if(g.status==="blad"&&g.blad)h+=`<p class="msg">${esc(g.blad)}</p>`;
  if(buduje&&po){h+=`<div><div class="row2" style="justify-content:space-between"><b style="font-size:22px">${esc(po.procent)}%</b><span class="note">krok ${esc(po.nr_kroku||"?")} z ${esc(po["kroków"]||6)} · pozostało ok. ${min(po.pozostalo_s)} min · koniec ok. <b>${esc(po.koniec||"?")}</b></span></div><div class="bar" role="progressbar" aria-valuenow="${esc(po.procent)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100,+po.procent||0)}%"></i></div></div>`;
+  h+='<div class="axis" aria-hidden="true">'+(po.kroki||[]).map(k=>`<div class="${k.stan==="trwa"?"n":k.stan==="zrobiony"?"d":""}" title="${esc(KROKI[k.krok]||k.krok)}">${esc(KROKI[k.krok]||k.krok)}</div>`).join("")+'</div>';
   h+='<ol class="steps" style="padding:0">'+(po.kroki||[]).map(k=>{const n=KROKI[k.krok]||k.krok;return `<li class="${k.stan==="trwa"?"now":k.stan==="zrobiony"?"done":""}"><span class="ic">${k.stan==="zrobiony"?"✓":k.stan==="trwa"?"●":"○"}</span><span>${esc(n)}</span><span class="t">${k.stan==="trwa"?min(k.s)+" z ok. "+min(k.oczekiwane_s)+" min":k.stan==="zrobiony"?"gotowe":"ok. "+min(k.oczekiwane_s)+" min"}</span></li>`}).join("")+"</ol>";
   if(po.uwaga)h+=`<p class="note">${esc(po.uwaga)}</p>`}
  else if(!buduje)h+=`<p class="note">${g.status==="gotowa_do_publikacji"?"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (przycisk niżej, w szczegółach budowy).":g.status==="wstrzymany"?"Agent jest wstrzymany. Wznów go w szczegółach budowy niżej.":"Nic się teraz nie buduje."}</p>`;
  if(typeof g.decyzja==="string"&&g.decyzja)h+=`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`;
  h+=`<div class="kv"><span>Zbudowana</span><span>${pk.nazwa||pk.id?esc((pk.nazwa||pk.id)+" "+(pk.data||""))+(pk.bytes?" · "+rozm(pk.bytes):""):"brak"}</span><span>U kolegów (GitHub)</span><span>${wyd?esc((wyd.nazwa||wyd.id||"")+" "+wyd.data)+" · "+rozm(wyd.bytes):(b.katalog_blad?esc(b.katalog_blad):"brak")}</span></div>`;
  return h+"</section>"}
+// Źródła i jakość: tylko to, co agent map faktycznie poda (g.zrodla = [{nazwa,wersja,stan,sprawdzono,raport}]); reszta = „brak danych”, nigdy zielone na zgadnięcie.
+const ZR_DOMYSLNE=["OSM (PBF)","Overture Places","Wikipedia / Wikidata","Adresy","DEM (wysokości)","PRG (granice)","PMTiles (kartografia)","Graf tras (GRAPH2)"];
+const ZR_STAN={ok:["ok","ok"],ostrzezenie:["uwaga","w"],blad:["błąd","bad"],nie_wykonano:["nie wykonano",""],nieznane:["nieznane",""]};
+function zrodlaKarta(){const b=BM;if(!b||!b.agent)return "";const g=b.agent,mapa=((b.stacja_mapa||{}).mapa)||{};
+ const dane=Array.isArray(g.zrodla)?g.zrodla:[];const po=n=>dane.find(x=>x&&x.nazwa===n);
+ const wiersze=ZR_DOMYSLNE.map(n=>{const x=po(n);if(!x)return `<tr><td>${esc(n)}</td><td>—</td><td><span class="tg">brak danych</span></td><td>—</td></tr>`;const st=ZR_STAN[x.stan]||["nieznane",""];
+  return `<tr><td>${esc(n)}</td><td>${esc(x.wersja||"—")}</td><td><span class="tg ${st[1]}">${esc(st[0])}</span></td><td>${esc(x.sprawdzono||"—")}</td></tr>`}).join("");
+ const fmt=mapa.graph_contract||mapa.format_grafu;
+ return `<section class="card"><h2>Źródła i jakość</h2><div class="kv"><span>Format grafu paczki</span><span>${fmt?esc(fmt):'<span class="tg" style="display:inline-block">brak w manifeście</span>'}</span></div>
+ <div class="tbl"><table class="zr"><thead><tr><th>Źródło</th><th>Wersja</th><th>Stan</th><th>Sprawdzono</th></tr></thead><tbody>${wiersze}</tbody></table></div>
+ <p class="note">„Brak danych” = agent map jeszcze nie podaje tej informacji (nie znaczy, że jest dobrze ani źle). Publikacja nadal wymaga Twojego potwierdzenia w szczegółach budowy.</p></section>`}
 const BMSTAN={bezczynny:"bezczynny",buduje:"buduje",gotowa_do_publikacji:"gotowa do publikacji",publikuje:"publikuje",wstrzymany:"wstrzymany",blad:"błąd"};
 function budowaCo(c){if(c.blad)return `<span>Co budowane</span><span>${esc(c.blad)}</span>`;const l=a=>(a||[]).map(x=>esc(String(x).replace(/_/g," "))).join(", ")||"brak";
  return `<span>Skrypty</span><span>${c.skrypty_commit?esc(c.skrypty_commit)+" ("+esc(c.skrypty_ref||"")+")":"jeszcze nie ustalone"}</span>
@@ -337,7 +374,7 @@ let AGS=null;async function ladujAgenta(){AGS={};try{AGS=await api("/api/apex/ag
 function agentStan(){const g=AGS;if(!g||g.ustawiony===undefined)return '<p class="note">Sprawdzam agenta…</p>';if(!g.ustawiony)return "";
  return g.ok?`<div class="kv">${g.pola.map(p=>`<span>${esc(p[0])}</span><span>${esc(p[1])}</span>`).join("")}</div>`:`<p class="msg">${esc(g.blad)}</p>`}
 function agentKarta(){const a=D&&(D.agent_map_url||D.agent_map_url_domyslny);if(AGS===null)ladujAgenta();
- return agentStan()+(a?`<a href="${esc(a)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;text-decoration:none;margin-top:8px">Agent map: zbuduj, wstrzymaj, opublikuj</a><p class="note">Sterowanie mapami (Zbuduj teraz, Wstrzymaj, Opublikuj po potwierdzeniu) jest w osobnej aplikacji agenta; Stacja tylko do niej prowadzi i niczego tu nie duplikuje.</p>`:'<p class="note">Adres agenta map wpisz w sekcji Klucze, a pojawi się tu przycisk do jego strony.</p>')}
+ return agentStan()+(a?`<a href="${esc(a)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;background:var(--acc);color:var(--onacc);font-weight:600;text-decoration:none;margin-top:8px">Agent map: zbuduj, wstrzymaj, opublikuj</a><p class="note">Sterowanie mapami (Zbuduj teraz, Wstrzymaj, Opublikuj po potwierdzeniu) jest w osobnej aplikacji agenta; Stacja tylko do niej prowadzi i niczego tu nie duplikuje.</p>`:'<p class="note">Adres agenta map wpisz w sekcji Klucze, a pojawi się tu przycisk do jego strony.</p>')}
 function mapaKarta(){const m=MAPA;if(!m||m.ustawiona===undefined)return '<p class="note">Sprawdzam…</p>';
  if(!m.ustawiona)return '<p class="note">Wpisz adres silnika map w sekcji Klucze, żeby zobaczyć stan paczki.</p>';
  const st=m.ok?`<div class="kv"><span>Zbudowana</span><span>${esc(m.built||"?")}</span><span>Rozmiar</span><span>${m.bytes?rozm(m.bytes):"?"}</span><span>sha256</span><span class="mono">${esc((m.sha256||"").slice(0,16))}…</span></div>`:`<p class="msg">${esc(m.blad||"brak danych")}</p>`;
