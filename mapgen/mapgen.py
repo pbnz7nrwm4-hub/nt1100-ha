@@ -13,8 +13,8 @@ DEFAULTS={
  'ws':M+'/ws','pbf':M+'/poland.osm.pbf','ir_dir':H+'/apex-ir-mac/ir','emit_dir':H+'/apex-ir-mac/seed-emit/graph-emission',
  'operator':H+'/apex-ir-mac/op-r42','release_out':M+'/release','key':H+'/.apex-map-key/wydawca.pem',
  'approval_id':None,'integration_only':True,
- 'scripts':{'ir':H+'/apex-ir-mac/MAC-IR.sh','emit':H+'/apex-ir-mac/MAC-EMIT.sh','map':M+'/MAC-MAP.sh',
-            'validate':H+'/Downloads/RC/VALIDATE-PACKAGE-RC.py','release':H+'/Downloads/RC/MAKE-RELEASE.py'},
+ 'scripts':{'ir':D+'/scripts/MAC-IR.sh','emit':D+'/scripts/MAC-EMIT.sh','map':D+'/scripts/MAC-MAP.sh',
+            'validate':D+'/VALIDATE-PACKAGE-RC.py','release':D+'/MAKE-RELEASE.py'},
  'lab_zip':'APEX-MAP-POLAND-GRAPH2-LAB-NOT_FOR_NAVIGATION.zip','format_grafu':'apex-map-d1-graph/2.0'}
 STEPS=[('przygotowanie',120),('dane',3500),('core',2200),('kafle',4700),('kontrola',600)]
 STATUS=os.path.join(M,'agent-status.json');ATT=os.path.join(D,'attest.json');STATE=os.path.join(D,'state.json')
