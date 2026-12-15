@@ -117,6 +117,10 @@ Sama strona (`www/apex.html`) i jedno pole w odpowiedzi `/api/apex/mapy` (`sha25
   - `zrodla`: `[{"nazwa","rola","wersja","stan","sprawdzono"}]`, nazwy jak w `ZR_DOM` na stronie,
   - `bramki`: `[{"id","stan","przyczyna","raport"}]`, `id` z: `generator`, `dataset`, `poi`, `binaria`, `konsument`, `odbior`;
     `stan` z: `ok`, `ostrzezenie`, `blad`, `zablokowane`, `w_toku`, `oczekuje`, `nie_wykonano`, `nieznane`.
-- Publikacja: przycisk jest wyłączony, gdy agent zgłasza niezaliczoną bramkę. **To blokada tylko na stronie**; serwer Stacji ani agent jeszcze jej nie egzekwują (do zrobienia razem z agentem map).
+- Dodatkowe pola agenta: `paczka.podpisana`, `paczka.release_approval_id`, `paczka.integration_only`, `paczka.graph_generation_id`, `paczka.files_sha256`
+  oraz `bramka_publikacji` `{"tryb": "integracja|publikacja", "dozwolone": bool, "powody": [..]}` (tak je pisze `mapgen.py` do `agent-status.json`).
+- Publikacja: bramkę egzekwuje **serwer Stacji** (`Apex.bramka_publikacji_odmowa`, `POST /api/apex/mapy-akcja` z `op=publikuj` → 409 z powodami).
+  Odmowa, gdy `bramka_publikacji.dozwolone` ≠ true, gdy którakolwiek z `bramki[]` ma stan `blad|fail|zablokowane`, albo gdy nie da się odczytać `status.json` agenta.
+  Agent bez pola `bramka_publikacji` (starszy) nie jest ograniczany (zgodność wsteczna). Wymaga, by agent map na Macu dołączał `agent-status.json` do swojego `status.json`.
 - Makieta na danych przykładowych: `python3 tests/stacja_demo/build_demo.py makieta.html`. Testy: `tests/test_stacja_wyglad.py`.
 - Wycofanie: przywrócić poprzednie `stacja/www/apex.html` (jeden plik); dane, mapy i ustawienia w `/var/lib/stacja` nie są ruszane.

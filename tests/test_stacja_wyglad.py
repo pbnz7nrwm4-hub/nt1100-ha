@@ -4,6 +4,7 @@ i że strona nie sięga po zasoby z internetu. Makieta: tests/stacja_demo/build_
 import os, re, sys, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "stacja_demo"))
+sys.path.insert(0, os.path.join(HERE, "..", "stacja"))
 HTML = open(os.path.join(HERE, "..", "stacja", "www", "apex.html"), encoding="utf-8").read()
 
 # identyfikatory przycisków i pól strony 1.5.2 (przed przebudową): każdy musi nadal istnieć
@@ -68,6 +69,65 @@ class Wyglad(unittest.TestCase):
         self.assertIn("MAKIETA", d)
         self.assertNotIn('<script src="/qrcode.js">', d)
         self.assertNotIn("__WARSTWY__", d)
+
+
+class BramkaPublikacjiNaSerwerze(unittest.TestCase):
+    """Stacja 1.6: bramkę wydania z status.json agenta egzekwuje serwer, nie tylko przycisk w przeglądarce."""
+
+    def _a(self, status):
+        import json, tempfile, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import apex
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(h):
+                if status is None or h.path != "/apex-mapy/status.json":
+                    h.send_response(404); h.end_headers(); return
+                c = json.dumps(status).encode()
+                h.send_response(200); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-bramka-"))
+        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
+        wyslane = []
+        a._agent_post = lambda sciezka, pola: wyslane.append(dict(pola)) or "ok"
+        return a, wyslane, apex
+
+    def test_zablokowana_bramka_odrzuca_publikacje(self):
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "bramka_publikacji": {"tryb": "publikacja", "dozwolone": False, "powody": ["brak podpisu", "konsument: nie_wykonano"]}})
+        with self.assertRaises(apex.BladApex) as e:
+            a.mapy_akcja("publikuj", "polska", True)
+        self.assertEqual(409, e.exception.kod)
+        self.assertIn("brak podpisu", str(e.exception))
+        self.assertEqual([], wyslane)                                # do agenta nic nie poszło
+
+    def test_dozwolona_bramka_przepuszcza_tylko_z_potwierdzeniem(self):
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "bramka_publikacji": {"tryb": "publikacja", "dozwolone": True, "powody": []}})
+        with self.assertRaises(apex.BladApex):
+            a.mapy_akcja("publikuj", "polska", False)
+        a.mapy_akcja("publikuj", "polska", True)
+        self.assertEqual("publikuj", wyslane[-1]["op"])
+
+    def test_niezaliczona_bramka_z_listy_tez_blokuje(self):
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "bramki": [{"id": "generator", "stan": "ok"}, {"id": "dataset", "stan": "blad"}]})
+        with self.assertRaises(apex.BladApex):
+            a.mapy_akcja("publikuj", "polska", True)
+        self.assertEqual([], wyslane)
+
+    def test_brak_stanu_agenta_nie_publikuje_a_stary_agent_bez_bramki_tak(self):
+        a, wyslane, apex = self._a(None)
+        with self.assertRaises(apex.BladApex):
+            a.mapy_akcja("publikuj", "polska", True)
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji"})
+        a.mapy_akcja("publikuj", "polska", True)                      # zgodność wsteczna: agent bez pola bramka_publikacji
+        self.assertEqual(1, len(wyslane))
+
+    def test_inne_operacje_nie_zaleza_od_bramki(self):
+        a, wyslane, apex = self._a({"status": "bezczynny", "bramka_publikacji": {"dozwolone": False, "powody": ["x"]}})
+        a.mapy_akcja("wstrzymaj", "", False)
+        a.mapy_akcja("buduj_wymus", "polska", False)
+        self.assertEqual(["wstrzymaj", "buduj_wymus"], [w["op"] for w in wyslane])
 
 
 if __name__ == "__main__":

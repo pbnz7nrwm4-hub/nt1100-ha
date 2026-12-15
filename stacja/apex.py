@@ -1196,8 +1196,33 @@ class Apex:
         if op == "publikuj":
             if potwierdzam is not True:
                 raise BladApex("Publikacja wymaga potwierdzenia.")
+            powod = self.bramka_publikacji_odmowa()
+            if powod:
+                raise BladApex("Publikacja zablokowana przez bramkę wydania: " + powod, 409)
             f.append(("potwierdzam", "tak"))
         return self._agent_post("/akcja", f)
+
+    BRAMKI_BLOKUJACE = ("blad", "fail", "zablokowane")
+
+    def bramka_publikacji_odmowa(self):
+        """Bramka wydania egzekwowana na serwerze (Stacja 1.6): agent podaje w status.json `bramka_publikacji` {dozwolone, powody} i `bramki[]`.
+        Zwraca tekst odmowy albo "" gdy wolno. Nie da się jej ominąć z przeglądarki. Gdy nie można odczytać stanu agenta, nie publikujemy.
+        Agent bez pola bramka_publikacji (starszy) = brak bramki do egzekwowania (zgodność wsteczna)."""
+        try:
+            with urllib.request.urlopen(self._agent_baza() + "/status.json", timeout=6) as f:
+                g = json.loads(f.read(256 << 10))
+        except (BladApex, urllib.error.URLError, OSError, ValueError):
+            return "nie można odczytać stanu agenta map, więc nie sprawdzę bramki"
+        if not isinstance(g, dict):
+            return "stan agenta map jest nieczytelny"
+        b = g.get("bramka_publikacji")
+        if isinstance(b, dict) and b.get("dozwolone") is not True:
+            powody = b.get("powody")
+            return "; ".join(str(x) for x in powody)[:300] if isinstance(powody, list) and powody else "agent nie dopuszcza publikacji"
+        zle = [str(x.get("id")) for x in (g.get("bramki") or []) if isinstance(x, dict) and str(x.get("stan")).lower() in self.BRAMKI_BLOKUJACE]
+        if zle:
+            return "niezaliczone kontrole: " + ", ".join(zle)
+        return ""
 
     POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij")
 
