@@ -108,7 +108,11 @@ def build(a):
         rb=json.dumps(rj,ensure_ascii=False,indent=1,sort_keys=True).encode()
         rp=os.path.join(a.out,'release.json');open(rp,'wb').write(rb);sp=os.path.join(a.out,'release.sig')
         print('Podpisuje release.json (haslo klucza w pytaniu openssl):')
-        run(['openssl','dgst','-sha256','-sign',key,'-out',sp,rp])
+        if a.passin_stdin:
+            r_=subprocess.run(['openssl','dgst','-sha256','-sign',key,'-passin','stdin','-out',sp,rp],input=(sys.stdin.readline().rstrip('\n')+'\n').encode(),capture_output=True)
+            if r_.returncode:sys.exit('BLAD podpisu (zle haslo klucza?)')
+        else:
+            run(['openssl','dgst','-sha256','-sign',key,'-out',sp,rp])
         run(['openssl','dgst','-sha256','-verify',pubpem,'-signature',sp,rp],stdout=subprocess.DEVNULL)
         zo.writestr('release.json',rb);zo.writestr('release.sig',open(sp,'rb').read())
     os.replace(tmp,pkg)
@@ -130,7 +134,7 @@ def build(a):
     print(json.dumps(rep,indent=1))
 p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
 g=s.add_parser('genkey');g.add_argument('--key',default=DEF_KEY)
-b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--key',default=DEF_KEY)
+b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--passin-stdin',action='store_true',help='haslo klucza z pierwszej linii stdin (nie zapisywane nigdzie)');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--key',default=DEF_KEY)
 a=p.parse_args()
 if a.c=='genkey':genkey(os.path.expanduser(a.key))
 else:a.key=os.path.expanduser(a.key);build(a)

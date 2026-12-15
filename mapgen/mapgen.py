@@ -134,12 +134,31 @@ def run(a):
     if a.no_sign or not sys.stdin.isatty():
         S.status='bezczynny';S.note='walidacja PASS; czeka na podpis (uruchom ponownie z terminala: haslo klucza wydawcy)';end('kontrola',False);stop.set();print(S.note);return
     cmd=[sys.executable,os.path.expanduser(sc['release']),'build',labzip,ro,'--approval-id',P['approval_id'],'--key',P['key']]
+    fc=os.path.join(P['ws'],'wikipedia-fill','ciekawe.filled.json')
+    if os.path.exists(fc):cmd+=['--ciekawe',fc]
     if not P['integration_only']:cmd.append('--publication')
     if subprocess.call(cmd):fail('kontrola','budowa/podpis paczki nie powiodly sie')
     S.rel=jl(rep);S.write();S.gate=pub_check(P,'integracja' if P['integration_only'] else 'publikacja',S)
     S.status='gotowa_do_publikacji' if S.gate['dozwolone'] else 'bezczynny'
     if not S.gate['dozwolone']:S.note='paczka podpisana, ale bramka nie pozwala: '+'; '.join(S.gate['powody'])
     end('kontrola');stop.set();print(json.dumps(S.doc()['paczka'],indent=1))
+def sign(a):
+    """Podpis juz zbudowanej i zwalidowanej paczki LAB (bez ponownej budowy). Haslo: --passin-stdin (pierwsza linia stdin) albo pytanie openssl w terminalu."""
+    P=params();labzip=os.path.join(P['ws'],P['lab_zip']);ro=P['release_out']
+    if not os.path.exists(labzip):sys.exit('brak paczki LAB: '+labzip)
+    if not P['approval_id']:sys.exit('brak approval_id w params.json')
+    S=St(P);S.val=jl(os.path.join(P['ws'],'VALIDATION.json'));S.done={k:0 for k,_ in STEPS[:-1]}
+    cmd=[sys.executable,os.path.expanduser(P['scripts']['release']),'build',labzip,ro,'--approval-id',P['approval_id'],'--key',P['key']]
+    fc=a.ciekawe or os.path.join(P['ws'],'wikipedia-fill','ciekawe.filled.json')
+    if os.path.exists(fc):cmd+=['--ciekawe',fc]
+    if not P['integration_only']:cmd.append('--publication')
+    if a.passin_stdin:cmd.append('--passin-stdin')
+    if subprocess.call(cmd):
+        S.status='blad';S.err='[kontrola] podpis/budowa paczki nie powiodly sie';S.write();sys.exit(2)
+    S.rel=jl(os.path.join(ro,'release-report.json'));S.gate=pub_check(P,'integracja' if P['integration_only'] else 'publikacja')
+    S.status='gotowa_do_publikacji' if S.gate['dozwolone'] else 'bezczynny'
+    if not S.gate['dozwolone']:S.note='paczka podpisana, ale bramka nie pozwala: '+'; '.join(S.gate['powody'])
+    S.done['kontrola']=0;S.write();print(json.dumps(S.doc()['paczka'],indent=1))
 # ---------- egzekwowanie bramki ----------
 def verify_package(P,rel):
     z=os.path.join(P['release_out'],rel['archive']);zf=zipfile.ZipFile(z);items=[]
@@ -173,10 +192,12 @@ def pub_check(P,tryb,S=None):
 def main():
     p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
     r=s.add_parser('run');r.add_argument('--rebuild',nargs='*');r.add_argument('--no-sign',action='store_true')
+    sg=s.add_parser('sign');sg.add_argument('--passin-stdin',action='store_true');sg.add_argument('--ciekawe')
     s.add_parser('status');q=s.add_parser('publish-check');q.add_argument('--tryb',default='integracja',choices=['integracja','publikacja'])
     t=s.add_parser('attest');t.add_argument('id',choices=['binaria','konsument','odbior']);t.add_argument('stan',choices=['ok','blad','nie_wykonano']);t.add_argument('--note');t.add_argument('--raport')
     a=p.parse_args()
     if a.c=='run':run(a)
+    elif a.c=='sign':sign(a)
     elif a.c=='status':print(open(STATUS).read() if os.path.exists(STATUS) else '{}')
     elif a.c=='publish-check':
         g=pub_check(params(),a.tryb);print(json.dumps(g,ensure_ascii=False,indent=1));sys.exit(0 if g['dozwolone'] else 3)
