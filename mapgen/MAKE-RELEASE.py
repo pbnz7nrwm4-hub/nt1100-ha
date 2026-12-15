@@ -43,6 +43,14 @@ def build(a):
     os.makedirs(a.out,exist_ok=True)
     pkg=os.path.join(a.out,'APEX-MAP-POLAND-GRAPH2-RC.zip');evz=os.path.join(a.out,'APEX-MAP-POLAND-GRAPH2-RC-EVIDENCE.zip')
     zi=zipfile.ZipFile(a.input);items=[];gid=[None,None]
+    sums={}
+    for ln in zi.read('SHA256SUMS').decode().splitlines():
+        h_,_,n_=ln.partition('  ');sums[n_]=h_
+    built=None
+    for i_ in zi.infolist():
+        if i_.filename=='offline-map/map.pmtiles':built='%04d-%02d-%02d'%i_.date_time[:3]
+    if not built:sys.exit('ODMOWA: brak offline-map/map.pmtiles')
+    PRE={}
     lm=json.loads(zi.read('evidence/LAB-MANIFEST.json'));gt=lm.get('national_gate_original',{})
     if not(gt.get('status')=='PASS' and gt.get('compiler_blockers')==0 and gt.get('source_missing_members')==0):sys.exit('ODMOWA: bramka nie PASS albo sa blokady: %s'%{k:gt.get(k) for k in('status','compiler_blockers','source_missing_members')})
     FL={'lab_status':'RELEASE_CANDIDATE','role':'RELEASE_CANDIDATE','integration_authorized':True,'publication_authorized':bool(a.publication),
@@ -62,15 +70,37 @@ def build(a):
             rel=n[len('offline-map/'):]
             if rel in('manifest.json','core/manifest.json'):
                 d=json.loads(zi.read(n));d.update(FL)
+                if rel=='manifest.json':
+                    src_=d.get('source') or {}
+                    carto=hashlib.sha256(json.dumps({'pbf_sha256':src_.get('pbf_sha256'),'tiles_sha256':sums.get('offline-map/map.pmtiles'),
+                        'styles':{k:v for k,v in sorted(sums.items()) if k.startswith('offline-map/style') or k.startswith('offline-map/sprite')},
+                        'cartography_code':zi.read('evidence/cartography-code.sha256').decode().strip() if 'evidence/cartography-code.sha256' in zi.namelist() else None},
+                        sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+                    PRE['cartography_generation_id']=carto
+                d.update({'built':built,'region':'Polska','not_for_navigation':False,'production_gate':'INTEGRATION_ONLY','native_runtime':'NOT_RUN',
+                          'cartography_generation_id':PRE.get('cartography_generation_id') or d.get('cartography_generation_id')})
                 if rel=='manifest.json' and (d.get('source') or {}).get('kind')!='osm_pbf':sys.exit('ODMOWA: source.kind=%r, wymagane osm_pbf'%(d.get('source') or {}).get('kind'))
                 if not isinstance(d.get('source'),dict):d['source']={}
                 gid[0 if rel=='manifest.json' else 1]=d.get('graph_generation_id')
                 b=json.dumps(d,ensure_ascii=False,indent=1,sort_keys=True).encode()
+                if rel=='manifest.json':PRE['m']=d
                 zo.writestr(zipfile.ZipInfo(rel,info.date_time),b);items.append((rel,len(b),hashlib.sha256(b).hexdigest()));continue
+            if rel=='ciekawe.json' and a.ciekawe:
+                cb=open(os.path.expanduser(a.ciekawe),'rb').read();json.loads(cb)
+                zo.writestr(zipfile.ZipInfo(rel,info.date_time),cb);items.append((rel,len(cb),hashlib.sha256(cb).hexdigest()));print('ciekawe.json podmienione:',a.ciekawe);continue
             h=hashlib.sha256();zinf=zipfile.ZipInfo(rel,info.date_time);zinf.compress_type=zipfile.ZIP_STORED;sz=0
             with zi.open(info) as fi,zo.open(zinf,'w',force_zip64=True) as fo:
                 for b in iter(lambda:fi.read(1<<22),b''):h.update(b);sz+=len(b);fo.write(b)
             items.append((rel,sz,h.hexdigest()))
+        REQ=('core','tiles','style','built','region','poi_generation_id','cartography_generation_id','bbox_wsen','build_provenance','unresolved_release_blockers',
+             'graph_contract','graph_generation_id','graph_files','required_capabilities','source','role','integration_authorized','publication_authorized')
+        miss=[k for k in REQ if PRE['m'].get(k) in (None,'',[],{}) and k not in('unresolved_release_blockers','integration_authorized','publication_authorized')]
+        src_=PRE['m'].get('source') or {}
+        miss+=['source.'+k for k in('id','time_zone','tzdb_version','pbf_sha256') if not src_.get(k)]
+        if PRE['m'].get('not_for_navigation') is True:miss.append('not_for_navigation=true w RC')
+        if PRE['m'].get('role')!='RELEASE_CANDIDATE':miss.append('role')
+        if miss:sys.exit('ODMOWA przed podpisem: manifest.json bez/niepoprawne pola: '+', '.join(miss))
+        print('kontrola manifestu przed podpisem: OK (pola wymagane przez bramke Apex obecne)')
         assert gid[0] and gid[0]==gid[1],'graph_generation_id niezgodny: %s %s'%tuple(gid)
         assert any(i[0]=='manifest.json' for i in items) and any(i[0]=='core/manifest.json' for i in items)
         rj={'schema':'apex-map-release-statement/1','graph_contract':CONTRACT,'role':'RELEASE_CANDIDATE','graph_generation_id':gid[0],
@@ -100,7 +130,7 @@ def build(a):
     print(json.dumps(rep,indent=1))
 p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
 g=s.add_parser('genkey');g.add_argument('--key',default=DEF_KEY)
-b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--key',default=DEF_KEY)
+b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--key',default=DEF_KEY)
 a=p.parse_args()
 if a.c=='genkey':genkey(os.path.expanduser(a.key))
 else:a.key=os.path.expanduser(a.key);build(a)
