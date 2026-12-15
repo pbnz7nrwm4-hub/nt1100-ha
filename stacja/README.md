@@ -124,3 +124,10 @@ Sama strona (`www/apex.html`) i jedno pole w odpowiedzi `/api/apex/mapy` (`sha25
   Agent bez pola `bramka_publikacji` (starszy) nie jest ograniczany (zgodność wsteczna). Wymaga, by agent map na Macu dołączał `agent-status.json` do swojego `status.json`.
 - Makieta na danych przykładowych: `python3 tests/stacja_demo/build_demo.py makieta.html`. Testy: `tests/test_stacja_wyglad.py`.
 - Wycofanie: przywrócić poprzednie `stacja/www/apex.html` (jeden plik); dane, mapy i ustawienia w `/var/lib/stacja` nie są ruszane.
+
+## 1.6.1 – okno „Podpisz paczkę”
+Ekran Wydania pokazuje okno podpisu, gdy agent map ma `status=bezczynny` i `decyzja` zawiera „czeka na podpis”. Pole hasła `type=password`,
+`autocomplete=off`; hasło idzie wyłącznie POST-em `/api/apex/mapy-podpisz` → agent `/akcja` (`op=podpisz`, `id`, `haslo`), pole czyszczone po wysłaniu,
+nic w localStorage/adresie/logu (Stacja nie loguje żądań i nie wstawia hasła do komunikatów). Odpowiedzi agenta: 200 podpisano, 401 → Stacja zwraca 422
+„złe hasło” (HTTP 401 wylogowałby stronę), 409 agent zajęty, 400 brak hasła/mapgen wyłączony. Po podpisie widać `sha256`, `files_sha256`, `bramka_publikacji`.
+Strona otwarta bez HTTPS pokazuje ostrzeżenie. Regiony: bez zmian (tylko Polska; Słowacja/Czechy później).

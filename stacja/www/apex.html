@@ -175,7 +175,7 @@ const grupa=t=>GR.find(g=>g[2].some(x=>x[0]===t))||GR[0];
 const OSTATNI={};
 const naStronie=()=>TAB!=="uwagi"&&TAB!=="koledzy";
 const MAPOWE=["stan","mapy","zawartosc","zrodla","budowa","wydania"];
-const pisze=()=>{const a=document.activeElement;return !!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=="checkbox"&&a.type!=="radio")};
+const pisze=()=>{const hp=document.querySelector("#bhaslo");if(hp&&hp.value)return true;const a=document.activeElement;return !!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=="checkbox"&&a.type!=="radio")};
 async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&&!raw)h["Content-Type"]="application/json";
  let r;try{r=await fetch(p,b===undefined?{headers:h}:{method:"POST",headers:h,body:raw?b:JSON.stringify(b)})}catch(e){throw new Error("Brak połączenia ze Stacją – sprawdź sieć i spróbuj ponownie.")}
  const j=await r.json().catch(()=>({}));if(r.status===401&&SES){SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}}
@@ -410,9 +410,22 @@ function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budow
  <span>Odświeżanie ciekawych</span><span>${hm.wlaczony?"co miesiąc, dzień "+esc(hm.dzien)+", noc "+esc(hm.okno?hm.okno[0]+"–"+hm.okno[1]:""):"wyłączone"} · ostatnio: ${esc(CIST[cm.status||"bezczynne"]||cm.status)}</span></div>
  <p class="note">Wersja dodatku w HA i stan grafu silnika tras nie są tu jeszcze widoczne.</p></section>`}
 function vBudowa(){const b=BM;if(b===null)return ladowanieMap();return mapyPanel()+`<div class="cols2"><div class="stack">${harmonogramKarta(b)}</div><div class="stack">${wdrozoneKarta(b)}</div></div>`+parametryKarta(b)}
+// Podpis paczki kluczem wydawcy: okno pokazuje się tylko, gdy agent jest bezczynny i czeka na podpis. Hasło nie trafia do F, localStorage ani adresu.
+let PODPIS="";
+function podpisKarta(g,pk){const czeka=g&&g.status==="bezczynny"&&/czeka na podpis/i.test(String(g.decyzja||""));
+ const ok=pk&&pk.podpisana===true,bp=g&&g.bramka_publikacji;
+ if(!czeka&&!PODPIS)return "";
+ let h=`<section class="card"><div class="ch"><h2>Podpisz paczkę</h2>${czeka?tg("w","czeka na podpis"):tg("ok","podpisano")}</div>`;
+ if(czeka){h+=`<p class="msg">Paczka ${esc((pk&&(pk.nazwa||pk.id))||BMR)} jest zbudowana i sprawdzona. Podpisz ją kluczem wydawcy map (hasło ze schowka haseł, to samo co w Terminalu). Podpis nie publikuje paczki.</p>`;
+  if(location.protocol!=="https:")h+=`<p class="msg bad">Ta strona jest otwarta bez HTTPS (${esc(location.protocol)}//). Hasło pójdzie siecią domową jawnie. Podpisuj tylko z zaufanej sieci domowej albo otwórz Stację przez HTTPS.</p>`;
+  h+=`<form id="bpodform" autocomplete="off" onsubmit="return false"><div class="fld"><span class="lab">Hasło klucza wydawcy</span><input type="password" id="bhaslo" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div><button type="button" class="b-main" id="bpodpisz">Podpisz paczkę</button></div></form>`}
+ if(PODPIS)h+=`<p class="msg ${PODPIS.startsWith("!")?"bad":""}">${esc(PODPIS.replace(/^!/,""))}</p>`;
+ if(ok||PODPIS&&!PODPIS.startsWith("!"))h+=`<div class="kv"><span>SHA-256 paczki</span><span class="mono">${pk&&pk.sha256?esc(pk.sha256):"brak danych"}</span><span>files_sha256</span><span class="mono">${pk&&pk.files_sha256?esc(pk.files_sha256):"brak danych"}</span><span>Bramka publikacji</span><span>${bp?(bp.dozwolone===true?tg("ok","dozwolona"):tg("bad","zablokowana")+(Array.isArray(bp.powody)&&bp.powody.length?" "+esc(bp.powody.join("; ")):"")):tg("","brak danych")}</span></div>`;
+ return h+"</section>"}
 function vWydania(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent||{},pk=g.paczka||{},wyd=najnowsze(b),ms=b.stacja_mapa||{},mo=ms.mapa,pb=ms.pobieranie||{};
  const bp=BRAMKA(g),pub=g.status==="gotowa_do_publikacji"&&g.region===BMR,br=Array.isArray(g.bramki)?g.bramki:[],zle=br.filter(x=>x&&["blad","fail","zablokowane"].includes(String(x.stan).toLowerCase())),zablok=zle.length>0||(bp&&bp.dozwolone!==true);
- let p=`<section class="card"><div class="ch"><h2>Publikacja dla kolegów</h2>${pub?tg("w","czeka na decyzję"):g.status==="publikuje"?tg("run","publikuje"):tg("","nic do publikacji")}</div>`;
+ let p=podpisKarta(g,pk);
+ p+=`<section class="card"><div class="ch"><h2>Publikacja dla kolegów</h2>${pub?tg("w","czeka na decyzję"):g.status==="publikuje"?tg("run","publikuje"):tg("","nic do publikacji")}</div>`;
  if(pub){p+=`<div class="kv"><span>Co zostanie opublikowane</span><span>${esc((pk.nazwa||pk.id||BMR)+" "+(pk.data||""))}${pk.bytes?" · "+rozm(pk.bytes)+' <span class="note">'+bajty(pk.bytes)+"</span>":""}</span><span>SHA-256</span><span class="mono">${pk.sha256?esc(pk.sha256):"brak danych"}</span><span>Format grafu</span><span>${pk.format_grafu?esc(pk.format_grafu):tg("","brak w manifeście")}</span><span>Podpis paczki</span><span>${pk.podpisana===true?tg("ok","podpisana"):pk.podpisana===false?tg("bad","niepodpisana"):tg("","brak danych")}${pk.release_approval_id?' <span class="mono">'+esc(pk.release_approval_id)+"</span>":""}${pk.integration_only?" "+tg("w","tylko integracja"):""}</span>${pk.graph_generation_id?'<span>Identyfikator grafu</span><span class="mono">'+esc(pk.graph_generation_id)+"</span>":""}<span>Gdzie</span><span>GitHub i katalog pobierania (wszyscy koledzy)</span><span>Zastąpi</span><span>${wyd?esc((wyd.nazwa||wyd.id||"")+" "+wyd.data)+" · "+rozm(wyd.bytes):"brak poprzedniej"}</span><span>Bramki</span><span>${bp?(bp.dozwolone===true?tg("ok","publikacja dozwolona"):tg("bad","publikacja zablokowana")):br.length?(zle.length?tg("bad","niezaliczone: "+zle.length):tg("ok","brak błędów w "+br.length+" kontrolach")):tg("","agent nie podaje wyników")}</span></div>`;
   if(bp&&bp.dozwolone!==true)p+=`<p class="msg bad">Publikacja jest zablokowana przez bramkę wydania${bp.tryb?" (tryb: "+esc(TRYB[bp.tryb]||bp.tryb)+")":""}.${(bp.powody||[]).length?" Powody: "+esc(bp.powody.join("; "))+".":""} Serwer Stacji odrzuci publikację.</p>`;
   else if(zle.length)p+=`<p class="msg bad">Nie publikuj: niezaliczone kontrole (${esc(zle.map(x=>x.id).join(", "))}). Szczegóły na ekranie Przegląd.</p>`;
@@ -576,6 +589,9 @@ function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#bmbud",()=>{if(!confirm("Zbudować "+"Polskę"+" teraz? Budowa trwa kilka godzin, obciąża Maca i pomija okno nocne (01:00–06:00)."))return;zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR})});
  on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
  on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{ladujBudowe()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
+ on("#bpodpisz",async()=>{const el=$("#bhaslo");if(!el||!el.value){msg("Wpisz hasło klucza wydawcy.");return}const haslo=el.value;el.value="";const bt=$("#bpodpisz");bt.disabled=true;PODPIS="";
+  try{const j=await api("/api/apex/mapy-podpisz",{region:BMR,haslo});PODPIS=j.odp||"Paczka podpisana."}catch(e){PODPIS="!"+e.message}
+  render();ladujBudowe()});
  on("#bmpubtak",()=>zrob("/api/apex/mapy-akcja",{op:"publikuj",region:BMR,potwierdzam:true}));
  on("#hmtak",()=>{if(!confirm("Zatwierdzić próbną paczkę jako gotową do publikacji? Nie opublikuje jej jeszcze."))return;zrob("/api/apex/mapy-akcja",{op:"ciekawe_zatwierdz"})});
  on("#hmnie",()=>zrob("/api/apex/mapy-akcja",{op:"ciekawe_odrzuc"}));

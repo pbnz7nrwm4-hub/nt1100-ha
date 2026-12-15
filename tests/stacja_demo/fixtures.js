@@ -15,6 +15,7 @@ const SC={
   bramki:[{id:"generator",stan:"ok"},{id:"dataset",stan:"ok"},{id:"poi",stan:"ok"},{id:"binaria",stan:"ok",przyczyna:"potwierdzone ręcznie"},{id:"konsument",stan:"ok",przyczyna:"odczyt T797 PASS"},{id:"odbior",stan:"ok",przyczyna:"odbiór Adriana"}],
   bramka_publikacji:{tryb:"publikacja",dozwolone:true,powody:[]}},
  blad:{status:"blad",region:"polska",paczka,blad:"Krok „Mapa i graf tras” przerwany: zabrakło pamięci (limit 4,4 GB)."},
+ czeka_podpis:{status:"bezczynny",decyzja:"paczka zbudowana i sprawdzona, czeka na podpis",paczka:Object.assign({},paczka,{podpisana:false,files_sha256:"9a853167aa11bb22cc33dd44ee55ff66778899aabbccddeeff00112233b23b"}),bramka_publikacji:{tryb:"publikacja",dozwolone:false,powody:["brak podpisu"]}},
  bezczynny:{status:"bezczynny",paczka,ciekawe_miesiac:{status:"czeka_na_decyzje",uruchomiono:"2026-12-05 01:12",liczby:{wybrane:3492,do_miejsca_poi:812,wykluczonych_recznie:14},alarmy:["zamki: −24% względem poprzedniego miesiąca"],raport:"raport-2026-12.html"}},
  brak_agenta:null};
 let scen="buduje";try{scen=sessionStorage.getItem("demoScen")||"buduje"}catch(e){}
@@ -53,6 +54,7 @@ window.fetch=async(u,opt)=>{u=String(u);const body=opt&&opt.body&&typeof opt.bod
  if(u.includes("/api/apex/mapy-polecenie")){const all=parametry.grupy.flatMap(g=>g.parametry),p=all.find(x=>x.id===body.id);
   if(body.op==="parametr_ustaw"&&p){if(p.id==="okno_od"&&!/^\d\d:\d\d$/.test(body.wartosc))return J({blad:"godzina musi mieć postać GG:MM"},400);p.wartosc=p.typ==="przelacznik"?body.wartosc==="tak":p.typ==="liczba"?+body.wartosc:body.wartosc}
   if(body.op==="parametr_domyslny"&&p)p.wartosc=p.domyslna;return J({ok:true,odp:"(makieta)"})}
+ if(u.includes("/api/apex/mapy-podpisz"))return J({ok:true,odp:"Makieta: paczka podpisana (nic nie zostało podpisane)."});
  if(u.includes("/api/apex/mapy-akcja")||u.includes("/api/apex/mapa-pobierz"))return J({ok:true,odp:"Makieta: nic nie zostało uruchomione."});
  if(u.includes("/api/apex/mapy"))return J(mapy());
  if(u.includes("/api/apex/mapa"))return J({ustawiona:true,ok:true,built:"2026-12-01",bytes:3640395585,sha256:"8100d12a6f0b4c1e9d7a3b5c2e4f60718293a4b5c6d7e8f9012a3b4c5d6e32a6"});
@@ -71,6 +73,6 @@ window.fetch=async(u,opt)=>{u=String(u);const body=opt&&opt.body&&typeof opt.bod
  return prawdziwy(u,opt)};
 // pasek makiety: wybór scenariusza
 window.addEventListener("DOMContentLoaded",()=>{const b=document.createElement("div");b.style.cssText="position:fixed;right:8px;bottom:"+(innerWidth<720?80:8)+"px;z-index:20;background:#7a1fa2;color:#fff;border-radius:10px;padding:6px 10px;font:600 12px system-ui;display:flex;gap:6px;align-items:center;box-shadow:0 2px 8px #0006";
- b.innerHTML='MAKIETA <select aria-label="Scenariusz" style="min-height:30px;font:inherit;color:#111;background:#fff;border-radius:6px;padding:0 6px"><option value="buduje">budowa trwa</option><option value="gotowa">gotowa, bez wyników kontroli</option><option value="gotowa_ok">gotowa, bramka dopuszcza publikację</option><option value="gotowa_dane">gotowa, z wynikami kontroli</option><option value="blad">błąd budowy</option><option value="bezczynny">bezczynny, ciekawe do decyzji</option><option value="brak_agenta">agent nie odpowiada</option></select>';
+ b.innerHTML='MAKIETA <select aria-label="Scenariusz" style="min-height:30px;font:inherit;color:#111;background:#fff;border-radius:6px;padding:0 6px"><option value="buduje">budowa trwa</option><option value="gotowa">gotowa, bez wyników kontroli</option><option value="gotowa_ok">gotowa, bramka dopuszcza publikację</option><option value="gotowa_dane">gotowa, z wynikami kontroli</option><option value="blad">błąd budowy</option><option value="czeka_podpis">czeka na podpis</option><option value="bezczynny">bezczynny, ciekawe do decyzji</option><option value="brak_agenta">agent nie odpowiada</option></select>';
  const s=b.querySelector("select");s.value=scen;s.onchange=()=>{try{sessionStorage.setItem("demoScen",s.value)}catch(e){}location.reload()};document.body.appendChild(b)});
 })();
