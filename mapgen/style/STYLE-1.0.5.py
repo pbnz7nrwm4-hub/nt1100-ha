@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Poprawki stylu mapy Apex 1.0.5 (zgłoszenia z jazdy 16.12): tarcze numerów dróg, przygaszone drogi gruntowe, większe ikony świateł i znaków.
+"""Poprawki stylu mapy Apex 1.0.5 (zgłoszenia z jazdy 16.12): tarcze numerów dróg, ukryte drogi gruntowe i ścieżki (decyzja Adriana 16.12: nie jeździmy nimi, nie pokazujemy), większe ikony świateł i znaków.
 Użycie: python3 STYLE-1.0.5.py KATALOG_WEJSCIOWY KATALOG_WYJSCIOWY   (w katalogu: style-*.json, sprite{,@2x}.{json,png}). Python 3.9+, Pillow.
 Idempotentny na pliku wejściowym; nie zmienia nazw warstw (aplikacja filtruje signals i dod-znaki-ikona do korytarza trasy)."""
 import json,os,shutil,sys
 from PIL import Image,ImageDraw
 SRC,DST=sys.argv[1],sys.argv[2];os.makedirs(DST,exist_ok=True)
-ZOOM_GRUNT=14.5          # poniżej: drogi gruntowe/ścieżki ukryte; potem płynnie do pełnej widoczności
 ICON_SCALE=1.3           # ikony świateł i znaków w widoku jazdy
 VARIANTS=['moto-day','moto-night','car-day','car-night']
 SHIELDS={'red':((200,16,46),(255,255,255)),'yellow':((242,194,0),(17,17,17)),'green':((27,127,59),(255,255,255))}
@@ -47,7 +46,7 @@ def patch(d,log):
                        'text-rotation-alignment':'viewport','icon-padding':6,'text-size':min(14,ly.get('text-size',14)),'icon-allow-overlap':False})
             pa['text-color']=['case',['==',kd,'yellow'],'#111111','#ffffff'];pa['text-halo-width']=0;pa.pop('text-halo-color',None);log.append(i+': tarcza')
         elif i in('beta-track','dod-gruntowe'):
-            l['minzoom']=max(l.get('minzoom',0),ZOOM_GRUNT);l.setdefault('paint',{})['line-opacity']=['interpolate',['linear'],['zoom'],ZOOM_GRUNT,0,ZOOM_GRUNT+1,0.55,17,0.9];log.append(i+': ukryte < %s'%ZOOM_GRUNT)
+            l.setdefault('layout',{})['visibility']='none';log.append(i+': ukryte (visibility none; id zostaje)')
         elif i in('signals','dod-znaki-ikona'):
             ly=l['layout'];ly['icon-size']=scale_icon(ly['icon-size'],ICON_SCALE);log.append(i+': ikony x%s'%ICON_SCALE)
 add_sprites();allnames=set(json.load(open(os.path.join(DST,'sprite.json'))))
