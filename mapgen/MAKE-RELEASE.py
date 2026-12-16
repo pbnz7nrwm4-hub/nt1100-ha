@@ -95,6 +95,20 @@ def build(a):
             with zi.open(info) as fi,zo.open(zinf,'w',force_zip64=True) as fo:
                 for b in iter(lambda:fi.read(1<<22),b''):h.update(b);sz+=len(b);fo.write(b)
             items.append((rel,sz,h.hexdigest()))
+        if a.extra_dir:
+            ed=os.path.expanduser(a.extra_dir);sums_={}
+            sp_=os.path.join(ed,'SHA256.txt')
+            if os.path.exists(sp_):
+                for ln_ in open(sp_):
+                    t_=ln_.split()
+                    if len(t_)>=2:sums_[os.path.basename(t_[-1].lstrip('*'))]=t_[0].lower()
+            for fn in sorted(os.listdir(ed)):
+                fp=os.path.join(ed,fn)
+                if fn=='SHA256.txt' or not os.path.isfile(fp) or not(fn.endswith('.apxcch') or fn.endswith('.apxalt')):continue
+                if gid[0][:16] not in fn:sys.exit('ODMOWA: plik dodatkowy %s nie pasuje do graph_generation_id %s'%(fn,gid[0][:16]))
+                b=open(fp,'rb').read();hx=hashlib.sha256(b).hexdigest()
+                if fn in sums_ and sums_[fn]!=hx:sys.exit('ODMOWA: SHA %s niezgodny z SHA256.txt'%fn)
+                zo.writestr(zipfile.ZipInfo(fn,(2026,12,16,0,0,0)),b);items.append((fn,len(b),hx));print('dodatkowy plik w korzeniu:',fn,len(b),hx[:12])
         REQ=('core','tiles','style','built','region','poi_generation_id','cartography_generation_id','bbox_wsen','build_provenance','unresolved_release_blockers',
              'graph_contract','graph_generation_id','graph_files','required_capabilities','source','role','integration_authorized','publication_authorized')
         miss=[k for k in REQ if PRE['m'].get(k) in (None,'',[],{}) and k not in('unresolved_release_blockers','integration_authorized','publication_authorized')]
@@ -137,7 +151,7 @@ def build(a):
     print(json.dumps(rep,indent=1))
 p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
 g=s.add_parser('genkey');g.add_argument('--key',default=DEF_KEY)
-b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--style-dir',help='katalog ze stylami/sprite do podmiany (np. po STYLE-1.0.5.py)');b.add_argument('--passin-stdin',action='store_true',help='haslo klucza z pierwszej linii stdin (nie zapisywane nigdzie)');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--key',default=DEF_KEY)
+b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--style-dir',help='katalog ze stylami/sprite do podmiany (np. po STYLE-1.0.5.py)');b.add_argument('--passin-stdin',action='store_true',help='haslo klucza z pierwszej linii stdin (nie zapisywane nigdzie)');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--extra-dir',help='katalog z shortcuts-*.apxcch / landmarks-*.apxalt do korzenia ZIP-a (SHA z SHA256.txt)');b.add_argument('--key',default=DEF_KEY)
 a=p.parse_args()
 if a.c=='genkey':genkey(os.path.expanduser(a.key))
 else:a.key=os.path.expanduser(a.key);build(a)
