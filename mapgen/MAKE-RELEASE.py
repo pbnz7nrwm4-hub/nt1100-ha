@@ -85,6 +85,9 @@ def build(a):
                 b=json.dumps(d,ensure_ascii=False,indent=1,sort_keys=True).encode()
                 if rel=='manifest.json':PRE['m']=d
                 zo.writestr(zipfile.ZipInfo(rel,info.date_time),b);items.append((rel,len(b),hashlib.sha256(b).hexdigest()));continue
+            if a.style_dir and '/' not in rel and (rel.startswith('style') and rel.endswith('.json') or rel.startswith('sprite')) and os.path.exists(os.path.join(os.path.expanduser(a.style_dir),rel)):
+                sb=open(os.path.join(os.path.expanduser(a.style_dir),rel),'rb').read()
+                zo.writestr(zipfile.ZipInfo(rel,info.date_time),sb);items.append((rel,len(sb),hashlib.sha256(sb).hexdigest()));print('podmienione z style-dir:',rel);continue
             if rel=='ciekawe.json' and a.ciekawe:
                 cb=open(os.path.expanduser(a.ciekawe),'rb').read();json.loads(cb)
                 zo.writestr(zipfile.ZipInfo(rel,info.date_time),cb);items.append((rel,len(cb),hashlib.sha256(cb).hexdigest()));print('ciekawe.json podmienione:',a.ciekawe);continue
@@ -134,7 +137,7 @@ def build(a):
     print(json.dumps(rep,indent=1))
 p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
 g=s.add_parser('genkey');g.add_argument('--key',default=DEF_KEY)
-b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--passin-stdin',action='store_true',help='haslo klucza z pierwszej linii stdin (nie zapisywane nigdzie)');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--key',default=DEF_KEY)
+b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--style-dir',help='katalog ze stylami/sprite do podmiany (np. po STYLE-1.0.5.py)');b.add_argument('--passin-stdin',action='store_true',help='haslo klucza z pierwszej linii stdin (nie zapisywane nigdzie)');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--key',default=DEF_KEY)
 a=p.parse_args()
 if a.c=='genkey':genkey(os.path.expanduser(a.key))
 else:a.key=os.path.expanduser(a.key);build(a)
