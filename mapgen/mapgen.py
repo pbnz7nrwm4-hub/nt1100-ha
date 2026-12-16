@@ -152,6 +152,7 @@ def sign(a):
     fc=a.ciekawe or os.path.join(P['ws'],'wikipedia-fill','ciekawe.filled.json')
     if os.path.exists(fc):cmd+=['--ciekawe',fc]
     if not P['integration_only']:cmd.append('--publication')
+    if a.style_dir:cmd+=['--style-dir',a.style_dir]
     if a.passin_stdin:cmd.append('--passin-stdin')
     if subprocess.call(cmd):
         S.status='blad';S.err='[kontrola] podpis/budowa paczki nie powiodly sie';S.write();sys.exit(2)
@@ -192,7 +193,7 @@ def pub_check(P,tryb,S=None):
 def main():
     p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
     r=s.add_parser('run');r.add_argument('--rebuild',nargs='*');r.add_argument('--no-sign',action='store_true')
-    sg=s.add_parser('sign');sg.add_argument('--passin-stdin',action='store_true');sg.add_argument('--ciekawe')
+    sg=s.add_parser('sign');sg.add_argument('--passin-stdin',action='store_true');sg.add_argument('--ciekawe');sg.add_argument('--style-dir')
     s.add_parser('status');q=s.add_parser('publish-check');q.add_argument('--tryb',default='integracja',choices=['integracja','publikacja'])
     t=s.add_parser('attest');t.add_argument('id',choices=['binaria','konsument','odbior']);t.add_argument('stan',choices=['ok','blad','nie_wykonano']);t.add_argument('--note');t.add_argument('--raport')
     a=p.parse_args()
