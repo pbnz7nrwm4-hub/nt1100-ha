@@ -365,7 +365,7 @@ function mapyPanel(){const b=BM;if(b===null)return ladowanieMap();
  else if(!buduje)h+=`<p>${g.status==="gotowa_do_publikacji"?"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (ekran Wydania).":g.status==="wstrzymany"?"Agent jest wstrzymany. Wznów go przyciskiem niżej.":"Nic się teraz nie buduje."}</p>`;
  if(typeof g.decyzja==="string"&&g.decyzja)h+=`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`;
  if(g.budowa)h+=`<details class="more"><summary>Co zawiera ta budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`;
- h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Zbuduj Polskę teraz</button><button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów agenta":"Wstrzymaj agenta"}</button><button type="button" class="b-link" id="bmods">Odśwież stan</button></div>
+ h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Generuj mapę Polski</button><button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów agenta":"Wstrzymaj agenta"}</button><button type="button" class="b-link" id="bmods">Odśwież stan</button></div>
  <p class="note">Ręczna budowa trwa kilka godzin, obciąża Maca i pomija okno nocne. Budowa niczego nie publikuje.</p>`;
  return h+"</section>"}
 function harmonogramKarta(b){const g=(b||{}).agent||{},hz=((b||{}).harmonogram||{}).zadania;if(!hz||!hz.length)return "";const cm=g.ciekawe_miesiac||{},st=cm.status||"bezczynne",l=cm.liczby||{};
@@ -586,7 +586,7 @@ function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  const zrob=async(p,b,ok)=>{try{const j=await api(p,b);msg((ok?ok+" ":"")+(j.odp||""),true)}catch(e){msg("NIE wykonano: "+e.message)}BMP=false;render();ladujBudowe();
   [3000,10000,30000].forEach(t=>setTimeout(ladujBudowe,t))};
  on("#bmzap",async()=>{try{const j=await api("/api/apex/mapy-profil",{region:BMR,budynki:BMW.budynki,pola:[...BMW.pola]});BMW0=odcisk();msg("Zawartość zapisana. "+(j.odp||""),true)}catch(e){msg("NIE zapisano: "+e.message)}render();ladujBudowe()});
- on("#bmbud",()=>{if(!confirm("Zbudować "+"Polskę"+" teraz? Budowa trwa kilka godzin, obciąża Maca i pomija okno nocne (01:00–06:00)."))return;zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR})});
+ on("#bmbud",()=>{if(!confirm("Wygenerować mapę Polski teraz? Generowanie trwa kilka godzin, obciąża Maca i pomija okno nocne (01:00–06:00)."))return;zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR})});
  on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
  on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{ladujBudowe()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
  on("#bpodpisz",async()=>{const el=$("#bhaslo");if(!el||!el.value){msg("Wpisz hasło klucza wydawcy.");return}const haslo=el.value;el.value="";const bt=$("#bpodpisz");bt.disabled=true;PODPIS="";
