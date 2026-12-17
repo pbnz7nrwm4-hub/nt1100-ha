@@ -39,11 +39,13 @@ def warstwy(t):
          "layout": dict(NAPIS, **{"symbol-placement": "line", "text-field": ["concat", "Prom ", ["get", "name"]], "text-size": 13}),
          "paint": {"text-color": t["water"], "text-halo-color": t["halo"], "text-halo-width": 2}},
         {"id": PREFIX+"znaki", "type": "circle", "source": "apex", "source-layer": "znaki", "minzoom": 15,
+         "filter": ["!=", ["get", "k"], "give_way"],  # 17.12 Adrian: „Ustąp pierwszeństwa” (czerwone „!”) przy rondach znika
          "paint": {"circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 6, 18, 11],
                    "circle-color": ["match", ["get", "k"], "stop", "#d0021b", "give_way", "#ffffff", "level_crossing", "#ffffff", "ford", "#2f80c8", "#888888"],
                    "circle-stroke-color": ["match", ["get", "k"], "give_way", "#d0021b", "level_crossing", "#d0021b", "#ffffff"],
                    "circle-stroke-width": 2.5}},
         {"id": PREFIX+"znaki-napis", "type": "symbol", "source": "apex", "source-layer": "znaki", "minzoom": 16,
+         "filter": ["!=", ["get", "k"], "give_way"],  # 17.12 Adrian: „Ustąp pierwszeństwa” (czerwone „!”) przy rondach znika
          "layout": dict(NAPIS, **{"text-field": ["match", ["get", "k"], "stop", "STOP", "give_way", "!", "level_crossing", "X", "ford", "≈", ""],
                                   "text-size": ["match", ["get", "k"], "stop", 8, 12], "text-allow-overlap": True}),
          "paint": {"text-color": ["match", ["get", "k"], "stop", "#ffffff", "ford", "#ffffff", "#d0021b"]}},
