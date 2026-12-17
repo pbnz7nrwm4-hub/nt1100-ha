@@ -462,11 +462,51 @@ class TestBin(Baza):
         os.makedirs(W.p(c, "graph-emission", "offline-reference"))
         os.makedirs(W.p(c, "scratch", "emisja"))
         W.zapisz_przebieg(c, "graf_emisja")
+        # bez IR etap niczego nie kasuje (gotowa emisja zostaje)
         with self.assertRaisesRegex(Exception, "ir-manifest"):
+            graf_emisja.wykonaj(c)
+        self.assertTrue(os.path.exists(W.p(c, "graph-emission", "offline-reference")))
+        self.assertNotEqual(W.przebieg(c, "graf_emisja"), "brak")
+        # z IR: niedokończona emisja z poprzedniej próby jest sprzątana na starcie (dalej etap pada, bo nie ma build-inputs.json)
+        os.makedirs(W.p(c, "ir"))
+        with open(W.p(c, "ir", "ir-manifest.json"), "w") as f:
+            f.write("{}")
+        with self.assertRaisesRegex(Exception, "build-inputs"):
             graf_emisja.wykonaj(c)
         self.assertFalse(os.path.exists(W.p(c, "graph-emission")))
         self.assertFalse(os.path.exists(W.p(c, "scratch", "emisja")))
         self.assertEqual(W.przebieg(c, "graf_emisja"), "brak")
+
+    def test_wejscia_etapow_nie_zmieniaja_sie_po_skladaniu(self):
+        """Regresja: assemble.py (etap 11) przenosi ir/*.json do evidence/NATIONAL-* i pliki grafu do offline-map/. Tożsamość wejść
+        etapów 2–10 nie może od tego zależeć, inaczej „Wznów” po błędzie etapu 11/12 uruchamia etap 6 od nowa (kasuje graph-emission
+        i pada na braku IR) i zostaje tylko budowa od zera."""
+        c = self.ctx()
+        self.dane_osm(c, release="2026-11-18.0")
+        for n in ("ir/ir-manifest.json", "ir/pre-generation-gate.json", "graph-emission/offline-reference/graph/core/g_1.ntg2",
+                  "offline-map/map.pmtiles", "offline-map/core/manifest.json", "poi-snapshot.json", "miejsca.json"):
+            os.makedirs(os.path.dirname(W.p(c, n)), exist_ok=True)
+            with open(W.p(c, n), "w") as f:
+                f.write("{}")
+        for k in ("overture", "poi_snapshot", "dem_wikipedia", "kafle", "rdzen", "ciekawe"):
+            W.zapisz_przebieg(c, k)
+        W.zapisz_przebieg(c, "graf_ir", ir_manifest_sha256=W.sha256_pliku(W.p(c, "ir", "ir-manifest.json")))
+        W.zapisz_przebieg(c, "graf_emisja")
+        przed = {e.__name__: e.wejscia(c) for e in ETAPY}
+        self.assertNotIn("brak", przed["etapy.graf_emisja"]["ir_manifest"])
+        # to, co robi assemble.py
+        os.makedirs(W.p(c, "evidence"), exist_ok=True)
+        for n in ("ir-manifest.json", "pre-generation-gate.json"):
+            os.replace(W.p(c, "ir", n), W.p(c, "evidence", "NATIONAL-" + n))
+        os.replace(W.p(c, "graph-emission", "offline-reference", "graph", "core", "g_1.ntg2"), W.p(c, "offline-map", "core", "g_1.ntg2"))
+        with open(W.p(c, "offline-map", "core", "manifest.json"), "w") as f:
+            f.write('{"po": "assemble"}')
+        po = {e.__name__: e.wejscia(c) for e in ETAPY}
+        self.assertEqual(przed, po)
+        # a ponowna emisja w złożonym katalogu to jasna odmowa bez kasowania czegokolwiek
+        with self.assertRaisesRegex(Exception, "przeniesiony do dowodów.*od zera"):
+            graf_emisja.wykonaj(c)
+        self.assertTrue(os.path.isdir(W.p(c, "graph-emission")))
 
     def test_klonuj(self):
         src = os.path.join(self.tmp, "src")
@@ -611,7 +651,7 @@ class TestOverture(Baza):
     def test_brak_sdk(self):
         c = self.ctx(params={"overture_python": sys.executable})
         self.dane_osm(c)
-        with self.assertRaisesRegex(Exception, r"Brak SDK overturemaps .*pip install overturemaps"):
+        with self.assertRaisesRegex(Exception, r"Brak SDK overturemaps.*Pythona 3\.11.*pip install overturemaps"):
             overture.wykonaj(c)
 
     def test_pobranie_pamiec_i_source(self):
@@ -629,6 +669,8 @@ class TestOverture(Baza):
         rs = W.czytaj_json(W.p(c, "routing-source.json"))
         self.assertNotIn("overture_release", rs)
         self.assertEqual(W.czytaj_json(W.p(c, "build-inputs.json"))["overture_release"], "2026-12-10.0")
+        self.assertEqual(W.czytaj_json(W.p(c, "evidence", "BUILD-INPUTS.json")), W.czytaj_json(W.p(c, "build-inputs.json")))
+        self.assertEqual(W.czytaj_json(W.p(c, "evidence", "COUNTRY-PINS.json")), PINS)
         w2 = overture.wykonaj(c)
         self.assertTrue(w2["z_pamieci"])
         self.assertEqual(w2["sha256"], w["sha256"])

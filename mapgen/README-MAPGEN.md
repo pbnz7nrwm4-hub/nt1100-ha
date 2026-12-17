@@ -17,6 +17,10 @@ w schemacie Apex 1.0.3), `etapy/` (po jednym module na etap), `operator/` (kod o
 `~/apex-map-mac/mapgen/params.json` (`approval_id`, `integration_only`, `key`, opcjonalnie `overture_release`, `osm_url`,
 `zachowaj_budowy`, `extra_dir` – katalog z `shortcuts-*.apxcch`/`landmarks-*.apxalt` i `SHA256.txt`).
 
+Jednorazowo na Macu: `brew install osmium-tool tippecanoe`; SDK Overture wymaga Pythona ≥ 3.11, więc osobno:
+`brew install python@3.12 && /opt/homebrew/bin/python3.12 -m venv ~/apex-map-mac/venv && ~/apex-map-mac/venv/bin/pip install overturemaps`
+(mapgen sam znajdzie ten interpreter; inny: `overture_python` w `params.json`). Braki wypisuje etap 1 w Stacji.
+
 Testy (z katalogu repozytorium, bez sieci i danych): `python3 -m unittest discover -s mapgen/testy -v`.
 
 Czego mapgen NIE robi: nie publikuje, nie instaluje na tablecie, nie rusza CT100 ani Stacji, nie zapisuje hasła klucza.

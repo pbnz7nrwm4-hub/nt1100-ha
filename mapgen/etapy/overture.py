@@ -7,6 +7,7 @@ rc_overture.py dla „latest”); wybrane wydanie jest zapisywane. Pamięć podr
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -18,7 +19,9 @@ except ImportError:
 
 NAZWA = "Pobranie Overture"
 OCZEKIWANE_S = 1800
-TEST_SDK = "from overturemaps import record_batch_reader; from overturemaps.writers import copy,get_writer"
+# dokładnie te importy, których potrzebuje rc_overture.py (get_latest_release jest dopiero w nowszych wydaniach SDK)
+TEST_SDK = ("from overturemaps import record_batch_reader; from overturemaps.writers import copy,get_writer; "
+            "from overturemaps.core import get_latest_release")
 NAJNOWSZE = "from overturemaps.core import get_latest_release; print(get_latest_release())"
 WERSJA_SDK = 'import importlib.metadata as m; print(m.version("overturemaps"))'
 RELEASE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\.\d+")
@@ -37,7 +40,8 @@ def kandydaci(ctx):
     if pr.get("overture_python"):
         return [os.path.expanduser(pr["overture_python"])]
     out = []
-    for x in (sys.executable, os.path.join(os.fspath(ctx.base), "venv", "bin", "python"), W.ktory("python3")):
+    # najpierw środowisko przeznaczone dla SDK (BASE/venv), potem interpreter mapgen i python3 z PATH
+    for x in (os.path.join(os.fspath(ctx.base), "venv", "bin", "python"), sys.executable, W.ktory("python3")):
         if x and x not in out:
             out.append(x)
     return out
@@ -58,8 +62,11 @@ def znajdz_python(ctx):
             return x
         sprawdzone.append("%s (bez SDK)" % x)
     venv = os.path.join(os.fspath(ctx.base), "venv")
-    raise W.blad("Brak SDK overturemaps (sprawdzono: %s). Instalacja: python3 -m venv %s && %s/bin/pip install overturemaps"
-                 % ("; ".join(sprawdzone), venv, venv))
+    raise W.blad("Brak SDK overturemaps, czyli pakietu Pythona do pobierania Overture (sprawdzono: %s). Bieżące wydania SDK wymagają "
+                 "Pythona 3.11 lub nowszego (systemowy Python 3.9 z macOS nie wystarczy). Jednorazowa instalacja w Terminalu: "
+                 "brew install python@3.12 && /opt/homebrew/bin/python3.12 -m venv %s && %s/bin/pip install overturemaps "
+                 "(mapgen sam znajdzie %s/bin/python; inny interpreter: overture_python w params.json)"
+                 % ("; ".join(sprawdzone), venv, venv, venv))
 
 
 def _py_wynik(ctx, ov, kod, opis, timeout=300):
@@ -96,7 +103,8 @@ def wykonaj(ctx):
     W.usun_przebieg(ctx, "overture")
     for n in ("overture-poland.geojsonseq", "overture-stage", "source.json", "routing-source.json", "overture-dependencies.json",
               "evidence/overture-poland.json", "evidence/overture-sdk-version.txt", "evidence/source.json",
-              "evidence/routing-source.json", "evidence/overture-dependencies.json"):
+              "evidence/routing-source.json", "evidence/overture-dependencies.json", "evidence/BUILD-INPUTS.json",
+              "evidence/COUNTRY-PINS.json"):
         W.usun(ctx, W.p(ctx, n))
     spec = W.spec(ctx)
     bbox = spec["overture_bbox"]
@@ -164,6 +172,9 @@ def wykonaj(ctx):
     for n in ("source.json", "routing-source.json"):
         with open(W.p(ctx, n), "rb") as a, open(W.p(ctx, "evidence", n), "wb") as b:
             b.write(a.read())
+    # jak w BUILD-CT100.sh: wejścia budowy i piny operatora w dowodach (trafiają do ZIP-a dowodów)
+    shutil.copyfile(W.p(ctx, "build-inputs.json"), W.p(ctx, "evidence", "BUILD-INPUTS.json"))
+    shutil.copyfile(os.path.join(W.operator(ctx), "graph", "PINS.json"), W.p(ctx, "evidence", "COUNTRY-PINS.json"))
     W.zapisz_przebieg(ctx, "overture", release=release, sha256=meta["sha256"])
     return {"szczegol": "%s, %s%s" % (release, W.gb(meta["bytes"]), " (z pamięci)" if z_pamieci else ""),
             "release": release, "release_zrodlo": zrodlo_wydania, "sdk": sdk, "python": ov, "sha256": meta["sha256"],

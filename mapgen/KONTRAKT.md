@@ -117,3 +117,24 @@ Błąd etapu = `raise BladEtapu("komunikat po polsku, co się stało i co zrobi�
   agent pokazuje jako własny status `czeka_na_podpis`.
 - Stacja: ekran Budowa pokazuje 12 etapów z `postep.kroki[].nazwa/stan/s/szczegol`, `dziennik_ogon`, `blad_szczegoly`, `zrodla`,
   stan `podpis`; przyciski: „Zbuduj mapę od zera”, „Wznów”, „Zatrzymaj”, „Podpisz paczkę”. Tekst z agenta zawsze przez `esc()`.
+
+## Uzupełnienia (przegląd niezależny, 17.12.2026 – doprecyzowania, treść powyżej bez zmian)
+
+1. `overturemaps` to pakiet Pythona (SDK), nie narzędzie w PATH. Aktualne wydania wymagają Pythona ≥ 3.11, więc etap 3
+   uruchamia `rc_overture.py` osobnym interpreterem: `params.json` → `overture_python`, potem `BASE/venv/bin/python`,
+   potem interpreter mapgen i `python3`. Kontrola wstępna sprawdza import SDK tym interpreterem. Reszta mapgen: Python 3.9.
+2. `silnik.py` i `mapgen.py` dopisują `/opt/homebrew/bin` i `/usr/local/bin` na koniec PATH (launchd daje tylko systemowy).
+3. Błąd poza etapami też trafia do `stan.json`: `blad_szczegoly.etap` = `silnik` (wyjątek w silniku, przed lub między
+   etapami) albo `agent` (agent map nie pobrał kodu, nie uruchomił mapgen albo mapgen padł bez wpisu). Stacja ma dla
+   obu nazwy. Wiersze `ogon` i `dziennik_ogon` są przycinane do 600 znaków.
+4. `kod_commit`: nazwa katalogu `kod/<commit>/`, a gdy nie jest skrótem – zmienna `MAPGEN_KOD_COMMIT` (hex 7–64).
+5. `budowa_wznow` → agent `buduj polska --wznow` → zawsze `mapgen.py build --resume` (nigdy `--new`). Przed decyzją
+   „wznowić czy od zera” agent odświeża stan poleceniem `mapgen.py status`.
+6. Agent przekazuje `zatrzymywanie` w trakcie budowy; stan „buduje” bez żywego procesu agenta pokazuje jako
+   `zatrzymana` (da się wznowić). `sign-result.json` ma dodatkowe pole `budowa` (id podpisanej budowy); wynik podpisu
+   innej budowy nie jest pokazywany przy nowej paczce.
+7. Tożsamość etapu 11 (`skladanie`) liczy się z etapów 2–10; ponowna kontrola wstępna przy wznowieniu jej nie zmienia.
+   Wejścia etapu 6 biorą skrót manifestu IR z zapisu etapu 5, bo `assemble.py` przenosi pliki IR do `evidence/`.
+   Jeśli po składaniu trzeba powtórzyć etap 5–10, mapgen mówi wprost: „Zbuduj mapę od zera”.
+8. Etap 3 kopiuje `build-inputs.json` → `evidence/BUILD-INPUTS.json` i `graph/PINS.json` → `evidence/COUNTRY-PINS.json`
+   (jak `BUILD-CT100.sh`).

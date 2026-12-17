@@ -2,8 +2,10 @@
 
 Przy pierwszym uruchomieniu zasila BASE/zasoby z istniejących katalogów (dawne ~/apex-ir-mac/op-r42/prg i ~/apex-map-mac/ws/
 {glyphs,dem,wiki-cache.json,wikidata-cache.json}). Każdy zasób ma obok plik <nazwa>.sha256 z sumą treści.
-Wymagane: prg, glyphs. Opcjonalne (etapy umieją je odtworzyć): dem, wiki."""
+Wymagane: prg, glyphs. Opcjonalne (etapy umieją je odtworzyć): dem, wiki.
+Narzędzia w PATH: osmium, tippecanoe, openssl. SDK overturemaps to pakiet Pythona (nie polecenie): sprawdzany jak w etapie „overture”."""
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -17,7 +19,11 @@ from silnik import BladEtapu, sha256_katalogu
 NAZWA = 'Kontrola wstępna'
 OCZEKIWANE_S = 60
 
-NARZEDZIA = (('osmium', ['--version']), ('tippecanoe', ['--version']), ('openssl', ['version']), ('overturemaps', ['--help']))
+# (narzędzie w PATH, argumenty do wypisania wersji, jak je zdobyć). SDK overturemaps NIE jest narzędziem w PATH: to pakiet
+# Pythona, sprawdzany niżej tą samą funkcją co etap „overture” (znajdz_python).
+NARZEDZIA = (('osmium', ['--version'], 'Homebrew: brew install osmium-tool'),
+             ('tippecanoe', ['--version'], 'Homebrew: brew install tippecanoe'),
+             ('openssl', ['version'], 'jest w macOS jako /usr/bin/openssl; sprawdź PATH procesu agenta'))
 WOLNE_GB = 80
 # pliki operatora, bez których assemble.py i walidacja nie ruszą
 OPERATOR_WYMAGANE = ('assemble.py', 'graph/code/reference/graph2.py', 'graph/PINS.json', 'legacy/beta_acceptance.py',
@@ -98,14 +104,27 @@ def wykonaj(ctx):
         uwagi.append('brak klucza wydawcy %s (albo .pub.pem obok): budowa przejdzie, podpis nie' % key)
     if P.get('extra_dir') and not os.path.isdir(P['extra_dir']):
         bledy.append('extra_dir z params.json nie istnieje: %s' % P['extra_dir'])
+    elif P.get('extra_dir'):
+        dod = [n for n in sorted(os.listdir(P['extra_dir'])) if n.endswith(('.apxcch', '.apxalt'))]
+        if dod:
+            # pliki dodatkowe są przypisane do jednego graph_generation_id; świeże dane OSM = nowy graf = odmowa w etapie 11
+            uwagi.append('extra_dir (%s) zawiera %d plików dodatkowych (np. %s) policzonych dla konkretnego grafu: przy świeżych danych OSM '
+                         'graf będzie inny i etap „Składanie paczki” odmówi. Dla budowy od zera usuń extra_dir z params.json.'
+                         % (P['extra_dir'], len(dod), dod[0]))
     # narzędzia
     wersje = {'python3': sys.version.split()[0]}
-    for n, arg in NARZEDZIA:
+    for n, arg, skad in NARZEDZIA:
         if not shutil.which(n):
-            bledy.append('brak narzędzia %s w PATH (zainstaluj: brew install %s / pip3 install overturemaps)' % (n, n))
+            bledy.append('brak narzędzia %s (%s)' % (n, skad))
             continue
         wersje[n] = _wersja(n, arg)
-    ctx.szczegol('narzędzia: ' + ', '.join('%s %s' % (k, v.split()[-1] if v else '') for k, v in wersje.items()))
+    # SDK Overture (pakiet Pythona, potrzebny w etapie 3): sprawdzany już tu, żeby brak wyszedł w pierwszej minucie
+    try:
+        ov = importlib.import_module((__package__ or 'etapy') + '.overture')
+        wersje['overturemaps (python)'] = ov.znajdz_python(ctx)
+    except Exception as e:
+        bledy.append(str(e))
+    ctx.szczegol('narzędzia: ' + ', '.join('%s %s' % (k, v.split()[-1] if v else '') for k, v in wersje.items() if not k.startswith('overturemaps')))
     # wolne miejsce
     os.makedirs(ctx.base, exist_ok=True)
     wolne = shutil.disk_usage(ctx.base).free
@@ -157,7 +176,10 @@ def wykonaj(ctx):
                     uwagi.append('brak zasobu %s (opcjonalny; etap go odtworzy)' % nazwa)
                 continue
         s = _suma(dst)
-        stara = open(sumf).read().split()[0] if os.path.isfile(sumf) else None
+        stara = None
+        if os.path.isfile(sumf):
+            with open(sumf, encoding='utf-8') as f:
+                stara = (f.read().split() or [None])[0]
         if stara and stara != s:
             uwagi.append('zasób %s zmienił się od ostatniej sumy (zapisuję nową)' % nazwa)
         if stara != s:
@@ -166,7 +188,10 @@ def wykonaj(ctx):
     for u in uwagi:
         ctx.log('UWAGA: ' + u)
     if bledy:
-        raise BladEtapu('; '.join(bledy))
+        # jeden wiersz (stan.json), ale każdy problem osobno i ponumerowany, żeby dało się je przeczytać w Stacji
+        if len(bledy) == 1:
+            raise BladEtapu(bledy[0])
+        raise BladEtapu('%d problemy do usunięcia przed budową: ' % len(bledy) + '; '.join('(%d) %s' % (i, b) for i, b in enumerate(bledy, 1)))
     return {'szczegol': 'narzędzia OK, %.0f GB wolne, zasoby: %s' % (wolne / 1e9, ', '.join(sorted(zasoby)) or 'brak'),
             'narzedzia': wersje, 'wolne_gb': round(wolne / 1e9, 1), 'zasoby': zasoby, 'operator_sha256': op_sum, 'uwagi': uwagi,
             'params_sha256': hashlib.sha256(json.dumps({k: P.get(k) for k in ('approval_id', 'integration_only', 'osm_url', 'overture_release')},

@@ -684,7 +684,10 @@ def podpisz(paczka_dir, key, files_sha256_oczekiwany, approval_id, integration_o
             r = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', key, '-out', sp, rp])
             err = 'bad decrypt (tryb pytania w terminalu)' if r.returncode else ''
         if r.returncode or not os.path.isfile(sp) or os.path.getsize(sp) == 0:
-            if re.search(r'bad decrypt|bad password|wrong password|unable to load|could not read private key|error reading|decrypt', err, re.I):
+            # OpenSSL 3 (Homebrew): „Could not read private key … bad decrypt”; LibreSSL (/usr/bin/openssl w macOS): „unable to load
+            # key file … bad decrypt” albo „bad password read”. Klucz jako plik istnieje (sprawdzone wyżej), więc to hasło.
+            if re.search(r'bad decrypt|bad password|wrong password|unable to load|could not (read|find|load)[a-z ]* key|error reading|decrypt',
+                         err, re.I):
                 raise BladPakietu('BŁĄD podpisu: złe hasło klucza wydawcy', kod=5)
             raise BladPakietu('BŁĄD podpisu (openssl kod %d)' % r.returncode)
         with open(sp, 'rb') as f:

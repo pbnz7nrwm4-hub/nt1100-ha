@@ -295,7 +295,7 @@ function postepHtml(po,pelny){let h=`<div><div class="ch"><b class="val">${esc(p
  if(pelny)h+='<ol class="steps">'+(po.kroki||[]).map(k=>{const n=KROKI[k.krok]||k.krok;return `<li class="${k.stan==="trwa"?"now":k.stan==="zrobiony"?"done":""}"><span class="ic">${k.stan==="zrobiony"?"✓":k.stan==="trwa"?"●":"○"}</span><span>${esc(n)}</span><span class="t">${k.stan==="trwa"?min(k.s)+" z ok. "+min(k.oczekiwane_s)+" min":k.stan==="zrobiony"?"gotowe":"ok. "+min(k.oczekiwane_s)+" min"}</span></li>`}).join("")+"</ol>";
  if(po.uwaga)h+=`<p class="note">${esc(po.uwaga)}</p>`;return h}
 // mapgen 2 (kontrakt: mapgen/KONTRAKT.md §3, §4): 12 etapów, nazwy podaje agent (k.nazwa); to jest zapas, gdy ich brak.
-const KROKI_MG={kontrola_wstepna:"Kontrola wstępna",osm:"Pobranie OSM (Geofabrik)",overture:"Pobranie Overture",poi_snapshot:"Snapshot POI",graf_ir:"Graf: IR i bramka",graf_emisja:"Graf: emisja i kontrola",dem_wikipedia:"Wysokości i Wikipedia",kafle:"Kafle, granice, style",rdzen:"Rdzeń: adresy, POI, wysokości",ciekawe:"Ciekawe miejsca",skladanie:"Składanie paczki",walidacja:"Walidacja końcowej paczki"};
+const KROKI_MG={kontrola_wstepna:"Kontrola wstępna",osm:"Pobranie OSM (Geofabrik)",overture:"Pobranie Overture",poi_snapshot:"Snapshot POI",graf_ir:"Graf: IR i bramka",graf_emisja:"Graf: emisja i kontrola",dem_wikipedia:"Wysokości i Wikipedia",kafle:"Kafle, granice, style",rdzen:"Rdzeń: adresy, POI, wysokości",ciekawe:"Ciekawe miejsca",skladanie:"Składanie paczki",walidacja:"Walidacja końcowej paczki",silnik:"Silnik budowy (mapgen)",agent:"Przygotowanie budowy (agent map na Macu)"};
 const MGST={oczekuje:"oczekuje",trwa:"trwa",zrobiony:"zrobiony",pominiety:"bez zmian, pominięty",blad:"błąd"};
 const nazwaKr=k=>{k=(k&&typeof k==="object")?k:{};return String(k.nazwa||KROKI_MG[k.krok]||KROKI[k.krok]||k.krok||"?")};
 const czasS=s=>{s=Math.round(+s);if(!isFinite(s)||s<0)return "—";if(s<60)return s+" s";const m=Math.round(s/60);return m<60?m+" min":Math.floor(m/60)+" h "+(m%60)+" min"};
@@ -316,7 +316,7 @@ function naglowekMg(g){const b=(g.budowa&&typeof g.budowa==="object")?g.budowa:n
  return h+"</div>"}
 function bladMg(g){const d=g.blad_szczegoly;if(!d||typeof d!=="object")return g.blad?`<p class="msg bad">${esc(g.blad)}</p>`:"";
  const k=krokiMg(g.postep).find(x=>x.krok===d.etap),og=Array.isArray(d.ogon)?d.ogon:[];
- return `<div class="msg bad"><b>Błąd w etapie: ${esc(d.etap?(k?nazwaKr(k):nazwaKr({krok:d.etap})):"nieznany")}</b>${d.komunikat?"<br>"+esc(d.komunikat):""}</div>${og.length?`<pre class="lg" tabindex="0" aria-label="Ostatnie wiersze dziennika etapu">${esc(og.map(String).join("\n"))}</pre>`:""}`}
+ return `<div class="msg bad"><b>Błąd w etapie: ${esc(d.etap?(k?nazwaKr(k):nazwaKr({krok:d.etap})):"nieznany")}</b>${d.komunikat?"<br>"+esc(d.komunikat).replace(/[:;] \((\d+)\) /g,(m,n)=>(m[0]===":"?":":"")+"<br>("+n+") "):""}</div>${og.length?`<pre class="lg" tabindex="0" aria-label="Ostatnie wiersze dziennika etapu">${esc(og.map(String).join("\n"))}</pre>`:""}`}
 function dziennikMg(g){const d=Array.isArray(g.dziennik_ogon)?g.dziennik_ogon:[];if(!d.length)return "";
  return `<details class="more" id="bmlog"${BMLOG.open?" open":""}><summary>Dziennik (ostatnie wiersze)</summary><pre class="lg" id="bmlogpre" tabindex="0">${esc(d.map(String).join("\n"))}</pre></details>`}
 function podpisMg(g){const p=g.podpis;if(!p||typeof p!=="object"||!p.stan||p.stan==="brak")return "";const pk=g.paczka||{},kom=p.komunikat?" "+esc(p.komunikat):"",cz=p.czas?` <span class="note">${esc(NASTEPNE(p.czas))}</span>`:"";

@@ -34,6 +34,8 @@ FORMAT_GRAFU = 'apex-map-d1-graph/2.0'
 CO_ILE_S = 10           # stan.json co najwyżej co tyle sekund bez zmian (kontrakt: ≤ 30 s)
 OGON_ETAPU = 30
 OGON_DZIENNIKA = 50
+MAKS_WIERSZ = 600       # znaków wiersza dziennika w stan.json (Stacja czyta status agenta do 256 KB; pełny wiersz zostaje w dzienniku)
+KATALOGI_NARZEDZI = ('/opt/homebrew/bin', '/usr/local/bin')   # Homebrew (Apple Silicon, Intel): launchd daje procesom tylko /usr/bin:/bin:…
 DOMYSLNE_PARAMS = {
     'approval_id': None,
     'integration_only': True,
@@ -112,10 +114,14 @@ def wczytaj_params(base):
 
 
 def kod_commit():
-    """Agent rozpakowuje kod do BASE/kod/<commit>/mapgen/: commit = nazwa katalogu nad mapgen/."""
+    """Agent rozpakowuje kod do BASE/kod/<commit>/mapgen/: commit = nazwa katalogu nad mapgen/ (to jest kod, który naprawdę działa).
+    Gdy kod leży gdzie indziej, zapasowo zmienna MAPGEN_KOD_COMMIT ustawiana przez agenta (tylko szesnastkowy identyfikator)."""
     rodzic = os.path.dirname(KOD_DIR)
     if os.path.basename(os.path.dirname(rodzic)) == 'kod':
         return os.path.basename(rodzic)
+    z = os.environ.get('MAPGEN_KOD_COMMIT') or ''
+    if 7 <= len(z) <= 64 and all(c in '0123456789abcdef' for c in z):
+        return z
     return None
 
 
@@ -139,6 +145,11 @@ def zapisz_biezaca(base, dane):
     jw(os.path.join(base, 'biezaca.json'), dane)
 
 
+def przytnij(w, maks=MAKS_WIERSZ):
+    w = str(w)
+    return w if len(w) <= maks else w[:maks] + ' … (+%d znaków, całość w dzienniku)' % (len(w) - maks)
+
+
 def ogon_pliku(p, n):
     try:
         with open(p, 'rb') as f:
@@ -148,7 +159,17 @@ def ogon_pliku(p, n):
             dane = f.read().decode('utf-8', 'replace')
     except OSError:
         return []
-    return dane.splitlines()[-n:]
+    return [przytnij(w) for w in dane.splitlines()[-n:]]
+
+
+def uzupelnij_path():
+    """Dopisuje katalogi Homebrew na KONIEC PATH tego procesu (jeśli istnieją i ich tam nie ma). Proces uruchomiony przez launchd
+    ma tylko /usr/bin:/bin:/usr/sbin:/sbin, a osmium i tippecanoe są w /opt/homebrew/bin. Kolejność istniejących wpisów bez zmian."""
+    czesci = [x for x in os.environ.get('PATH', '').split(os.pathsep) if x]
+    for d in KATALOGI_NARZEDZI:
+        if d not in czesci and os.path.isdir(d):
+            czesci.append(d)
+    os.environ['PATH'] = os.pathsep.join(czesci or ['/usr/bin', '/bin'])
 
 
 # ---------- blokada ----------
@@ -730,63 +751,11 @@ class Silnik:
             self.wyjscie('budowa już trwa')
             return KOD_ZAJETE
         stare_sygnaly = {}
+        uzupelnij_path()
         try:
-            if nowa:
-                self._usun_stare()
-                self.id, self.kat = self._nowy_katalog()
-                for d in ('wejscia', 'praca', 'etapy', 'paczka'):
-                    os.makedirs(os.path.join(self.kat, d), exist_ok=True)
-                jw(os.path.join(self.kat, 'budowa.json'), {'id': self.id, 'start': iso(), 'kod_commit': kod_commit(), 'kod_katalog': KOD_DIR,
-                                                         'stan': 'buduje', 'przebieg': {}})
-            else:
-                budowy = lista_budow(self.base)
-                if id_:
-                    if id_ not in budowy:
-                        self.wyjscie('brak budowy %s' % id_)
-                        return KOD_BLAD
-                    bid = id_
-                else:
-                    bid = budowy[-1] if budowy else None
-                if not bid:
-                    self.wyjscie('brak budowy do wznowienia (użyj build --new)')
-                    return KOD_BLAD
-                bj0 = jl(os.path.join(katalog_budow(self.base), bid, 'budowa.json'), {}) or {}
-                if bj0.get('stan') == 'zwalidowana':
-                    self.wyjscie('budowa %s jest już zakończona i zwalidowana; nic do wznowienia (użyj build --new)' % bid)
-                    return KOD_BLAD
-                self.id, self.kat = bid, os.path.join(katalog_budow(self.base), bid)
-                for d in ('wejscia', 'praca', 'etapy', 'paczka'):
-                    os.makedirs(os.path.join(self.kat, d), exist_ok=True)
-                try:
-                    os.remove(os.path.join(self.kat, 'STOP'))
-                except OSError:
-                    pass
-                wzn = (bj0.get('wznowienia') or []) + [iso()]
-                self._bj_zmien(stan='buduje', przebieg={}, blad=None, blad_szczegoly=None, decyzja=None, koniec=None,
-                               wznowienia=wzn, kod_commit=kod_commit(), kod_katalog=KOD_DIR)
-            blok.opisz({'pid': os.getpid(), 'id': self.id, 'katalog': self.kat, 'start': iso()})
-            self._log_f = open(os.path.join(self.kat, 'dziennik.log'), 'a', encoding='utf-8')
-            self.log('=== mapgen %s budowa %s (kod %s, %s)' % ('nowa' if nowa else 'wznowienie', self.id, kod_commit() or KOD_DIR, iso()))
-            for s in (signal.SIGTERM,):
-                stare_sygnaly[s] = signal.signal(s, self._sygnal)
-            if sys.platform == 'darwin' and shutil.which('caffeinate'):
-                # Mac nie usypia się w trakcie budowy (dawniej caffeinate -i w MAC-MAP.sh); kończy się razem z tym procesem
-                try:
-                    subprocess.Popen(['caffeinate', '-i', '-w', str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                except OSError:
-                    pass
-            try:
-                return self._przebieg()
-            except Exception as e:  # błąd silnika (nie etapu): zapisany jako błąd budowy, nie „buduje” na zawsze
-                kom = 'błąd silnika mapgen %s: %s' % (type(e).__name__, e)
-                self.log(traceback.format_exc())
-                try:
-                    self._bj_zmien(stan='blad', koniec=iso(), blad='[silnik] ' + kom,
-                                   blad_szczegoly={'etap': 'silnik', 'komunikat': kom, 'ogon': list(self._ogon)})
-                except Exception:
-                    pass
-                self.wyjscie('STOP [silnik] ' + kom)
-                return KOD_BLAD
+            return self._buduj_z_blokada(blok, nowa, id_, stare_sygnaly)
+        except Exception as e:  # błąd silnika (nie etapu), także przed pierwszym etapem: zapisany jako błąd budowy, nie sam traceback
+            return self._blad_silnika(e)
         finally:
             for s, h in stare_sygnaly.items():
                 signal.signal(s, h)
@@ -799,6 +768,68 @@ class Silnik:
             except Exception:
                 pass
             blok.zwolnij()
+
+    def _blad_silnika(self, e):
+        kom = 'błąd silnika mapgen %s: %s' % (type(e).__name__, e)
+        tb = traceback.format_exc()
+        self.log(tb)
+        if self.kat:
+            try:
+                self._bj_zmien(stan='blad', koniec=iso(), blad='[silnik] ' + kom,
+                               blad_szczegoly={'etap': 'silnik', 'komunikat': kom,
+                                               'ogon': [przytnij(w) for w in (list(self._ogon) or tb.splitlines()[-OGON_ETAPU:])]})
+            except Exception:
+                pass
+        self.wyjscie(tb.rstrip())
+        self.wyjscie('STOP [silnik] ' + kom)
+        return KOD_BLAD
+
+    def _buduj_z_blokada(self, blok, nowa, id_, stare_sygnaly):
+        if nowa:
+            self._usun_stare()
+            self.id, self.kat = self._nowy_katalog()
+            for d in ('wejscia', 'praca', 'etapy', 'paczka'):
+                os.makedirs(os.path.join(self.kat, d), exist_ok=True)
+            jw(os.path.join(self.kat, 'budowa.json'), {'id': self.id, 'start': iso(), 'kod_commit': kod_commit(), 'kod_katalog': KOD_DIR,
+                                                     'stan': 'buduje', 'przebieg': {}})
+        else:
+            budowy = lista_budow(self.base)
+            if id_:
+                if id_ not in budowy:
+                    self.wyjscie('brak budowy %s' % id_)
+                    return KOD_BLAD
+                bid = id_
+            else:
+                bid = budowy[-1] if budowy else None
+            if not bid:
+                self.wyjscie('brak budowy do wznowienia (użyj build --new)')
+                return KOD_BLAD
+            bj0 = jl(os.path.join(katalog_budow(self.base), bid, 'budowa.json'), {}) or {}
+            if bj0.get('stan') == 'zwalidowana':
+                self.wyjscie('budowa %s jest już zakończona i zwalidowana; nic do wznowienia (użyj build --new)' % bid)
+                return KOD_BLAD
+            self.id, self.kat = bid, os.path.join(katalog_budow(self.base), bid)
+            for d in ('wejscia', 'praca', 'etapy', 'paczka'):
+                os.makedirs(os.path.join(self.kat, d), exist_ok=True)
+            try:
+                os.remove(os.path.join(self.kat, 'STOP'))
+            except OSError:
+                pass
+            wzn = (bj0.get('wznowienia') or []) + [iso()]
+            self._bj_zmien(stan='buduje', przebieg={}, blad=None, blad_szczegoly=None, decyzja=None, koniec=None,
+                           wznowienia=wzn, kod_commit=kod_commit(), kod_katalog=KOD_DIR)
+        blok.opisz({'pid': os.getpid(), 'id': self.id, 'katalog': self.kat, 'start': iso()})
+        self._log_f = open(os.path.join(self.kat, 'dziennik.log'), 'a', encoding='utf-8')
+        self.log('=== mapgen %s budowa %s (kod %s, %s)' % ('nowa' if nowa else 'wznowienie', self.id, kod_commit() or KOD_DIR, iso()))
+        for s in (signal.SIGTERM,):
+            stare_sygnaly[s] = signal.signal(s, self._sygnal)
+        if sys.platform == 'darwin' and shutil.which('caffeinate'):
+            # Mac nie usypia się w trakcie budowy (dawniej caffeinate -i w MAC-MAP.sh); kończy się razem z tym procesem
+            try:
+                subprocess.Popen(['caffeinate', '-i', '-w', str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
+        return self._przebieg()
 
     def _przebieg(self):
         # nazwy i czasy oczekiwane modułów (moduły, których nie da się wczytać, mają nazwy zapasowe)
@@ -875,7 +906,7 @@ class Silnik:
                     with self._dynlock:
                         self._dyn.update(etap=None)
                     self._bj_zmien(stan='blad', koniec=iso(), przebieg=przebieg, blad='[%s] %s' % (klucz, kom),
-                                   blad_szczegoly={'etap': klucz, 'komunikat': kom, 'ogon': list(self._ogon)})
+                                   blad_szczegoly={'etap': klucz, 'komunikat': kom, 'ogon': [przytnij(w) for w in self._ogon]})
                     self.wyjscie('STOP [%s] %s' % (klucz, kom))
                     return KOD_BLAD
                 s = int(time.time() - t0)

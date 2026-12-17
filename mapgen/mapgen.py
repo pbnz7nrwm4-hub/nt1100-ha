@@ -172,6 +172,7 @@ def parser():
 def main(argv=None, etapy_pakiet='etapy'):
     a = parser().parse_args(argv)
     base = silnik.base_dir()
+    silnik.uzupelnij_path()     # launchd: bez /opt/homebrew/bin nie ma osmium, tippecanoe ani openssl z Homebrew
     if a.c == 'build':
         return cmd_build(a, base, etapy_pakiet)
     if a.c == 'stop':
@@ -188,4 +189,10 @@ def main(argv=None, etapy_pakiet='etapy'):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # nieobsłużony błąd: pełny ślad do dziennika agenta, a na końcu jedno zdanie, które agent pokaże w Stacji
+        import traceback
+        traceback.print_exc()
+        print('STOP [mapgen] nieoczekiwany błąd programu %s: %s' % (type(e).__name__, e), flush=True)
+        sys.exit(1)

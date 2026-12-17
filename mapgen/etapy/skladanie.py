@@ -3,7 +3,7 @@
 1. operator/assemble.py na ctx.praca (bez zmian w kodzie operatora) -> pakiet LAB (ZIP) w ctx.praca.
    assemble.py PRZENOSI pliki (graf do offline-map/core, IR do evidence/NATIONAL-*) i otwiera część plików w trybie 'xb',
    więc w jednym katalogu praca działa dokładnie raz. Udany wynik jest zapamiętany w praca/.skladanie-lab.json razem
-   z tożsamością etapów 1–10; ponowne składanie (np. po zmianie approval_id) używa tego samego pakietu LAB.
+   z tożsamością etapów 2–10 (piszących do praca/); ponowne składanie (np. po zmianie approval_id) używa tego samego pakietu LAB.
 2. pakiet.zloz(): układ końcowy w <budowa>/paczka/ (bez release.json/release.sig) + ZIP dowodów.
 Style, poi.json, ciekawe.json niczego tu nie podmieniają: powstają u źródła w etapach 8–10."""
 import hashlib
@@ -21,8 +21,11 @@ ZNACZNIK = '.skladanie-lab.json'
 
 
 def _poprzednicy(ctx):
+    """Tożsamość etapów, które PISZĄ do praca/ (2–10). Kontrola wstępna (etap 1) do niej nie należy: niczego w praca/ nie tworzy
+    i przy każdym wznowieniu wykonuje się od nowa (inna lista zasobów, zmienione params), więc z nią każde „Wznów” po assemble.py
+    kończyłoby się odmową „zbuduj od nowa”, także po samej poprawce approval_id."""
     w = {}
-    for k in KLUCZE[:KLUCZE.index('skladanie')]:
+    for k in KLUCZE[KLUCZE.index('kontrola_wstepna') + 1:KLUCZE.index('skladanie')]:
         e = jl(os.path.join(ctx.budowa, 'etapy', k + '.json'), {}) or {}
         w[k] = [e.get('stan'), e.get('wejscia_sha256'), e.get('koniec')]
     return w
@@ -33,11 +36,11 @@ def _sha(p):
 
 
 def wejscia(ctx):
-    # Tożsamość etapów 1–10 (ich wejścia i chwila zakończenia: każde ponowne wykonanie wcześniejszego etapu ją zmienia)
+    # Tożsamość etapów 2–10 (ich wejścia i chwila zakończenia: każde ponowne wykonanie wcześniejszego etapu ją zmienia)
     # zamiast sum plików w praca/, bo assemble.py te pliki przenosi i suma po składaniu byłaby inna niż przed nim.
     P = ctx.params
     return {
-        'etapy_1_10': hashlib.sha256(json.dumps(_poprzednicy(ctx), sort_keys=True).encode()).hexdigest(),
+        'etapy_2_10': hashlib.sha256(json.dumps(_poprzednicy(ctx), sort_keys=True).encode()).hexdigest(),
         'assemble.py': _sha(os.path.join(ctx.operator, 'assemble.py')),
         'pakiet.py': _sha(os.path.join(KOD_DIR, 'pakiet.py')),
         'approval_id': P.get('approval_id'),
@@ -67,7 +70,7 @@ def wykonaj(ctx):
     z = jl(znacznik)
     if z and os.path.isfile(lab):
         if z.get('poprzednicy') != poprz:
-            raise BladEtapu('pakiet LAB w %s powstał z innych wyników etapów 1–10, a assemble.py nie może działać drugi raz w tym samym '
+            raise BladEtapu('pakiet LAB w %s powstał z innych wyników etapów 2–10, a assemble.py nie może działać drugi raz w tym samym '
                             'katalogu praca; zbuduj od nowa (build --new)' % praca)
         ctx.szczegol('pakiet LAB już złożony, sprawdzam sumę')
         if pakiet.sha_pliku(lab) != z.get('lab_sha256'):

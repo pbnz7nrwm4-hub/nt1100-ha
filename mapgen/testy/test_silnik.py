@@ -16,6 +16,7 @@ MAPGEN = os.path.dirname(TU)
 sys.path[:0] = [MAPGEN, TU]
 
 import pakiet  # noqa: E402
+import silnik  # noqa: E402
 import pomoc  # noqa: E402
 from etapy import KLUCZE  # noqa: E402
 
@@ -218,6 +219,49 @@ class TestSilnik(Baza):
         self.assertEqual([k['stan'] for k in d['postep']['kroki']], ['pominiety'] * 4 + ['zrobiony'] * 8)
         self.assertIsNone(d['blad'])
         self.assertEqual(len(self.budowy()), 1)
+
+    def test_blad_silnika_przed_pierwszym_etapem_trafia_do_stanu(self):
+        """Regresja: wyjątek w przygotowaniu budowy (przed etapami) kończył mapgen samym śladem na stdout, a stan.json dalej
+        pokazywał poprzedni stan. Teraz: kod 2, status „blad”, etap „silnik”, komunikat i ślad w blad_szczegoly."""
+        self.ster({'osm': {'blad': True}})
+        self.assertEqual(self.run_('build', '--new')[0], 2)
+        kat = os.path.join(self.base, 'budowy', self.budowy()[-1])
+        os.remove(os.path.join(kat, 'dziennik.log'))
+        os.mkdir(os.path.join(kat, 'dziennik.log'))       # dziennika nie da się otworzyć
+        self.ster({})
+        kod, out = self.run_('build', '--resume')
+        self.assertEqual(kod, 2, out)
+        self.assertIn('STOP [silnik]', out)
+        d = self.stan()
+        self.sprawdz_stan(d)
+        self.assertEqual(d['status'], 'blad')
+        self.assertTrue(d['blad'].startswith('[silnik] błąd silnika mapgen'), d['blad'])
+        self.assertEqual(d['blad_szczegoly']['etap'], 'silnik')
+        self.assertTrue(any('Traceback' in w or 'Error' in w for w in d['blad_szczegoly']['ogon']))
+        self.assertIsNone(silnik.kto_buduje(self.base))      # blokada zwolniona
+
+    def test_dlugie_wiersze_dziennika_sa_przycinane_w_stanie(self):
+        """stan.json trafia do status.json agenta, który Stacja czyta do 256 KB: jeden bardzo długi wiersz nie może go rozsadzić."""
+        self.assertEqual(silnik.przytnij('abc'), 'abc')
+        self.assertTrue(len(silnik.przytnij('x' * 100000)) < silnik.MAKS_WIERSZ + 60)
+        p = os.path.join(self.t, 'log')
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write('krótki\n' + 'ż' * 50000 + '\nostatni\n')
+        o = silnik.ogon_pliku(p, 50)
+        self.assertEqual(o[-1], 'ostatni')
+        self.assertTrue(all(len(w) < silnik.MAKS_WIERSZ + 60 for w in o))
+        self.assertIn('całość w dzienniku', o[-2])
+
+    def test_path_dla_launchd(self):
+        from unittest import mock
+        d = os.path.join(self.t, 'brew')
+        os.makedirs(d)
+        with mock.patch.object(silnik, 'KATALOGI_NARZEDZI', (d, os.path.join(self.t, 'nie-ma'))), \
+                mock.patch.dict(os.environ, {'PATH': '/usr/bin:/bin'}):
+            silnik.uzupelnij_path()
+            self.assertEqual(os.environ['PATH'], '/usr/bin:/bin' + os.pathsep + d)
+            silnik.uzupelnij_path()
+            self.assertEqual(os.environ['PATH'].count(d), 1)
 
     def test_blad_polecenia_ogon_z_wyjscia_procesu(self):
         self.ster({'osm': {'sh_blad': True}})
@@ -424,6 +468,38 @@ class TestCalosc(Baza):
         self.assertEqual(kod, 0)
         self.assertEqual({g['id']: g for g in self.stan()['bramki']}['konsument']['stan'], 'ok')
 
+    def test_wznowienie_po_bledzie_skladania_nie_wymaga_budowy_od_zera(self):
+        """Regresja: po assemble.py (działa raz na katalog praca) błąd układu końcowego, np. zły approval_id, musi dać się naprawić
+        przez poprawkę params.json i „Wznów”. Kontrola wstępna (etap 1) wykonuje się przy wznowieniu od nowa i nie może unieważniać
+        gotowego pakietu LAB (dawniej: „powstał z innych wyników etapów 1–10 … zbuduj od nowa”, czyli 4–5 godzin od początku)."""
+        self.params({'approval_id': 'zła zgoda!', 'integration_only': True, 'key': self.klucz})
+        kod, out = self.run_('build', '--new')
+        self.assertEqual(kod, 2, out)
+        d = self.stan()
+        self.assertEqual(d['blad_szczegoly']['etap'], 'skladanie')
+        self.assertIn('approval_id', d['blad'])
+        self.assertFalse(os.path.exists(os.path.join(self.base, 'biezaca.json')))
+        self.params({'approval_id': ZGODA, 'integration_only': True, 'key': self.klucz})
+        self.ster({'ciekawe': {'lab': True}, 'kontrola_wstepna': {'wejscie': 2}})     # etap 1 ma inne wejścia i wykona się od nowa
+        n = len(self.licznik())
+        kod, out = self.run_('build', '--resume')
+        self.assertEqual(kod, 0, out)
+        self.assertEqual(self.licznik()[n:], ['kontrola_wstepna'])      # etapy 2–10 pominięte, assemble.py nie był wołany drugi raz
+        self.assertEqual(self.stan()['status'], 'czeka_na_podpis')
+        # natomiast ponowne wykonanie etapu piszącego do praca/ po assemble.py nadal jest odmową (z jasnym komunikatem)
+        self.ster({'ciekawe': {'lab': True}, 'kontrola_wstepna': {'wejscie': 2}, 'rdzen': {'wejscie': 2}})
+        self.params({'approval_id': ZGODA + 'b', 'integration_only': True, 'key': self.klucz})
+        b1 = self.budowy()[-1]
+        bj = os.path.join(self.base, 'budowy', b1, 'budowa.json')
+        with open(bj) as f:
+            j = json.load(f)
+        j['stan'] = 'blad'
+        with open(bj, 'w') as f:
+            json.dump(j, f)
+        kod, out = self.run_('build', '--resume', b1)
+        self.assertEqual(kod, 2, out)
+        self.assertIn('zbuduj od nowa', self.stan()['blad'])
+
     def test_walidacja_nieudana_nie_rusza_biezacej(self):
         self.params({'approval_id': ZGODA, 'integration_only': True, 'key': self.klucz})
         # pierwsza budowa: OK -> biezaca
@@ -447,13 +523,22 @@ class TestKontrolaWstepna(unittest.TestCase):
         self.t = tempfile.mkdtemp(prefix='mapgen-kw-')
         self.bin = os.path.join(self.t, 'bin')
         os.makedirs(self.bin)
-        for n in ('osmium', 'tippecanoe', 'overturemaps'):
+        for n in ('osmium', 'tippecanoe'):
             p = os.path.join(self.bin, n)
             with open(p, 'w') as f:
                 f.write('#!/bin/sh\necho "%s 1.0"\n' % n)
             os.chmod(p, 0o755)
         self.stary_path = os.environ['PATH']
         os.environ['PATH'] = self.bin + os.pathsep + self.stary_path
+        # SDK overturemaps to pakiet Pythona (nie polecenie w PATH): atrapa pakietu + interpreter, który go widzi
+        site = os.path.join(self.t, 'sdk')
+        pomoc.zapisz_drzewo(site, {'overturemaps/__init__.py': b'def record_batch_reader(*a, **k): pass\n',
+                                   'overturemaps/core.py': b'def get_latest_release(): return "2026-12-10.0"\n',
+                                   'overturemaps/writers.py': b'def copy(*a): pass\ndef get_writer(*a, **k): pass\n'})
+        self.ovpython = os.path.join(self.t, 'ovpython')
+        with open(self.ovpython, 'w') as f:
+            f.write('#!/bin/sh\nPYTHONPATH="%s" exec "%s" -B "$@"\n' % (site, sys.executable))
+        os.chmod(self.ovpython, 0o755)
         op = pomoc.operator_atrapa(os.path.join(self.t, 'operator'))
         for f_ in ('graph/PINS.json', 'legacy/beta_acceptance.py', 'prg/PRG-PROVENANCE.json', 'prg/admin-index.json'):
             pomoc.zapisz_drzewo(op, {f_: b'{}'})
@@ -464,7 +549,7 @@ class TestKontrolaWstepna(unittest.TestCase):
         self.log = []
         self.ctx = types.SimpleNamespace(
             base=os.path.join(self.t, 'base'), zasoby=os.path.join(self.t, 'base', 'zasoby'), operator=op,
-            params={'approval_id': ZGODA, 'integration_only': True, 'key': '', 'min_wolne_gb': 0,
+            params={'approval_id': ZGODA, 'integration_only': True, 'key': '', 'min_wolne_gb': 0, 'overture_python': self.ovpython,
                     'zasoby_zrodla': {'prg': os.path.join(stare, 'prg'), 'glyphs': os.path.join(stare, 'ws', 'glyphs'),
                                       'dem': os.path.join(stare, 'ws', 'dem'), 'wiki/wiki-cache.json': os.path.join(stare, 'ws', 'wiki-cache.json'),
                                       'wiki/wikidata-cache.json': os.path.join(stare, 'ws', 'wikidata-cache.json')}},
@@ -499,6 +584,38 @@ class TestKontrolaWstepna(unittest.TestCase):
         self.assertIn('approval_id', t)
         self.assertIn('brak zasobu prg', t)
         self.assertIn('SHA256SUMS', t)
+        self.assertIn('3 problemy', t)
+        self.assertIn('(1) ', t)
+        self.assertIn('(3) ', t)
+
+    def test_overturemaps_to_pakiet_pythona_nie_narzedzie(self):
+        """Regresja: „brak narzędzia overturemaps w PATH (brew install overturemaps / pip3 install overturemaps)”."""
+        from silnik import BladEtapu
+        w = self.kw.wykonaj(self.ctx)       # w PATH nie ma polecenia overturemaps, a kontrola przechodzi (SDK jest w interpreterze)
+        self.assertEqual(w['narzedzia']['overturemaps (python)'], self.ovpython)
+        self.assertNotIn('overturemaps', w['narzedzia'])
+        self.ctx.params['overture_python'] = sys.executable      # interpreter bez SDK
+        os.remove(os.path.join(self.bin, 'tippecanoe'))
+        stary = os.environ['PATH']
+        os.environ['PATH'] = self.bin + os.pathsep + '/usr/bin' + os.pathsep + '/bin'
+        try:
+            with self.assertRaises(BladEtapu) as e:
+                self.kw.wykonaj(self.ctx)
+        finally:
+            os.environ['PATH'] = stary
+        t = str(e.exception)
+        self.assertNotIn('brew install overturemaps', t)
+        self.assertNotIn('narzędzia overturemaps', t)
+        self.assertIn('brak narzędzia tippecanoe (Homebrew: brew install tippecanoe)', t)
+        self.assertEqual(t.count('pip install overturemaps'), 1)      # wskazówka o SDK raz, przy SDK
+        self.assertIn('Pythona 3.11', t)
+
+    def test_extra_dir_ostrzezenie(self):
+        ed = os.path.join(self.t, 'dodatkowe')
+        pomoc.zapisz_drzewo(ed, {'shortcuts-0123456789abcdef.apxcch': b'x'})
+        self.ctx.params['extra_dir'] = ed
+        w = self.kw.wykonaj(self.ctx)
+        self.assertTrue(any('extra_dir' in u and 'usuń extra_dir' in u for u in w['uwagi']))
 
 
 if __name__ == '__main__':

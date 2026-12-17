@@ -421,7 +421,10 @@ def srodowisko(ctx, **dodatkowe):
 
 
 def wymagaj(narzedzie, env=None):
-    if not shutil.which(narzedzie, path=(env or os.environ).get("PATH")):
+    brak = not shutil.which(narzedzie, path=(env or os.environ).get("PATH"))
+    if narzedzie == "osmium" and env is not None and not env.get("APEX_OSMIUM_REAL"):
+        brak = True     # w PATH jest tylko bin/osmium (osmium-disk-wrapper), a prawdziwego osmium, które on woła, nie ma
+    if brak:
         raise blad("brak narzędzia %s (Homebrew: brew install %s)" % (narzedzie, {"osmium": "osmium-tool"}.get(narzedzie, narzedzie)))
 
 

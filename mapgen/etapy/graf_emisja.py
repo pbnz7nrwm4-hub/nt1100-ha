@@ -16,17 +16,23 @@ FAZY = ("emit", "parity", "structural")
 
 
 def wejscia(ctx):
-    m = W.p(ctx, "ir", "ir-manifest.json")
+    # Tożsamość IR = przebieg etapu graf_ir (z zapisaną sumą ir-manifest.json), NIE suma pliku ir/ir-manifest.json liczona teraz:
+    # assemble.py (etap 11) przenosi ten plik do evidence/, więc po składaniu suma „teraz” dawałaby „brak”, etap uruchamiałby się
+    # przy każdym „Wznów”, kasował graph-emission i kończył błędem, którego nie da się naprawić bez budowy od zera.
     return W.wejscia_wspolne(ctx, zalezy_od=("osm", "overture", "graf_ir"), kod=("graph", "build_inputs.py"),
-                             ir_manifest=W.sha256_pliku(m) if os.path.isfile(m) else "brak")
+                             ir_manifest=W.czytaj_json(W.p(ctx, "przebiegi", "graf_ir.json"), {}).get("ir_manifest_sha256") or "brak")
 
 
 def wykonaj(ctx):
+    # najpierw kontrola wejścia, dopiero potem sprzątanie: bez IR nie wolno skasować gotowej graph-emission
+    if not os.path.isfile(W.p(ctx, "ir", "ir-manifest.json")):
+        if os.path.isfile(W.p(ctx, "evidence", "NATIONAL-ir-manifest.json")):
+            raise W.blad("IR tej budowy został już przeniesiony do dowodów przez składanie paczki (assemble.py), więc emisji grafu "
+                         "nie da się powtórzyć w tym katalogu budowy. Zbuduj mapę od zera.")
+        raise W.blad("brak ir/ir-manifest.json: najpierw etap „graf_ir”")
     W.usun_przebieg(ctx, "graf_emisja")
     W.usun(ctx, W.p(ctx, "graph-emission"), W.p(ctx, "scratch", "emisja"), W.p(ctx, "evidence", "graph-emission.sha256"),
            W.p(ctx, "evidence", "emission-ir-manifest.sha256"))
-    if not os.path.isfile(W.p(ctx, "ir", "ir-manifest.json")):
-        raise W.blad("brak ir/ir-manifest.json: najpierw etap „graf_ir”")
     spec = W.spec(ctx)
     W.read_spec_operatora(ctx, W.p(ctx, "build-inputs.json"))
     env = W.srodowisko(ctx, APEX_SQLITE_CACHE_MIB=W.params(ctx).get("sqlite_cache_mib", W.SQLITE_CACHE_MIB))

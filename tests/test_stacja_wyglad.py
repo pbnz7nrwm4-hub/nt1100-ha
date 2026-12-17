@@ -117,7 +117,11 @@ class BudowaMapgen2(unittest.TestCase):
         blok = HTML[i:HTML.index("};", i)]
         for k in self.KLUCZE:
             self.assertIn(k + ":", blok, k)
+        for k in ("silnik", "agent"):   # błąd poza etapami też ma nazwę po polsku
+            self.assertIn(k + ':"', blok, k)
         self.assertIn("const KROKI=", HTML)
+        # kilka braków z kontroli wstępnej: każdy w osobnym wierszu, po zabezpieczeniu tekstu
+        self.assertIn('esc(d.komunikat).replace(/[:;] \\((\\d+)\\) /g', HTML)
 
     def test_przyciski_i_statusy(self):
         for f in ('id="bmbud"', 'id="bmwznow"', 'id="bmstop"', 'id="bmpodpis"', "Zbuduj mapę od zera", "Podpisz paczkę", "Zatrzymaj",
