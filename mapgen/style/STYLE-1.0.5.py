@@ -56,6 +56,14 @@ def patch(d,log,variant=''):
             pa['text-color']=['case',['==',kd,'yellow'],'#111111','#ffffff'];pa['text-halo-width']=0;pa.pop('text-halo-color',None);log.append(i+': tarcza')
         elif i in('beta-track','dod-gruntowe'):
             l.setdefault('layout',{})['visibility']='none';log.append(i+': ukryte (visibility none; id zostaje)')
+        elif l.get('source-layer')=='znaki':
+            # 17.12 (decyzja Adriana): znak „Ustap pierwszenstwo” (give_way) nie jest rysowany; STOP, przejazd kolejowy i brod zostaja
+            f=l.get('filter')
+            if isinstance(f,list) and len(f)==3 and f[0]=='in' and isinstance(f[2],list) and f[2][:1]==['literal']:
+                f[2]=['literal',[x for x in f[2][1] if x!='give_way']];log.append(i+': bez give_way')
+            elif isinstance(f,list) and f[:1]==['==']:pass          # warstwa i tak wylaczona (__brak__)
+            elif f is not None:l['filter']=['all',f,['!=',['get','k'],'give_way']];log.append(i+': bez give_way')
+            if i=='dod-znaki-ikona':ly=l['layout'];ly['icon-size']=scale_icon(ly['icon-size'],ICON_SCALE);log.append(i+': ikony x%s'%ICON_SCALE)
         elif i in('signals','dod-znaki-ikona'):
             ly=l['layout'];ly['icon-size']=scale_icon(ly['icon-size'],ICON_SCALE);log.append(i+': ikony x%s'%ICON_SCALE)
 add_sprites();allnames=set(json.load(open(os.path.join(DST,'sprite.json'))))
