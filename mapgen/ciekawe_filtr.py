@@ -7,7 +7,7 @@ d=json.load(open(p,encoding='utf-8'))
 assert isinstance(d,list),'ciekawe.json: oczekiwano listy'
 KRZ=re.compile(r'^(krzy[zż]|kapliczk|figur|pomnik krzy|przydro[zż]n|kaplic)',re.I)
 RUIN=re.compile(r'ruin',re.I)
-OK_RUIN=re.compile(r'zam(ek|ku|k)|dw[oó]r|pa[lł]ac|fort|twierdz|strażnic|strazic|baszt|wie[zż]a',re.I)
+OK_RUIN=re.compile(r'zam(ek|ku|k)|dw[oó]r|pa[lł]ac|fort|twierdz|strażnic|strazic|baszt|wie[zż]',re.I)
 keep=[];drop=[]
 for r in d:
     n=r.get('n','') or ''

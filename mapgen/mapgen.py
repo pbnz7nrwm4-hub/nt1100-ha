@@ -142,13 +142,18 @@ def run(a):
         S.status='bezczynny';S.note='walidacja PASS; czeka na podpis (uruchom ponownie z terminala: haslo klucza wydawcy)';end('kontrola',False);stop.set();print(S.note);return
     cmd=[sys.executable,os.path.expanduser(sc['release']),'build',labzip,ro,'--approval-id',P['approval_id'],'--key',P['key']]
     fc=os.path.join(P['ws'],'wikipedia-fill','ciekawe.filled.json')
-    if os.path.exists(fc):cmd+=['--ciekawe',fc]
+    if os.path.exists(fc):cmd+=['--ciekawe',ciekawe_przefiltruj(P,fc)]
     if not P['integration_only']:cmd.append('--publication')
     if subprocess.call(cmd):fail('kontrola','budowa/podpis paczki nie powiodly sie')
     S.rel=jl(rep);S.write();S.gate=pub_check(P,'integracja' if P['integration_only'] else 'publikacja',S)
     S.status='gotowa_do_publikacji' if S.gate['dozwolone'] else 'bezczynny'
     if not S.gate['dozwolone']:S.note='paczka podpisana, ale bramka nie pozwala: '+'; '.join(S.gate['powody'])
     end('kontrola');stop.set();print(json.dumps(S.doc()['paczka'],indent=1))
+def ciekawe_przefiltruj(P,fc):
+    """Wypelnione opisy (wikipedia-fill) pochodza ze starej listy: te same reguly co ciekawe_filtr.py (bez krzyzy/kapliczek/figur/ruin innych niz zamki)."""
+    out=os.path.join(P['ws'],'ciekawe.filled.filtered.json');shutil.copyfile(fc,out)
+    if subprocess.call([sys.executable,os.path.join(D,'ciekawe_filtr.py'),out,os.path.join(P['ws'],'evidence','ciekawe-filled-wykluczone.json')]):sys.exit('ciekawe_filtr nie powiodl sie')
+    return out
 def sign(a):
     """Podpis juz zbudowanej i zwalidowanej paczki LAB (bez ponownej budowy). Haslo: --passin-stdin (pierwsza linia stdin) albo pytanie openssl w terminalu."""
     P=params();labzip=os.path.join(P['ws'],P['lab_zip']);ro=P['release_out']
@@ -157,7 +162,7 @@ def sign(a):
     S=St(P);S.val=jl(os.path.join(P['ws'],'VALIDATION.json'));S.done={k:0 for k,_ in STEPS[:-1]}
     cmd=[sys.executable,os.path.expanduser(P['scripts']['release']),'build',labzip,ro,'--approval-id',P['approval_id'],'--key',P['key']]
     fc=a.ciekawe or os.path.join(P['ws'],'wikipedia-fill','ciekawe.filled.json')
-    if os.path.exists(fc):cmd+=['--ciekawe',fc]
+    if os.path.exists(fc):cmd+=['--ciekawe',ciekawe_przefiltruj(P,fc)]
     if not P['integration_only']:cmd.append('--publication')
     style_dir=a.style_dir
     if not style_dir and os.path.isfile(P['style_script']):
