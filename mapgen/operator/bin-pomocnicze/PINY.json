@@ -1,0 +1,14 @@
+{
+  "opis": "Pomocnicy silnik-tras przypięci przez operator R4 (evidence/LEGACY-SOURCE-PROVENANCE.json): suma blob git każdego pliku. Pliki w tym katalogu = te bloby (git show HEAD:silnik-tras/<plik>, 17.12.2026, zgodne z bieżącą gałęzią).",
+  "helper_repository": "pbnz7nrwm4-hub/nt1100-ha",
+  "helper_commit": "2c21b4246e38304996a4bbd410f65c7ff63dd2cb",
+  "helper_git_blob_sha1": {
+    "apex-prep-vector.py": "fcb3eee80699a7070a1e7d190fcdc85efd2419c9",
+    "apex-ne-prep.py": "1401b2703b3c47e5cc7622eb0fde0d8c05e67fa6",
+    "apex-dodatki.py": "7f7cbabdb8904d6f436ee440b4b5e2db39c16401",
+    "ciekawe_kuracja.py": "517bb367b38a7e5b77d93bb2d428bb9b2be178de",
+    "miejsca.py": "c53991b1021538093c39bd7ade4c7ba9cee2b7c2",
+    "znacznik.py": "ddcf8ff42c3390bb0618aeafbdc615655b4d4977",
+    "dem.py": "8e38272e19ebaf86d93e900421e317d79839eaf4"
+  }
+}

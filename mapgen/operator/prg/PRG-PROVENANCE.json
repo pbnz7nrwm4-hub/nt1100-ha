@@ -1,0 +1,57 @@
+{
+  "source": "APEX-PRG.zip, PRG GUGiK, snapshot files 2026-12-03",
+  "archive_sha256": "038509df02820111fa482a136fb3a529e28ab057be35ba6bf3b2f1080062c05a",
+  "transform": "ETRS89 EPSG:4258 -> WGS84 EPSG:4326; boundaries from every ring, rounded 1e-7 degrees; no feature excluded",
+  "counts": {
+    "2": {
+      "features": 1,
+      "vertices": 72997,
+      "source_files": {
+        "A00_Granice_panstwa.cpg": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824",
+        "A00_Granice_panstwa.dbf": "f1502cd8b6f1ddd8a0ccbb94574b8face91e9a8344ac8ae940e7e83e69b6a268",
+        "A00_Granice_panstwa.prj": "1d73d2a118be0020575764d43a69c16a11d0cecfae4a5a6499179943a5343486",
+        "A00_Granice_panstwa.qmd": "6f31ff4f1c9d7fbcb839869c5b577307806f0b1c9538bdcebe99ce99b55e34c4",
+        "A00_Granice_panstwa.shp": "9e8ac496c73c636fb36a2056bc4f67de7b1f71448056f0514988b8545764d4a5",
+        "A00_Granice_panstwa.shx": "5cf32fbaee806583cf701c8b140ec9c034c468dd060b6c4eef041ef9b66755ed"
+      }
+    },
+    "4": {
+      "features": 16,
+      "vertices": 424115,
+      "source_files": {
+        "A01_Granice_wojewodztw.cpg": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824",
+        "A01_Granice_wojewodztw.dbf": "fd0fad715a799a9f84942ec360f673a769e113e4c12c218e006c91643f91aede",
+        "A01_Granice_wojewodztw.prj": "1d73d2a118be0020575764d43a69c16a11d0cecfae4a5a6499179943a5343486",
+        "A01_Granice_wojewodztw.qmd": "6f31ff4f1c9d7fbcb839869c5b577307806f0b1c9538bdcebe99ce99b55e34c4",
+        "A01_Granice_wojewodztw.shp": "14a8c609d8000cd902d5bcb79760cc1319525fa3c168a22fd51d647675b25af3",
+        "A01_Granice_wojewodztw.shx": "58ec8a661a4cf4a5bc9b538c9f44283ead6890f1d391623a40dbd144a8446927"
+      }
+    },
+    "6": {
+      "features": 380,
+      "vertices": 2180601,
+      "source_files": {
+        "A02_Granice_powiatow.cpg": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824",
+        "A02_Granice_powiatow.dbf": "7f2440c1df26c7743c434621cc48c955b286a3d202b74b8566f300b491d2a000",
+        "A02_Granice_powiatow.prj": "1d73d2a118be0020575764d43a69c16a11d0cecfae4a5a6499179943a5343486",
+        "A02_Granice_powiatow.qmd": "6f31ff4f1c9d7fbcb839869c5b577307806f0b1c9538bdcebe99ce99b55e34c4",
+        "A02_Granice_powiatow.shp": "632741c12cc47ade315d64697f943ca5c23c74f339f65f0d39126f66173b49b3",
+        "A02_Granice_powiatow.shx": "e29ee7157a98070f1c6c034e775e17cccf49a46b0e2d06b1e06ee0a7fa2969b7"
+      }
+    },
+    "7": {
+      "features": 2479,
+      "vertices": 5208238,
+      "source_files": {
+        "A03_Granice_gmin.cpg": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824",
+        "A03_Granice_gmin.dbf": "5583248ec3f28c14bbc1613c6cb4c81d86c6bbb9a7f5f12d46d52f929e63f8cb",
+        "A03_Granice_gmin.prj": "1d73d2a118be0020575764d43a69c16a11d0cecfae4a5a6499179943a5343486",
+        "A03_Granice_gmin.qmd": "6f31ff4f1c9d7fbcb839869c5b577307806f0b1c9538bdcebe99ce99b55e34c4",
+        "A03_Granice_gmin.shp": "22a471022a49d7d8722c10dea5c5548e4790a65f4c5942f6e104c3d46f4c5a0f",
+        "A03_Granice_gmin.shx": "a83531923c1de8c3b680e4d092b078249150a62d78b94e886ec435f59341e086"
+      }
+    }
+  },
+  "geojsonseq_sha256": "589d48ba59a59f68cd8e44edfb6949e792099d3bd8ea7b02c6094284354d3e43",
+  "admin_index_sha256": "a68b8843c3870b3c72cf127ae79b9e60dd6f5ff067e4ad9cc86766727f78dc63"
+}

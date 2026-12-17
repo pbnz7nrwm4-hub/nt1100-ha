@@ -1224,7 +1224,7 @@ class Apex:
             return "niezaliczone kontrole: " + ", ".join(zle)
         return ""
 
-    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij", "podpisz")
+    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij", "podpisz", "budowa_zatrzymaj", "budowa_wznow")
 
     def mapy_polecenie(self, op, pola):
         """Polecenia nowego API agenta map (harmonogram, zadania, parametry z historią). Walidację zakresów i opisy robi agent; Stacja sprawdza tylko kształt."""

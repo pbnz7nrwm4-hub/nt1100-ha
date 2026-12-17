@@ -1,0 +1,10 @@
+{
+  "opis": "Zasoby spoza repozytorium (za duże): oczekiwane w BASE/zasoby/<klucz>, sprawdzane sumą przed użyciem (etap kafle).",
+  "prg/prg-lines.geojsonseq.gz": {
+    "sha256": "589d48ba59a59f68cd8e44edfb6949e792099d3bd8ea7b02c6094284354d3e43",
+    "bytes": 59405529,
+    "rozpakowany_sha256": "94314c929388c2a32621d6ba654bc62a2581aa90998463772c83b79d638f1eea",
+    "rozpakowany_bytes": 187987903,
+    "zrodlo": "operator R4 prg/prg-lines.geojsonseq.gz (w PRG-PROVENANCE.json jako geojsonseq_sha256; ta sama suma), PRG GUGiK 2026-12-03"
+  }
+}

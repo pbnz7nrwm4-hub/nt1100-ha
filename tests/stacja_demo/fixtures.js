@@ -4,6 +4,19 @@ const WARSTWY=__WARSTWY__;
 const kroki=(n)=>[["przygotowanie",300],["dane",1500],["core",9000],["kafle",5400],["kontrola",900],["podział na części",300]].map(([krok,o],i)=>({krok,oczekiwane_s:o,stan:i<n?"zrobiony":i===n?"trwa":"czeka",s:i===n?3900:o}));
 const paczka={id:"polska",nazwa:"Polska",data:"2026-12-01",bytes:3645456589};
 const budowa={skrypty_commit:"92c2e4c",skrypty_ref:"main",budynki:"uproszczone",profil_zamrozony:true,poi:["jedzenie","noclegi","paliwo","serwisy"],ciekawe:["zamki","punkty_widokowe"],drzewa_las_mb:280,drzewa_pas_m:60,dodatki:["adresy","powiaty","dem"],dodatki_wylaczone:["przystanki"]};
+// mapgen 2 (KONTRAKT.md §3-4): 12 etapów; n = numer etapu bieżącego (1-12), ewentualnie 12 = wszystkie zrobione
+const MGK=[["kontrola_wstepna","Kontrola wstępna",20],["osm","Pobranie OSM (Geofabrik)",600],["overture","Pobranie Overture",1800],["poi_snapshot","Snapshot POI",300],["graf_ir","Graf: IR i bramka",2400],["graf_emisja","Graf: emisja i kontrola",1500],["dem_wikipedia","Wysokości i Wikipedia",1200],["kafle","Kafle, granice, style",4000],["rdzen","Rdzeń: adresy, POI, wysokości",3000],["ciekawe","Ciekawe miejsca",900],["skladanie","Składanie paczki",600],["walidacja","Walidacja końcowej paczki",300]];
+function mg(status,n,extra){const zak=status==="czeka_na_podpis"||status==="gotowa_do_publikacji";
+ const kroki=MGK.map(([krok,nazwa,o],i)=>{const nr=i+1,done=zak||nr<n;const stan=done?(krok==="overture"&&!zak?"pominiety":"zrobiony"):nr===n?(status==="blad"?"blad":status==="zatrzymana"?"oczekuje":"trwa"):"oczekuje";
+  return {krok,nazwa,stan,s:stan==="zrobiony"?Math.round(o*1.1):stan==="trwa"||stan==="blad"?1260:0,oczekiwane_s:o,szczegol:krok==="osm"&&nr<=n?"2,1 GB, 2026-12-16":stan==="pominiety"?"te same dane co w poprzedniej budowie":""}});
+ return Object.assign({status,generator:"mapgen",wersja_kontraktu:2,region:"polska",aktualizacja:"2026-12-17T20:00:00Z",
+  budowa:{id:"20261217-210000",start:"2026-12-17T20:00:00Z",kod_commit:"8d12f1a9c3e07b5d4f6a8b1c2d3e4f5a6b7c8d9e",katalog:"/Volumes/Mapy/budowy/20261217-210000"},
+  postep:{procent:zak?100:Math.round((n-1)/12*100)+3,nr_kroku:n,"kroków":12,pozostalo_s:zak?0:9000,koniec:"01:30",kroki},
+  zrodla:[{nazwa:"OSM (PBF)",wersja:"2026-12-16",stan:"ok",sprawdzono:"17.12 21:02"},{nazwa:"Overture Places",wersja:"2026-11-18.0",stan:"ok",sprawdzono:"17.12 21:12"}],
+  paczka:{sha256:null,format_grafu:"apex-map-d1-graph/2.0",graph_generation_id:null,files_sha256:null,podpisana:false,integration_only:true},
+  bramka_publikacji:{tryb:"integracja",dozwolone:false,powody:["brak podpisu"]},
+  dziennik_ogon:["20:00:01 start budowy 20261217-210000","20:00:02 etap 1 kontrola_wstepna: ok","20:05:40 etap 2 osm: pobrano 2,1 GB","21:10:15 etap 5 graf_ir: compile_disk.py (41 mln węzłów)","21:10:16 uwaga: <i>niezamknięty znacznik</i>"],
+  decyzja:status==="zatrzymana"?"zatrzymana na prośbę; wznów, aby dokończyć":status==="czeka_na_podpis"?"podpisz paczkę kluczem wydawcy":""},extra||{})}
 const SC={
  buduje:{status:"buduje",region:"polska",paczka,budowa,postep:{procent:41,nr_kroku:3,"kroków":6,pozostalo_s:10200,koniec:"23:40",kroki:kroki(2),uwaga:"Czasy kroków to średnia z poprzednich budów."}},
  gotowa:{status:"gotowa_do_publikacji",region:"polska",paczka:{id:"polska",nazwa:"Polska",data:"2026-12-13",bytes:3650420736},decyzja:"zbudowano, czeka na publikację"},
@@ -16,6 +29,13 @@ const SC={
   bramka_publikacji:{tryb:"publikacja",dozwolone:true,powody:[]}},
  blad:{status:"blad",region:"polska",paczka,blad:"Krok „Mapa i graf tras” przerwany: zabrakło pamięci (limit 4,4 GB)."},
  bezczynny:{status:"bezczynny",paczka,ciekawe_miesiac:{status:"czeka_na_decyzje",uruchomiono:"2026-12-05 01:12",liczby:{wybrane:3492,do_miejsca_poi:812,wykluczonych_recznie:14},alarmy:["zamki: −24% względem poprzedniego miesiąca"],raport:"raport-2026-12.html"}},
+ mg_buduje:mg("buduje",5,{}),
+ mg_blad:mg("blad",5,{blad:"[graf_ir] bramka: 12 blokad",blad_szczegoly:{etap:"graf_ir",komunikat:"bramka 0 blokad niezaliczona: 12 blokad <b>R4.1</b>",ogon:["10:02:11 compile_disk: wczytano 41 mln węzłów","10:14:50 check-refs: brak węzła 123456 (way 987)","10:14:51 BLOKADA R4.1: 12 odwołań do brakujących węzłów <script>alert(1)<\/script>"]}}),
+ mg_zatrzymana:mg("zatrzymana",5,{}),
+ mg_czeka_podpis:mg("czeka_na_podpis",12,{paczka:{sha256:null,format_grafu:"apex-map-d1-graph/2.0",graph_generation_id:"gg-20261217-8d12f1",files_sha256:"3fa91c0be77d4a52c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180716f5e4",podpisana:false,integration_only:false,bytes:3650420736}}),
+ mg_haslo:mg("czeka_na_podpis",12,{paczka:{files_sha256:"3fa91c0be77d4a52c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180716f5e4",podpisana:false},podpis:{stan:"czeka_na_haslo",komunikat:"",czas:"2026-12-17T09:30:00Z"}}),
+ mg_podpisano:mg("gotowa_do_publikacji",12,{paczka:{format_grafu:"apex-map-d1-graph/2.0",graph_generation_id:"gg-20261217-8d12f1",files_sha256:"3fa91c0be77d4a52c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180716f5e4",podpisana:true,integration_only:false},podpis:{stan:"podpisano",komunikat:"Podpis zweryfikowany kluczem publicznym.",czas:"2026-12-17T09:41:00Z"}}),
+ mg_podpis_blad:mg("czeka_na_podpis",12,{paczka:{files_sha256:"3fa91c0be77d4a52c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a29180716f5e4",podpisana:false},podpis:{stan:"blad",komunikat:"zły klucz albo hasło",czas:"2026-12-17T09:35:00Z"}}),
  brak_agenta:null};
 let scen="buduje";try{scen=sessionStorage.getItem("demoScen")||"buduje"}catch(e){}
 const harmonogram={zadania:[{id:"budowa_nocna",nazwa:"Nocna budowa mapy",opis:"Buduje Polskę, gdy są nowe dane OSM albo zmieniła się zawartość.",wlaczone:true,dziala_teraz:false,termin:{typ:"noc",od:"01:00",do:"06:00"},nastepne:"2026-12-14T01:00:00+01:00",ostatnie:{start:"2026-12-13 01:02",wynik:"zbudowano",raport_id:"b-1213"}},
@@ -71,6 +91,6 @@ window.fetch=async(u,opt)=>{u=String(u);const body=opt&&opt.body&&typeof opt.bod
  return prawdziwy(u,opt)};
 // pasek makiety: wybór scenariusza
 window.addEventListener("DOMContentLoaded",()=>{const b=document.createElement("div");b.style.cssText="position:fixed;right:8px;bottom:"+(innerWidth<720?80:8)+"px;z-index:20;background:#7a1fa2;color:#fff;border-radius:10px;padding:6px 10px;font:600 12px system-ui;display:flex;gap:6px;align-items:center;box-shadow:0 2px 8px #0006";
- b.innerHTML='MAKIETA <select aria-label="Scenariusz" style="min-height:30px;font:inherit;color:#111;background:#fff;border-radius:6px;padding:0 6px"><option value="buduje">budowa trwa</option><option value="gotowa">gotowa, bez wyników kontroli</option><option value="gotowa_ok">gotowa, bramka dopuszcza publikację</option><option value="gotowa_dane">gotowa, z wynikami kontroli</option><option value="blad">błąd budowy</option><option value="bezczynny">bezczynny, ciekawe do decyzji</option><option value="brak_agenta">agent nie odpowiada</option></select>';
+ b.innerHTML='MAKIETA <select aria-label="Scenariusz" style="min-height:30px;font:inherit;color:#111;background:#fff;border-radius:6px;padding:0 6px"><option value="buduje">budowa trwa</option><option value="gotowa">gotowa, bez wyników kontroli</option><option value="gotowa_ok">gotowa, bramka dopuszcza publikację</option><option value="gotowa_dane">gotowa, z wynikami kontroli</option><option value="blad">błąd budowy</option><option value="bezczynny">bezczynny, ciekawe do decyzji</option><option value="mg_buduje">mapgen: etap 5 z 12</option><option value="mg_blad">mapgen: błąd graf_ir</option><option value="mg_zatrzymana">mapgen: zatrzymana</option><option value="mg_czeka_podpis">mapgen: czeka na podpis</option><option value="mg_haslo">mapgen: czeka na hasło</option><option value="mg_podpisano">mapgen: podpisano</option><option value="mg_podpis_blad">mapgen: podpis nieudany</option><option value="brak_agenta">agent nie odpowiada</option></select>';
  const s=b.querySelector("select");s.value=scen;s.onchange=()=>{try{sessionStorage.setItem("demoScen",s.value)}catch(e){}location.reload()};document.body.appendChild(b)});
 })();

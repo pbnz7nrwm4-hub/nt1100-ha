@@ -124,3 +124,16 @@ Sama strona (`www/apex.html`) i jedno pole w odpowiedzi `/api/apex/mapy` (`sha25
   Agent bez pola `bramka_publikacji` (starszy) nie jest ograniczany (zgodność wsteczna). Wymaga, by agent map na Macu dołączał `agent-status.json` do swojego `status.json`.
 - Makieta na danych przykładowych: `python3 tests/stacja_demo/build_demo.py makieta.html`. Testy: `tests/test_stacja_wyglad.py`.
 - Wycofanie: przywrócić poprzednie `stacja/www/apex.html` (jeden plik); dane, mapy i ustawienia w `/var/lib/stacja` nie są ruszane.
+
+## Budowa z mapgen 2 (ekran Budowa, `generator: "mapgen"`)
+
+Kontrakt: `mapgen/KONTRAKT.md` §3, §4, §7. Serwer przekazuje `status.json` agenta w całości (`/api/apex/mapy` → `agent`), więc nowe pola docierają bez zmian; strona
+rysuje je tylko dla `generator == "mapgen"` (stary generator wygląda jak dotąd).
+
+- Pola agenta: `budowa` (`id`, `start`, `kod_commit`), `postep.kroki[]` (`krok`, `nazwa`, `stan` = oczekuje/trwa/zrobiony/pominiety/blad, `s`, `oczekiwane_s`, `szczegol`),
+  `zrodla`, `paczka.files_sha256`, `paczka.graph_generation_id`, `blad_szczegoly` (`etap`, `komunikat`, `ogon[]`), `dziennik_ogon[]`, `podpis` (`stan`, `komunikat`, `czas`).
+- Nowe statusy: `czeka_na_podpis`, `zatrzymana`, `zatrzymywanie`. Nazwy etapów bierze z `kroki[].nazwa`, a gdy ich brak, z `KROKI_MG` (12 kluczy z kontraktu).
+- Nowe polecenia `POST /api/apex/mapy-polecenie`: `budowa_zatrzymaj`, `budowa_wznow` (obok `podpisz`). Stacja sprawdza tylko ich obecność na liście `POLECENIA_AGENTA`.
+- Przyciski: „Zbuduj mapę od zera” (`buduj_wymus`), „Wznów” (status `zatrzymana`/`blad` i istnieje `budowa`), „Zatrzymaj” (tylko `buduje`),
+  „Podpisz paczkę” (tylko `czeka_na_podpis` albo `podpis.stan` = `blad`/`anulowano`, gdy paczka czeka). Zielone jest wyłącznie `podpis.stan == "podpisano"`.
+- Cały tekst z agenta przechodzi przez `esc()`. Makieta ma scenariusze `mg_*`; test w przeglądarce: `node tests/stacja_demo/sprawdz_przegladarka.js makieta.html` (Playwright; uruchamia go też `tests/test_stacja_wyglad.py`, jeśli jest dostępny).

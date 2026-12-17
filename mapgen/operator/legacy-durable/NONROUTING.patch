@@ -1,0 +1,128 @@
+--- a/build_map.py
++++ b/build_map.py
+@@ -317,6 +317,14 @@
+     return math.floor(lat * CELL), math.floor(lon * CELL)
+ 
+ 
++
++# LAB Graph2 nonrouting build: private disk working set; no NTG1 output.
++_DISK=None
++def work_map(default=None):
++    return _DISK.map(default) if _DISK is not None else (collections.defaultdict(default) if default else {})
++def work_appendmap():
++    return _DISK.appendmap() if _DISK is not None else collections.defaultdict(list)
++
+ class Cell:
+     def __init__(self, key, prefix="t"):
+         self.key = key
+@@ -609,8 +617,8 @@
+     """Warstwy szczegółów l1..l4 (mapa 6): zbierane razem z pełnymi kwadratami, zapisywane na końcu."""
+ 
+     def __init__(self):
+-        self.cells = {lv["level"]: {} for lv in LODS}
+-        self.lines = {lv["level"]: collections.defaultdict(list) for lv in LODS if lv["merge"]}
++        self.cells = {lv["level"]: work_map() for lv in LODS}
++        self.lines = {lv["level"]: work_appendmap() for lv in LODS if lv["merge"]}
+ 
+     def cell(self, lv, key):
+         cs = self.cells[lv["level"]]
+@@ -730,7 +738,7 @@
+     """Pasy ruchu, kierunki z drogowskazów i numery zjazdów (pliki n_*.ntn, mapa 6)."""
+ 
+     def __init__(self):
+-        self.cells = {}
++        self.cells = work_map()
+ 
+     def _cell(self, key):
+         c = self.cells.get(key)
+@@ -1433,9 +1441,9 @@
+             lf.write("\t".join(clean + [str(int(round(pt[0] * 1e6))), str(int(round(pt[1] * 1e6)))]) + "\n")
+             n += 1
+     srt = lines + ".sort"
+-    run(["sort", "-t", "\t", "-k1,1", "-S", "25%", "-T", work, "-o", srt, lines], env=dict(os.environ, LC_ALL="C"))
++    run(["sort", "-t", "\t", "-k1,1", "-S", "128M", "-T", work, "-o", srt, lines], env=dict(os.environ, LC_ALL="C"))
+     os.remove(lines)
+-    cells = collections.defaultdict(lambda: [bytearray(), 0])
++    cells = work_map(lambda: [bytearray(), 0])
+     index = []
+     woj = voivodeships(src, work)
+ 
+@@ -1751,6 +1759,10 @@
+ 
+ 
+ def build(pbf, out, bbox=None):
++    global _DISK
++    if os.environ.get("APEX_GRAPH2_NONROUTING") != "1": raise RuntimeError("isolated Graph2 nonrouting entry required")
++    from cellstore import Store
++    _DISK=Store()
+     # Opt-in candidate input, no changes to default map generation.
+     snapshot = None
+     if os.environ.get("MAPA_POI_SNAPSHOT"):
+@@ -1792,7 +1804,7 @@
+             rf.write(ids[0] + "\n" + ids[-1] + "\n")
+     env = dict(os.environ, LC_ALL="C")
+     with open(junction_file, "w") as jf:
+-        p1 = subprocess.Popen(["sort", "-n", "-S", "25%", "-T", work, refs], stdout=subprocess.PIPE, env=env)
++        p1 = subprocess.Popen(["sort", "-n", "-S", "128M", "-T", work, refs], stdout=subprocess.PIPE, env=env)
+         run(["uniq", "-d"], stdin=p1.stdout, stdout=jf)
+         p1.wait()
+     junctions = set()
+@@ -1880,7 +1892,7 @@
+     print("odcinkowych pomiarów: %d" % pair_no, flush=True)
+ 
+     # 3. geometria (osmium export) + numery węzłów (opl) złączone po id drogi
+-    cells = {}
++    cells = work_map()
+ 
+     def cell(key):
+         c = cells.get(key)
+@@ -2042,7 +2054,7 @@
+             fwd, bwd = bwd, fwd   # punkty drogi są już odwrócone
+         signs.sign(pts[-1][0], pts[-1][1], wid, 0, *fwd)
+         signs.sign(pts[0][0], pts[0][1], wid, 1, *bwd)
+-        if refs_ids and len(refs_ids) == len(pts):
++        if False:  # no legacy NTG1 work in Graph2 nonrouting build
+             bidx = [i for i, rid in enumerate(refs_ids) if rid in barrier_nodes] if barrier_nodes else None
+             nedges += graph_edges(etmp, wid, cls, flags, tags, limit, limit_back, pts, juncs, bidx)
+         nways += 1
+@@ -2087,29 +2099,12 @@
+     addr["cells"].append(poi)
+     addr["bytes"] += poi[1]
+ 
+-    # 7. graf tras do nawigacji offline (pliki g_*.ntg)
+-    if beta_enabled():
+-        print("BETA routing limitations: " + json.dumps(dict(beta_audit), sort_keys=True), flush=True)
+-        print("RC routing source examples: " + json.dumps(rc_route_examples, ensure_ascii=False), flush=True)
+-    if beta_enabled() and os.environ.get("APEX_RC_GRAPH_CACHE"):
+-        from rc_graph import assemble
+-        graph = assemble(edges_tmp, restrictions, out, os.environ["APEX_RC_GRAPH_CACHE"], __file__, build_graph)
+-    else:
+-        graph = build_graph(edges_tmp, restrictions, out)
+-    print("graf tras: %d krawędzi, %d zakazów skrętu" % (nedges, len(restrictions)), flush=True)
++    # Graph2 was built from exact OSM separately. No NTG1 or legacy shortcuts.
++    graph = {"format":1,"bytes":0,"cells":[]}
+     # 8. wysokości (kafelki DEM pobiera dem.py do www/dem obok katalogu mapy)
+     hs = build_heights(os.path.join(os.path.dirname(os.path.abspath(out)), "dem"), keys, out)
+     if hs:
+         extra["wys"] = hs
+-    # 9. sieci przeskoków (ekran 2.8.0, decyzje k2–k3 z 9.11): z gotowych plików g_*.ntg; błąd nie psuje mapy
+-    try:
+-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+-        import siec
+-        extra["siec"] = siec.build(out, out)
+-    except Exception as e:  # noqa: BLE001 - legacy path unchanged
+-        if os.environ.get("APEX_CANDIDATE_DIR"):
+-            raise RuntimeError("candidate shortcut generation failed") from e
+-        print("sieci przeskoków: BŁĄD %s – mapa bez nich (ekran liczy całym grafem)" % e, flush=True)
+     manifest = {
+         "format": FORMAT, "wersja": MAP_VERSION, "cell_deg": 1.0 / CELL, "built": time.strftime("%Y-%m-%d"),
+         "source": os.path.basename(pbf), "ways": nways, "points": npoints, "bytes": total,
+@@ -2130,6 +2125,8 @@
+     os.rmdir(work)
+     print("gotowe: %d kwadratów, %d dróg, %d punktów (sygnalizacja %d), %.1f MB, %.0f s" %
+           (len(files), nways, npoints, nsignals, total / 1e6, time.time() - t0), flush=True)
++    _DISK.close()
++    _DISK=None
+     return manifest
+ 
+ 

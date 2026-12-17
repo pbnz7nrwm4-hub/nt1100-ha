@@ -1,0 +1,50 @@
+--- a/poi_engine.py
++++ b/poi_engine.py
+@@ -43,6 +43,18 @@
+ 
+ def canonical(x):
+     return json.dumps(x, sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
++
++
++def canonical_chunks(x):
++    # Same canonical JSON encoding, no second whole-snapshot byte array.
++    for chunk in json.JSONEncoder(sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False).iterencode(x):
++        yield chunk.encode('utf-8')
++
++
++def canonical_digest(x):
++    h=hashlib.sha256()
++    for chunk in canonical_chunks(x): h.update(chunk)
++    return h.hexdigest()
+ 
+ 
+ def sha256_file(path):
+@@ -493,7 +505,7 @@
+     entities,registry,counts,decisions=merge_records(rows,registry)
+     if not entities: raise ValueError('empty canonical candidate')
+     body={'schema':1,'policy':POLICY,'mode':'pbf_candidate' if pbf_sha else 'diagnostic','bbox':list(bbox),'sources':{'osm':{'release':osm_release,'sha256':sha256_file(osm_path),'pbf_sha256':pbf_sha},'overture':{'release':ov_release,'sha256':sha256_file(ov_path)}},'records':entities,'registry':registry,'stats':{**stats,**counts},'excluded':decisions}
+-    body['poi_generation_id']=hashlib.sha256(canonical(body)).hexdigest()
++    body['poi_generation_id']=canonical_digest(body)
+     return body
+ 
+ 
+@@ -501,7 +513,7 @@
+     with open(path,encoding='utf-8') as f: d=json.load(f)
+     if not isinstance(d,dict) or d.get('schema')!=1 or d.get('policy')!=POLICY: raise ValueError('unsupported POI snapshot')
+     claimed=d.get('poi_generation_id'); body={k:v for k,v in d.items() if k!='poi_generation_id'}
+-    if claimed!=hashlib.sha256(canonical(body)).hexdigest(): raise ValueError('POI generation digest mismatch')
++    if claimed!=canonical_digest(body): raise ValueError('POI generation digest mismatch')
+     if not isinstance(d.get('records'),list) or not d['records']: raise ValueError('empty POI snapshot')
+     ids=set()
+     for r in d['records']:
+@@ -523,7 +535,9 @@
+     p=Path(path); p.parent.mkdir(parents=True,exist_ok=True)
+     fd,tmp=tempfile.mkstemp(prefix='.'+p.name+'.',dir=p.parent)
+     try:
+-        with os.fdopen(fd,'wb') as f: f.write(canonical(data)+b'\n');f.flush();os.fsync(f.fileno())
++        with os.fdopen(fd,'wb') as f:
++            for chunk in canonical_chunks(data): f.write(chunk)
++            f.write(b'\n'); f.flush(); os.fsync(f.fileno())
+         os.link(tmp,p) # atomic, refuses overwrite; no mutable active pointer
+     finally: os.unlink(tmp)
+ 

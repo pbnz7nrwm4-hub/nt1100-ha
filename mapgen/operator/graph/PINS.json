@@ -1,0 +1,79 @@
+{
+  "candidate": {
+    "commit": "92c2e4c6970479def782ab313e48ed1ef2c35f73",
+    "tree": "c7f78640e09abc4917448d3af1f05669a9be3a1f",
+    "code_digest": "63e7541ee36eceef1f73ccc27d485400e8773ab121478f76c53e4438e9cf3755"
+  },
+  "code": {
+    "code/generator/access_policy.py": "6892d448107ebf7ead85550e7bcca7e2b7ce0c708a3f88fba891633a574e9bfd",
+    "code/generator/compile_graph2.py": "eeb5fc18dbbb6395975092873484a200811f927762433a0543658830c528463c",
+    "code/generator/complete_extract.py": "b5f14791e2756e3501a8a2edd6e94c5a0bdcf1474ffbf602b2203a778dc9ffd3",
+    "code/generator/conditional.py": "ba2c920efed8f832fb83ca6b81aeb190f409f3e1729b39e07862bb8322217551",
+    "code/generator/lane_policy.py": "ae113e812445d216f355158cef2bd1bf818a2da1567082f738dc3561b3514bb3",
+    "code/generator/ni_fragment.py": "7f18ed2cb4ab767d631d3eeac58a2a610f4dc4a97eba27d84240d7828a3f6b71",
+    "code/generator/ni_incidence.py": "4817013f73c39ac719bbbb9d3689137e782109f08a5950a76374bf660a34956f",
+    "code/generator/ni_proof.py": "a0f9661d35bccbe5a03dc6830ce4e121070f2c64b117b44e6baa01ac77115523",
+    "code/generator/ni_required_blocker.py": "1289f6474dd8f8ca02bbf82d0b26ece9dc9a39ce7cf338b4629f017a3d16ec23",
+    "code/generator/ni_source.py": "f23af86acc0b843e49348c1b244c7199105be55c22a3dcf8ddef514c73c16b49",
+    "code/generator/ni_source_storage.py": "dd1d2b4ddce26afe516cde5dc9617ea59b714d4de427169f3c96f5334371f72c",
+    "code/generator/osm_graph2.py": "c9ec8f39a0b05bca90ca031be4bae293a0a76b655249379e135f52f146f01bdf",
+    "code/generator/physical_policy.py": "5a74090c1ffe79630c0467468beb0784916dc43c7d1cb121a451370dd5e3edf5",
+    "code/generator/replay_policy_r1.py": "2f8fa85a68839324e82e79a01ba557ec3ec37cfa9784dafc374dd818fa8fb36a",
+    "code/generator/source_resolution.py": "da7f9cfb0b25d2816f0f3e1a764d0f7a936d4e99302c82ab12bee107be5054a4",
+    "code/reference/build_fixtures.py": "03363a25c4ff7428a549f3f6a98ba4e91c5cd087428281d79a64504bde8793ac",
+    "code/reference/graph2.py": "1a1da4d68a40359f46d1f5fb94bd7a002f1fa00c7c4b428633ab8c6ba40af6f9",
+    "code/reference/layouts.py": "b4946e26d1488d92642e529a232a4249e0295c7faa2aedcc827eb1f662f9d591",
+    "code/reference/run_d1_fixture_suite.py": "d3c30a6bae12e46e99824a4f4889a853bb4ac377390a4eb2483c14e462f1724a"
+  },
+  "poland": {
+    "bytes": 2127605129,
+    "country": "poland",
+    "header": {
+      "boxes": [
+        [
+          13.990216,
+          48.986421,
+          24.161023,
+          55.228256
+        ]
+      ],
+      "option": {
+        "generator": "osmium/1.16.0",
+        "osmosis_replication_base_url": "https://download.geofabrik.de/europe/poland/updates",
+        "osmosis_replication_sequence_number": "4992",
+        "osmosis_replication_timestamp": "2026-12-07T21:21:35Z",
+        "pbf_dense_nodes": "true",
+        "pbf_optional_feature_0": "Sort.Type_then_ID",
+        "sorting": "Type_then_ID",
+        "timestamp": "2026-12-07T21:21:35Z"
+      },
+      "with_history": false
+    },
+    "md5": "79687981704ce67fbac46ffcf0af5e0c",
+    "replication_timestamp": "2026-12-07T21:21:35+00:00",
+    "sha256": "72f5df5c490d2dae1d44e49970bce434f0c22f33a011d70da6cf8b6be5066ab9",
+    "url": "https://download.geofabrik.de/europe/poland-latest.osm.pbf"
+  },
+  "coverage": [
+    1796601600,
+    1828137600
+  ],
+  "tzif_sha256": "4e22c33db79517472480b54491a49e0da299f3072d7490ce97f1c4fd6779acab",
+  "overture_release": "2026-11-18.0",
+  "overture_bbox": [
+    13.9,
+    48.9,
+    24.3,
+    55.3
+  ],
+  "helper_commit": "2c21b4246e38304996a4bbd410f65c7ff63dd2cb",
+  "historical_region_ir": {
+    "ir-full.json.gz": "83fbc3baf627fad4f722d2938e7fa72fe0fbb2d2ba7fb69c5e05e9858238b027",
+    "ir-graph.json.gz": "d28394efe576448fe785ac1e7a7ede99bbfb9934e67e418ed7bc3a1c4a839663",
+    "ir-manifest.json": "8304dfd441c490d727f19d90bef78b68c3212e5f7195f8a897d25f73ba08e558",
+    "pre-generation-gate.json": "469c6203214e5f4be8af847dafa1bfa737a125d8855ed809fce93946a184552f",
+    "source-closure.json": "519cfa794dac97b449c663a472982c34b70e49851f7648dc064545c4d8dd7566",
+    "source-ledger.jsonl": "728089ed7953a29457077597b98484579dc5d20e54378f08f3f406424b141134",
+    "source-resolution.json": "f76c2e8ad87fbdd29628a15f4d5ce42095a17325c2c7b8c67083703ec8f07407"
+  }
+}
