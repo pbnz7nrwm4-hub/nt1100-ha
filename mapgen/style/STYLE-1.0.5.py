@@ -5,6 +5,7 @@ Idempotentny na pliku wejściowym; nie zmienia nazw warstw (aplikacja filtruje s
 import json,os,shutil,sys
 from PIL import Image,ImageDraw
 SRC,DST=sys.argv[1],sys.argv[2];os.makedirs(DST,exist_ok=True)
+LABEL_SCALE=1.2          # nazwy ulic
 ICON_SCALE=1.3           # ikony świateł i znaków w widoku jazdy
 VARIANTS=['moto-day','moto-night','car-day','car-night']
 SHIELDS={'red':((200,16,46),(255,255,255)),'yellow':((242,194,0),(17,17,17)),'green':((27,127,59),(255,255,255))}
@@ -37,9 +38,17 @@ def scale_icon(expr,k):
     if isinstance(expr,list) and expr and expr[0]=='interpolate':
         return expr[:3]+[x if i%2==0 else scale_icon(x,k) for i,x in enumerate(expr[3:])]
     return expr
-def patch(d,log):
+def patch(d,log,variant=''):
     for l in d['layers']:
         i=l['id']
+        if i=='road-names' and l['type']=='symbol':
+            # 17.12 (zgloszenie z jazdy: nazwy ulic za male i blade): wiekszy rozmiar, ciemniejszy tekst w dzien, grubsza obwodka
+            ly=l.setdefault('layout',{});pa=l.setdefault('paint',{})
+            ly['text-size']=scale_icon(ly.get('text-size',18),LABEL_SCALE) if not isinstance(ly.get('text-size'),list) else ly['text-size']
+            if isinstance(ly.get('text-size'),(int,float)):pass
+            if variant.endswith('day'):pa['text-color']='#1a1816';pa['text-halo-color']='#ffffff'
+            pa['text-halo-width']=3;pa['text-halo-blur']=0.5;log.append(i+': wiekszy tekst, obwodka 3')
+            continue
         if i.startswith('road-ref-') and l['type']=='symbol':
             ly=l.setdefault('layout',{});pa=l.setdefault('paint',{});kd=kind()
             ly.update({'icon-image':['concat','shield-',kd],'icon-text-fit':'both','icon-text-fit-padding':[1,4,1,4],'icon-rotation-alignment':'viewport',
@@ -51,7 +60,7 @@ def patch(d,log):
             ly=l['layout'];ly['icon-size']=scale_icon(ly['icon-size'],ICON_SCALE);log.append(i+': ikony x%s'%ICON_SCALE)
 add_sprites();allnames=set(json.load(open(os.path.join(DST,'sprite.json'))))
 for v in VARIANTS:
-    d=json.load(open(os.path.join(SRC,'style-%s.json'%v)));log=[];patch(d,log)
+    d=json.load(open(os.path.join(SRC,'style-%s.json'%v)));log=[];patch(d,log,v)
     ids=[l['id'] for l in d['layers']]
     assert len(ids)==len(set(ids)),'zduplikowane id'
     for l in d['layers']:

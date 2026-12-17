@@ -7,7 +7,7 @@ Podkomendy:
   attest ID STAN [--note TEKST]           reczne potwierdzenie bramki (konsument/odbior/binaria), np. po odczycie na T797
 Konfiguracja: ~/apex-map-mac/mapgen/params.json (domyslne w DEFAULTS). Nic nie publikuje, nie rusza CT100 ani Stacji.
 Haslo klucza wydawcy wpisuje sie tylko w pytaniu openssl; mapgen go nie czyta ani nie zapisuje."""
-import argparse,datetime,hashlib,json,os,subprocess,sys,threading,time,zipfile
+import argparse,datetime,hashlib,json,os,shutil,subprocess,sys,threading,time,zipfile
 H=os.path.expanduser('~');M=os.path.join(H,'apex-map-mac');D=os.path.join(M,'mapgen')
 DEFAULTS={
  'ws':M+'/ws','pbf':M+'/poland.osm.pbf','ir_dir':H+'/apex-ir-mac/ir','emit_dir':H+'/apex-ir-mac/seed-emit/graph-emission',
@@ -15,6 +15,7 @@ DEFAULTS={
  'approval_id':None,'integration_only':True,
  'scripts':{'ir':D+'/scripts/MAC-IR.sh','emit':D+'/scripts/MAC-EMIT.sh','map':D+'/scripts/MAC-MAP.sh',
             'validate':D+'/VALIDATE-PACKAGE-RC.py','release':D+'/MAKE-RELEASE.py'},
+ 'extra_dir':H+'/apex-105-out/pliki-dodatkowe','style_script':D+'/style/STYLE-1.0.5.py','poi_fix':D+'/poi/poi_z_snapshotu.py','fresh_script':D+'/scripts/FRESH-WS.sh',
  'lab_zip':'APEX-MAP-POLAND-GRAPH2-LAB-NOT_FOR_NAVIGATION.zip','format_grafu':'apex-map-d1-graph/2.0'}
 STEPS=[('przygotowanie',120),('dane',3500),('core',2200),('kafle',4700),('kontrola',600)]
 STATUS=os.path.join(M,'agent-status.json');ATT=os.path.join(D,'attest.json');STATE=os.path.join(D,'state.json')
@@ -29,7 +30,7 @@ def params():
     for k,v in u.items():
         if isinstance(v,dict) and isinstance(p.get(k),dict):p[k].update(v)
         else:p[k]=v
-    for k in('ws','pbf','ir_dir','emit_dir','operator','release_out','key'):p[k]=os.path.expanduser(p[k])
+    for k in('ws','pbf','ir_dir','emit_dir','operator','release_out','key','extra_dir','style_script','poi_fix','fresh_script'):p[k]=os.path.expanduser(p[k])
     return p
 def sha_file(path):
     h=hashlib.sha256()
@@ -94,7 +95,13 @@ def sh(cmd,log,env=None):
         f.write(('\n=== %s %s\n'%(now().isoformat(),' '.join(cmd))).encode());f.flush()
         return subprocess.call(cmd,stdout=f,stderr=subprocess.STDOUT,env=env)
 def run(a):
-    P=params();os.makedirs(D,exist_ok=True);log=os.path.join(D,'mapgen.log');S=St(P);S.write()
+    if getattr(a,'fresh',False):
+        P0=params()
+        if subprocess.call(['bash',P0['fresh_script']]):sys.exit('FRESH-WS.sh nie powiodl sie: nowego katalogu roboczego nie utworzono (stary bez zmian)')
+        st0=jl(STATE,{})
+        for k in('kafle','kontrola'):st0.pop(k,None)
+        jw(STATE,st0)
+    P=params();os.environ['MAPGEN_WS']=P['ws'];os.makedirs(D,exist_ok=True);log=os.path.join(D,'mapgen.log');S=St(P);S.write()
     stop=threading.Event()
     def tick():
         while not stop.wait(30):S.write()
@@ -152,9 +159,18 @@ def sign(a):
     fc=a.ciekawe or os.path.join(P['ws'],'wikipedia-fill','ciekawe.filled.json')
     if os.path.exists(fc):cmd+=['--ciekawe',fc]
     if not P['integration_only']:cmd.append('--publication')
-    if a.style_dir:cmd+=['--style-dir',a.style_dir]
-    if a.extra_dir:cmd+=['--extra-dir',a.extra_dir]
-    if a.poi:cmd+=['--poi',a.poi]
+    style_dir=a.style_dir
+    if not style_dir and os.path.isfile(P['style_script']):
+        style_dir=os.path.join(P['ws'],'style-out');shutil.rmtree(style_dir,ignore_errors=True)
+        if subprocess.call([sys.executable,P['style_script'],os.path.join(P['ws'],'offline-map'),style_dir]):sys.exit('STYLE nie powiodl sie')
+    if style_dir:cmd+=['--style-dir',style_dir]
+    extra=a.extra_dir or (P['extra_dir'] if os.path.isdir(P['extra_dir']) else None)
+    if extra:cmd+=['--extra-dir',extra]
+    poi=a.poi
+    if not poi and os.path.isfile(P['poi_fix']):
+        poi=os.path.join(P['ws'],'poi-extra.fixed.json')
+        if subprocess.call([sys.executable,P['poi_fix'],'--ws',P['ws'],'--core',os.path.join(P['ws'],'offline-map','core'),'--out',poi]):sys.exit('poi_z_snapshotu nie powiodl sie')
+    if poi:cmd+=['--poi',poi]
     try:
         _src=json.load(open(os.path.join(P['ws'],'poi-snapshot.json'))).get('sources',{})
         _o=(_src.get('osm',{}).get('release') or '');_o=_o.split('-',1)[1][:10] if _o.startswith('geofabrik-') else _o[:10]
@@ -200,7 +216,7 @@ def pub_check(P,tryb,S=None):
     return {'tryb':tryb,'dozwolone':not why,'powody':why,'sprawdzono':now().strftime('%Y-%m-%dT%H:%M:%SZ')}
 def main():
     p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
-    r=s.add_parser('run');r.add_argument('--rebuild',nargs='*');r.add_argument('--no-sign',action='store_true')
+    r=s.add_parser('run');r.add_argument('--rebuild',nargs='*');r.add_argument('--no-sign',action='store_true');r.add_argument('--fresh',action='store_true')
     sg=s.add_parser('sign');sg.add_argument('--passin-stdin',action='store_true');sg.add_argument('--ciekawe');sg.add_argument('--style-dir');sg.add_argument('--extra-dir');sg.add_argument('--poi')
     s.add_parser('status');q=s.add_parser('publish-check');q.add_argument('--tryb',default='integracja',choices=['integracja','publikacja'])
     t=s.add_parser('attest');t.add_argument('id',choices=['binaria','konsument','odbior']);t.add_argument('stan',choices=['ok','blad','nie_wykonano']);t.add_argument('--note');t.add_argument('--raport')
