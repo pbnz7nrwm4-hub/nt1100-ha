@@ -88,6 +88,9 @@ def build(a):
             if a.style_dir and '/' not in rel and (rel.startswith('style') and rel.endswith('.json') or rel.startswith('sprite')) and os.path.exists(os.path.join(os.path.expanduser(a.style_dir),rel)):
                 sb=open(os.path.join(os.path.expanduser(a.style_dir),rel),'rb').read()
                 zo.writestr(zipfile.ZipInfo(rel,info.date_time),sb);items.append((rel,len(sb),hashlib.sha256(sb).hexdigest()));print('podmienione z style-dir:',rel);continue
+            if rel=='poi.json' and a.poi:
+                pb=open(os.path.expanduser(a.poi),'rb').read();json.loads(pb)
+                zo.writestr(zipfile.ZipInfo(rel,info.date_time),pb);items.append((rel,len(pb),hashlib.sha256(pb).hexdigest()));print('poi.json podmienione:',a.poi,len(pb));continue
             if rel=='ciekawe.json' and a.ciekawe:
                 cb=open(os.path.expanduser(a.ciekawe),'rb').read();json.loads(cb)
                 zo.writestr(zipfile.ZipInfo(rel,info.date_time),cb);items.append((rel,len(cb),hashlib.sha256(cb).hexdigest()));print('ciekawe.json podmienione:',a.ciekawe);continue
@@ -122,6 +125,7 @@ def build(a):
         assert any(i[0]=='manifest.json' for i in items) and any(i[0]=='core/manifest.json' for i in items)
         rj={'schema':'apex-map-release-statement/1','graph_contract':CONTRACT,'role':'RELEASE_CANDIDATE','graph_generation_id':gid[0],
             'release_approval_id':a.approval_id,'integration_only':not a.publication,'files_sha256':files_hash(items)}
+        if a.osm_date or a.overture_release:rj['sources']={k:v for k,v in(('osm',a.osm_date),('overture',a.overture_release)) if v}
         rb=json.dumps(rj,ensure_ascii=False,indent=1,sort_keys=True).encode()
         rp=os.path.join(a.out,'release.json');open(rp,'wb').write(rb);sp=os.path.join(a.out,'release.sig')
         print('Podpisuje release.json (haslo klucza w pytaniu openssl):')
@@ -151,7 +155,7 @@ def build(a):
     print(json.dumps(rep,indent=1))
 p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
 g=s.add_parser('genkey');g.add_argument('--key',default=DEF_KEY)
-b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--style-dir',help='katalog ze stylami/sprite do podmiany (np. po STYLE-1.0.5.py)');b.add_argument('--passin-stdin',action='store_true',help='haslo klucza z pierwszej linii stdin (nie zapisywane nigdzie)');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--extra-dir',help='katalog z shortcuts-*.apxcch / landmarks-*.apxalt do korzenia ZIP-a (SHA z SHA256.txt)');b.add_argument('--key',default=DEF_KEY)
+b=s.add_parser('build');b.add_argument('input');b.add_argument('out');b.add_argument('--approval-id',required=True);b.add_argument('--publication',action='store_true');b.add_argument('--style-dir',help='katalog ze stylami/sprite do podmiany (np. po STYLE-1.0.5.py)');b.add_argument('--passin-stdin',action='store_true',help='haslo klucza z pierwszej linii stdin (nie zapisywane nigdzie)');b.add_argument('--ciekawe',help='plik ciekawe.json do podmiany (np. po uzupelnieniu Wikipedii)');b.add_argument('--osm-date');b.add_argument('--overture-release');b.add_argument('--poi',help='poi.json do podmiany (po poi_z_snapshotu.py)');b.add_argument('--extra-dir',help='katalog z shortcuts-*.apxcch / landmarks-*.apxalt do korzenia ZIP-a (SHA z SHA256.txt)');b.add_argument('--key',default=DEF_KEY)
 a=p.parse_args()
 if a.c=='genkey':genkey(os.path.expanduser(a.key))
 else:a.key=os.path.expanduser(a.key);build(a)

@@ -154,6 +154,13 @@ def sign(a):
     if not P['integration_only']:cmd.append('--publication')
     if a.style_dir:cmd+=['--style-dir',a.style_dir]
     if a.extra_dir:cmd+=['--extra-dir',a.extra_dir]
+    if a.poi:cmd+=['--poi',a.poi]
+    try:
+        _src=json.load(open(os.path.join(P['ws'],'poi-snapshot.json'))).get('sources',{})
+        _o=(_src.get('osm',{}).get('release') or '');_o=_o.split('-',1)[1][:10] if _o.startswith('geofabrik-') else _o[:10]
+        if _o:cmd+=['--osm-date',_o]
+        if _src.get('overture',{}).get('release'):cmd+=['--overture-release',_src['overture']['release']]
+    except Exception as ex:print('daty zrodel: brak (%s)'%ex)
     if a.passin_stdin:cmd.append('--passin-stdin')
     if subprocess.call(cmd):
         S.status='blad';S.err='[kontrola] podpis/budowa paczki nie powiodly sie';S.write();sys.exit(2)
@@ -194,7 +201,7 @@ def pub_check(P,tryb,S=None):
 def main():
     p=argparse.ArgumentParser();s=p.add_subparsers(dest='c',required=True)
     r=s.add_parser('run');r.add_argument('--rebuild',nargs='*');r.add_argument('--no-sign',action='store_true')
-    sg=s.add_parser('sign');sg.add_argument('--passin-stdin',action='store_true');sg.add_argument('--ciekawe');sg.add_argument('--style-dir');sg.add_argument('--extra-dir')
+    sg=s.add_parser('sign');sg.add_argument('--passin-stdin',action='store_true');sg.add_argument('--ciekawe');sg.add_argument('--style-dir');sg.add_argument('--extra-dir');sg.add_argument('--poi')
     s.add_parser('status');q=s.add_parser('publish-check');q.add_argument('--tryb',default='integracja',choices=['integracja','publikacja'])
     t=s.add_parser('attest');t.add_argument('id',choices=['binaria','konsument','odbior']);t.add_argument('stan',choices=['ok','blad','nie_wykonano']);t.add_argument('--note');t.add_argument('--raport')
     a=p.parse_args()
