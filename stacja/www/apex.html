@@ -212,7 +212,7 @@ function render(){const d=D;
  const chips=g[2].length>1?`<nav class="chips" aria-label="Ekrany: ${g[1]}">${g[2].map(l=>`<a href="#${l[0]}" data-tab="${l[0]}" class="${l[0]===TAB?"on":""}">${l[1]}${l[0]==="uwagi"&&nowych?" ("+nowych+")":""}</a>`).join("")}</nav>`:"";
  const bot=GR.map(x=>`<a href="#${cel(x)}" data-tab="${cel(x)}" class="${x===g?"on":""}">${IK[x[0]]}<span>${x[1]}</span>${licz(x[0])}</a>`).join("");
  const wiek=OKTS?new Date(OKTS).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";
- $("#app").innerHTML=`<aside class="side"><div class="brand"><i>A</i><span>APEX STACJA</span></div><nav aria-label="Menu" style="display:contents">${side}</nav><div class="ft akt">${AKT.replace(/<button.*<\/button>/,"")}</div></aside>
+ $("#app").innerHTML=`<aside class="side"><div class="brand"><i>A</i><span>APEX STACJA</span></div><nav aria-label="Menu" style="display:contents">${side}</nav><div class="ft akt">${AKT}</div></aside>
  <main class="main"><div class="top"><div><div class="crumb">${g[1]}</div><h1>${lisc[2]}</h1></div>${pigulkaAgenta()}</div>${chips}
  ${OFF?`<p class="msg bad" role="alert">Brak połączenia ze Stacją. Widzisz ostatni znany stan${wiek?" z "+wiek:""}. ${esc(OFF)}</p>`:""}
  ${KOM?`<p class="msg ${KOMOK?"ok":""}" role="status">${esc(KOM)}</p>`:""}
@@ -567,7 +567,7 @@ function rysujQR(){const e=$("#qr");if(!e)return;if(typeof qrcode==="undefined")
 function wiaz(){$$("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();idz(a.dataset.tab)});
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#uwodsw",()=>ladujUwagi());on("#uwwsz",()=>{WSZ=!WSZ;render()});on("#mapaodsw",()=>{MAPA=null;ladujMape()});
- const b=$("#bakt");if(b)b.onclick=aktZadaj;
+ $$(".bakt").forEach(b=>b.onclick=aktZadaj);
  $$("[data-uz]").forEach(b=>b.onclick=async()=>{try{await api("/api/apex/uwaga-status",{id:b.dataset.uz,zalatwiona:b.dataset.stan==="1"});await ladujUwagi(true)}catch(e){UWB=e.message;render()}});
  $$("img[data-img]").forEach(async im=>{if(im.src)return;try{const r=await fetch("/api/apex/uwaga-plik/"+im.dataset.img,{headers:{"X-Sesja":SES}});if(!r.ok)throw 0;im.src=URL.createObjectURL(await r.blob());im.onclick=()=>window.open(im.src)}catch(e){im.alt="brak obrazu"}})}
 async function ladujUwagi(cicho){if(!cicho){UWB="";TAB="uwagi";render()}try{UW=(await api("/api/apex/uwagi")).uwagi;UWB=""}catch(e){if(!cicho||UW===null)UW=UW||[];UWB=e.message}if(!pisze())render()}
@@ -672,12 +672,12 @@ async function odswiez(wymus){clearTimeout(timer);
  const g=BM&&BM.agent;if(D&&D.zalogowany&&g&&(g.status==="buduje"||g.status==="publikuje")&&MAPOWE.includes(TAB)&&!document.hidden&&Date.now()-BMTS>60000){BMTS=Date.now();ladujBudowe()}
  timer=setTimeout(odswiez,20000)}
 // Wersja Stacji i „Zaktualizuj teraz”
-async function aktZadaj(){const b=$("#bakt");if(b)b.disabled=true;try{await fetch("/api/aktualizuj",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}AKT="Sprawdzam aktualizację. Jeśli jest nowa wersja, strona odświeży się za chwilę.";$$(".akt").forEach(e=>e.textContent=AKT);setTimeout(aktStan,15000)}
+async function aktZadaj(){if(!confirm("Zaktualizować Stację teraz? Jeśli jest nowa wersja, Stacja się zrestartuje na kilka sekund. Trwające pobieranie mapy zostanie przerwane (pobierze się od nowa), a nagrywanie w Studiach też nie powinno trwać."))return;$$(".bakt").forEach(b=>b.disabled=true);try{await fetch("/api/aktualizuj",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}AKT="Sprawdzam aktualizację. Jeśli jest nowa wersja, strona odświeży się za chwilę.";$$(".akt").forEach(e=>e.textContent=AKT);setTimeout(aktStan,15000)}
 async function aktStan(){try{const r=await fetch("/api/stan",{cache:"no-store"});const d=await r.json();const a=d.aktualizacja||{};
  AKT=(a.stoi?'<b style="color:var(--bad)">Uwaga: '+esc(a.stoi)+'. Stacja się nie aktualizuje (w kontenerze: systemctl start stacja-aktualizacja.timer stacja-aktualizacja.path).</b> ':"")+
   "Stacja "+esc(d.wersja_stacji)+(a.sprawdzono?" · aktualizacje sprawdzone "+esc(a.sprawdzono):"")+". "+
-  (a.przycisk?(a.czeka?"Sprawdzam aktualizację…":'<button type="button" class="b-link" id="bakt" style="min-height:32px;font-size:13px">Zaktualizuj teraz</button>'):"Aktualizuje się sama co godzinę.")}catch(e){AKT=""}
- const s=$$(".akt");s.forEach((e,i)=>{e.innerHTML=i===s.length-1?AKT:AKT.replace(/<button.*<\/button>/,"")});const b=$("#bakt");if(b)b.onclick=aktZadaj}
+  (a.przycisk?(a.czeka?"Sprawdzam aktualizację…":'<button type="button" class="b-link bakt" style="min-height:32px;font-size:13px">Zaktualizuj teraz</button>'):"Aktualizuje się sama co godzinę. Przycisku „Zaktualizuj teraz” brak, bo w kontenerze nie ma jednostki stacja-aktualizacja.path (systemctl enable --now stacja-aktualizacja.path).")}catch(e){AKT=""}
+ $$(".akt").forEach(e=>e.innerHTML=AKT);$$(".bakt").forEach(b=>b.onclick=aktZadaj)}
 odswiez();aktStan();setInterval(aktStan,60000);
 </script>
 </body>
