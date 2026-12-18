@@ -28,6 +28,7 @@ import pakiet  # noqa: E402
 
 KOD_OK, KOD_ODMOWA = 0, 2
 ID_RE = re.compile(r'[0-9]{8}-[0-9]{6}')
+USUWANE_RE = re.compile(r'\.usuwane-[0-9]{8}-[0-9]{6}-([0-9]+)')
 PBF_RE = re.compile(r'poland-([0-9a-f]{16})\.osm\.pbf')
 WYDANIE_RE = re.compile(r'(\d{4}-\d{2}-\d{2})\.(\d+)')
 NIE_RUSZAJ = ('prg', 'glyphs', 'dem', 'wiki')
@@ -191,9 +192,23 @@ def odwolania(base):
     R = {'osm_sha': set(), 'osm_sciezki': set(), 'osm_daty': set(), 'overture': set(), 'watpliwe_osm': [], 'watpliwe_overture': []}
     kb = katalog_budow(base)
     nazwy = sorted(os.listdir(kb)) if os.path.isdir(kb) else []
+    if os.path.lexists(kb) and not os.path.isdir(kb):
+        # np. dowiązanie do odłączonego dysku: budowy istnieją, tylko ich teraz nie widać, więc nie wiemy, czego używają
+        R['watpliwe_osm'].append('BASE/budowy nie jest dostępnym katalogiem')
+        R['watpliwe_overture'].append('BASE/budowy nie jest dostępnym katalogiem')
     for n in nazwy:
         kat = os.path.join(kb, n)
         if not ID_RE.fullmatch(n):
+            # katalog o innej nazwie z budowa.json (ręczna kopia albo zmieniona nazwa budowy) też chroni swoje zasoby;
+            # `.usuwane-…` to budowa, której usunięcie użytkownik już potwierdził
+            if USUWANE_RE.fullmatch(n) or os.path.islink(kat) or not os.path.isfile(os.path.join(kat, 'budowa.json')):
+                continue
+            o = _odwolania_budowy(kat)
+            for k in ('osm_sha', 'osm_sciezki', 'overture'):
+                R[k] |= o[k]
+            for k in ('watpliwe_osm', 'watpliwe_overture'):
+                if o[k]:
+                    R[k].append('%s: %s' % (n, o[k]))
             continue
         if os.path.islink(kat) or not os.path.isdir(kat):
             R['watpliwe_osm'].append('%s: nie jest zwykłym katalogiem' % n)
@@ -323,12 +338,61 @@ def plan_sprzatania(base, teraz=None):
     return {'usuniete': out, 'zwolniono_bytes': sum(x['bytes'] for x in out), 'uwagi': uwagi}
 
 
+# ---------- niedokończone usuwanie budowy ----------
+def _pid_zyje(pid):
+    if pid == os.getpid():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def niedokonczone_usuwanie(base):
+    """Katalogi BASE/budowy/.usuwane-<ID>-<pid> po przerwanym `remove` (proces zabity, limit czasu agenta, restart Maca):
+    użytkownik potwierdził ich usunięcie, a nie widać ich już w żadnej liście, więc bez tego ~100 GB zostawałoby na zawsze.
+    Tylko zwykłe katalogi (nie dowiązania), których proces `remove` już nie żyje."""
+    kb = katalog_budow(base)
+    out = []
+    try:
+        wpisy = sorted(os.scandir(kb), key=lambda e: e.name)
+    except OSError:
+        return out
+    for e in wpisy:
+        m = USUWANE_RE.fullmatch(e.name)
+        if not m or e.is_symlink() or not e.is_dir(follow_symlinks=False) or _pid_zyje(int(m.group(1))):
+            continue
+        out.append(e.path)
+    return out
+
+
+def dokoncz_usuwanie(base):
+    """Kasuje katalogi z niedokonczone_usuwanie(). Zwraca (usuniete [{'sciezka','bytes'}], bledy [tekst])."""
+    kb = katalog_budow(base)
+    usuniete, bledy = [], []
+    for p in niedokonczone_usuwanie(base):
+        b = rozmiar_drzewa(p)
+        try:
+            bezpieczne_usun(p, kb)
+            usuniete.append({'sciezka': p, 'bytes': b})
+        except (Odmowa, OSError) as e:
+            bledy.append('%s: %s' % (p, e))
+    return usuniete, bledy
+
+
 def sprzataj(base, na_sucho=False):
     """Polecenie clean. Zwraca (kod, wynik). Pod blokadą budowy (nowa budowa nie wystartuje w trakcie); trwająca budowa = odmowa."""
     import silnik
     base = os.path.abspath(base)
     if na_sucho:
-        return KOD_OK, plan_sprzatania(base)
+        plan = plan_sprzatania(base)
+        for p in niedokonczone_usuwanie(base):
+            plan['usuniete'].append({'sciezka': p, 'bytes': rozmiar_drzewa(p)})
+        plan['zwolniono_bytes'] = sum(x['bytes'] for x in plan['usuniete'])
+        return KOD_OK, plan
     blok = silnik.Blokada(os.path.join(base, '.budowa.lock'))
     try:
         blok.zajmij({'pid': os.getpid(), 'sprzatanie': True, 'start': iso()})
@@ -344,6 +408,9 @@ def sprzataj(base, na_sucho=False):
                 usuniete.append(x)
             except (Odmowa, OSError) as e:
                 bledy.append('%s: %s' % (x['sciezka'], e))
+        u2, b2 = dokoncz_usuwanie(base)      # resztki po przerwanym `remove` (usunięcie potwierdzone wcześniej)
+        usuniete += u2
+        bledy += b2
         wynik = {'usuniete': usuniete, 'zwolniono_bytes': sum(x['bytes'] for x in usuniete), 'uwagi': plan['uwagi'] + bledy}
         uniewaznij_rozmiary(base)
         return (KOD_ODMOWA if bledy else KOD_OK), wynik
@@ -385,12 +452,23 @@ def usun_budowe(base, id_):
             return KOD_ODMOWA, 'ODMOWA: biezaca.json jest nieczytelny, więc nie wiem, która budowa jest bieżąca', 0
         if isinstance(bz, dict) and bz.get('id') == id_:
             return KOD_ODMOWA, 'ODMOWA: %s to bieżąca paczka (biezaca.json): nie usuwam' % id_, 0
+        if isinstance(bz, dict):
+            if not isinstance(bz.get('id'), str) or not ID_RE.fullmatch(bz['id']):
+                return KOD_ODMOWA, 'ODMOWA: biezaca.json nie ma czytelnego id budowy, więc nie wiem, która budowa jest bieżąca', 0
+            pk = bz.get('paczka')
+            if isinstance(pk, str) and pk and _wewnatrz(pk, kat):
+                return KOD_ODMOWA, 'ODMOWA: bieżąca paczka (biezaca.json) leży w katalogu budowy %s: nie usuwam' % id_, 0
         w = tablet.kto_wysyla(base)
         if w is not None and (not isinstance(w, dict) or not w.get('budowa') or w.get('budowa') == id_):
             return KOD_ODMOWA, 'ODMOWA: trwa wysyłka paczki %s na tablet: usuń po jej zakończeniu' % (w.get('budowa') if isinstance(w, dict) and w.get('budowa') else '(nieznanej budowy)'), 0
         bajty = rozmiar_drzewa(kat)
         tmp = os.path.join(kb, '.usuwane-%s-%d' % (id_, os.getpid()))
-        os.rename(kat, tmp)
+        try:
+            if os.path.lexists(tmp):
+                raise OSError('istnieje już %s' % tmp)
+            os.rename(kat, tmp)
+        except OSError as e:
+            return KOD_ODMOWA, 'ODMOWA: nie udało się odłożyć budowy %s do usunięcia (nic nie usunięto): %s' % (id_, e), 0
     finally:
         if mam_blokade:
             blok.zwolnij()
@@ -398,6 +476,7 @@ def usun_budowe(base, id_):
         bezpieczne_usun(tmp, kb)
     except (Odmowa, OSError) as e:
         return KOD_ODMOWA, 'budowa %s odłożona do %s, ale nie dało się jej do końca usunąć: %s' % (id_, tmp, e), bajty
+    dokoncz_usuwanie(base)       # przy okazji resztki po wcześniejszym, przerwanym `remove`
     uniewaznij_rozmiary(base)
     return KOD_OK, 'usunięto budowę %s (%s)' % (id_, gb(bajty)), bajty
 
@@ -421,7 +500,7 @@ def uniewaznij_rozmiary(base):
 def _licz(base):
     budowy = {b: rozmiar_drzewa(os.path.join(katalog_budow(base), b)) for b in lista_budow(base)}
     try:
-        do_zw = plan_sprzatania(base)['zwolniono_bytes']
+        do_zw = plan_sprzatania(base)['zwolniono_bytes'] + sum(rozmiar_drzewa(x) for x in niedokonczone_usuwanie(base))
     except Exception:   # noqa: BLE001 - liczba orientacyjna; brak = None, nie 0
         do_zw = None
     c = {'czas': time.time(), 'budowy': budowy, 'zasoby_bytes': rozmiar_drzewa(katalog_zasobow(base)), 'do_zwolnienia_bytes': do_zw}

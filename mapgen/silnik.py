@@ -177,6 +177,9 @@ def uzupelnij_path():
 
 
 # ---------- blokada ----------
+BLOKADA_PROBY, BLOKADA_CO_S = 6, 0.05
+
+
 class Blokada:
     def __init__(self, path):
         self.path = path
@@ -185,13 +188,20 @@ class Blokada:
     def zajmij(self, info=None):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as e:
-            os.close(fd)
-            if e.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
-                raise Zajete()
-            raise
+        # kilka prób: kto_buduje() (stan.json przy wysyłce na tablet, `status`, `list`) zajmuje plik na ułamek sekundy, żeby
+        # sprawdzić, czy budowa trwa; bez ponowienia budowa, `remove` albo `clean` dostawałyby wtedy fałszywe „budowa już trwa”
+        for proba in range(BLOKADA_PROBY):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as e:
+                if e.errno not in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                    os.close(fd)
+                    raise
+                if proba == BLOKADA_PROBY - 1:
+                    os.close(fd)
+                    raise Zajete()
+                time.sleep(BLOKADA_CO_S)
         self.fd = fd
         if info is not None:
             self.opisz(info)

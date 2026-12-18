@@ -276,6 +276,76 @@ class BudowaMapgen2Etap2(unittest.TestCase):
         self.assertIn("Do zwolnienia 12.3 GB (2 pliki OSM, 1 wydanie Overture).", odp)
         self.assertNotIn("reszta", odp)
 
+    # układ prawdziwej strony agenta (lokalne-ai apex_mapy_strona.strona): stały opis z <b> PRZED komunikatem, potem długi profil
+    STRONA_AGENTA = ("<!doctype html><meta charset=utf-8><title>Mapy Apex</title><style>body{font:15px system-ui}</style><h2>Mapy Apex: budowa i publikacja</h2>"
+                     "<p class=m>Agent buduje paczki map na Macu i <b>publikuje dopiero po twojej akceptacji</b>. Dokumentacja: dokumentacja/apex_mapy_i_ekipa.md. "
+                     "<a href='/'>← panel</a> · zalogowany</p>%s<div class=c><p>Stan: <span class='g'>bezczynny</span></p>"
+                     "<p><b>Postęp: 10%%</b> · krok <b>1 z 6</b></p></div><h3>Profil budowy: Polska (budynki: uproszczone)</h3><p>" + "Miejsca w paczce: Jedzenie. " * 20 + "</p>")
+
+    def _agent_ze_strona(self, kod, komunikat_html, opoznienie=0.0):
+        import tempfile, threading, time
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import apex
+        strona = self.STRONA_AGENTA
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(h):
+                h.rfile.read(int(h.headers.get("Content-Length", "0")))
+                time.sleep(opoznienie)
+                c = (strona % komunikat_html).encode()
+                try:
+                    h.send_response(kod); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
+                except OSError:
+                    pass
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg2-"))
+        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
+        return a, apex
+
+    def test_wynik_i_odmowa_z_prawdziwej_strony_agenta(self):
+        """Przegląd 18.12: Stacja pokazywała początek strony agenta („Profil budowy…”) zamiast wyniku, a przy odmowie stały opis
+        „publikuje dopiero po twojej akceptacji” zamiast powodu."""
+        for forma in ("<p id=komunikat><b>%s</b></p>", "<p><b>%s</b></p>"):          # nowy i starszy agent
+            for kod, kom, op, pola in ((200, "usunięto budowę 20261210-010000 (61,2 GB)", "budowa_usun", {"id": "20261210-010000", "potwierdzam": True}),
+                                       (200, "Zwolniono 12,3 GB.", "zasoby_sprzataj", {"potwierdzam": True}),
+                                       (200, "Do zwolnienia: 12,3 GB (4 plików). Uwagi: PBF nie sprzątam, bo nie wiem, których używa budowa: 20261218-093153: nieczytelne: etapy/osm.json", "zasoby_sprzataj", {}),
+                                       (202, "Wysyłam paczkę na tablet w tle; postęp i wynik w Stacji.", "tablet_wyslij", {})):
+                a, apex = self._agent_ze_strona(kod, forma % kom)
+                self.assertEqual(kom, a.mapy_polecenie(op, pola), (forma, op))
+            a, apex = self._agent_ze_strona(409, forma % "ODMOWA: 20261217-210000 to bieżąca paczka (biezaca.json): nie usuwam")
+            with self.assertRaises(apex.BladApex) as e:
+                a.mapy_polecenie("budowa_usun", {"id": "20261217-210000", "potwierdzam": True})
+            self.assertIn("to bieżąca paczka", str(e.exception))
+            self.assertNotIn("publikuje dopiero", str(e.exception))
+        a, apex = self._agent_ze_strona(200, "<p id=komunikat><b>A &lt;b&gt; &amp; B</b></p>")      # tekst, nie znaczniki
+        self.assertEqual("A <b> & B", a.mapy_polecenie("tablet_wyslij", {}))
+        a, apex = self._agent_ze_strona(409, "")                                                  # odmowa bez komunikatu: nie zgadujemy
+        with self.assertRaises(apex.BladApex) as e:
+            a.mapy_polecenie("tablet_wyslij", {})
+        self.assertNotIn("publikuje dopiero", str(e.exception))
+
+    def test_usuwanie_i_sprzatanie_maja_dluzszy_limit_czasu(self):
+        """Agent odpowiada na budowa_usun i zasoby_sprzataj (z potwierdzeniem) dopiero po skasowaniu; 10 s to za mało na ~100 GB."""
+        import apex
+        self.assertGreaterEqual(apex.Apex.AGENT_LIMIT_DLUGIE_S, 120)
+        stare = (apex.Apex.AGENT_LIMIT_S, apex.Apex.AGENT_LIMIT_DLUGIE_S)
+        self.addCleanup(lambda: (setattr(apex.Apex, "AGENT_LIMIT_S", stare[0]), setattr(apex.Apex, "AGENT_LIMIT_DLUGIE_S", stare[1])))
+        apex.Apex.AGENT_LIMIT_S, apex.Apex.AGENT_LIMIT_DLUGIE_S = 0.2, 5
+        a, _ = self._agent_ze_strona(200, "<p id=komunikat><b>gotowe</b></p>", opoznienie=0.6)
+        self.assertEqual("gotowe", a.mapy_polecenie("budowa_usun", {"id": "20261210-010000", "potwierdzam": True}))
+        self.assertEqual("gotowe", a.mapy_polecenie("zasoby_sprzataj", {"potwierdzam": True}))
+        for op, pola in (("tablet_wyslij", {}), ("zasoby_sprzataj", {})):
+            with self.assertRaises(apex.BladApex) as e:
+                a.mapy_polecenie(op, pola)
+            self.assertIn("nie odpowiada", str(e.exception))
+        apex.Apex.AGENT_LIMIT_DLUGIE_S = 0.3
+        with self.assertRaises(apex.BladApex) as e:
+            a.mapy_polecenie("budowa_usun", {"id": "20261210-010000", "potwierdzam": True})
+        self.assertIn("mogło zostać przyjęte", str(e.exception))
+
     def test_przyciski_i_potwierdzenia(self):
         for f in ('id="bmtablet"', "Wyślij na tablet", "Wysyłam na tablet…", "<h2>Budowy</h2>", "<span>Dysk</span>", 'id="bmsprzataj"',
                   "Posprzątaj zasoby", 'id="bmsprztak"', 'id="bmsprznie"', 'data-bmusun="', "podpisana, tylko na tablet",

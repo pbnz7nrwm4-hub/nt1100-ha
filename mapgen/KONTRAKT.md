@@ -158,6 +158,16 @@ Błąd etapu = `raise BladEtapu("komunikat po polsku, co się stało i co zrobi�
 13. `stan.json`: `dysk.policzono` (czas ostatniego liczenia rozmiarów); pola bez danych = `null`, nie 0. Po podpisie paczki
     `integration_only` `decyzja` zaczyna się od „paczka podpisana, gotowa do wysłania na tablet; nie jest przeznaczona do
     publikacji dla kolegów” i dopisuje stan wysyłki na tablet.
+14. (18.12, przegląd niezależny etapu 2) `send`: numer urządzenia po Wi-Fi zaczynający się od `adb-` jest zwykłym urządzeniem;
+    plik docelowy tej budowy o zgodnym rozmiarze, ale złej sumie, jest usuwany przed nowym kopiowaniem (nie zostaje pod końcową
+    nazwą, gdy kopiowanie się nie uda); limit kopiowania 3 h (krócej niż 4 h limitu agenta). Blokady `.budowa.lock` i
+    `.wysylka.lock`: zajęcie ponawiane przez ok. 0,3 s, bo samo sprawdzanie stanu trzyma je przez chwilę. `remove`: odmowa także,
+    gdy `biezaca.json` nie ma czytelnego `id` albo jego `paczka` leży w usuwanym katalogu. Katalog `.usuwane-<ID>-<pid>` po
+    przerwanym `remove` (proces już nie żyje) kasuje następne `remove` i `clean`; `clean --na-sucho` go wlicza. `clean`:
+    `BASE/budowy` istniejące, ale niedostępne (dowiązanie do odłączonego dysku) wstrzymuje sprzątanie PBF i Overture; katalog
+    w `BASE/budowy` o innej nazwie z `budowa.json` (ręczna kopia) też chroni swoje zasoby. Agent: polecenie, którego nie zna
+    wersja kodu paczki, wykonuje najnowsza rozpakowana wersja, a gdy żadna go nie zna – jasny komunikat; `uwagi` z `clean`
+    trafiają do tekstu dla Stacji; strona agenta oznacza zdanie wyniku `<p id=komunikat>` i Stacja czyta je stamtąd.
 
 ## 9. Etap 2 (18.12.2026): tablet, historia budów, sprzątanie, powiadomienia
 

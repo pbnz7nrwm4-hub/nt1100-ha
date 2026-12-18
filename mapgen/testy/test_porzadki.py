@@ -359,5 +359,110 @@ class TestPolecenia(Baza):
         self.assertFalse(os.path.exists(os.path.join(MAPGEN, '__pycache__')))
 
 
+def martwy_pid():
+    p = subprocess.Popen([sys.executable, '-c', 'pass'])
+    p.wait()
+    return p.pid
+
+
+class TestPoPrzegladzie(Baza):
+    """Przegląd niezależny 18.12 (etap 2): dziury w bezpieczeństwie usuwania i resztki po przerwanym `remove`."""
+
+    def resztka(self, id_, pid):
+        k = os.path.join(self.base, 'budowy', '.usuwane-%s-%d' % (id_, pid))
+        os.rename(os.path.join(self.base, 'budowy', id_), k)
+        return k
+
+    def test_resztka_po_przerwanym_remove_jest_liczona_i_sprzatana(self):
+        k = self.resztka(A, martwy_pid())
+        kod, w = porzadki.sprzataj(self.base, na_sucho=True)
+        self.assertEqual(kod, 0)
+        self.assertIn(k, [x['sciezka'] for x in w['usuniete']])
+        self.assertGreater([x['bytes'] for x in w['usuniete'] if x['sciezka'] == k][0], 5000)
+        self.assertEqual(w['zwolniono_bytes'], sum(x['bytes'] for x in w['usuniete']))
+        self.assertTrue(os.path.isdir(k))                                      # na sucho nic nie znika
+        self.assertGreater(porzadki.rozmiary(self.base, wymus=True)['do_zwolnienia_bytes'], 5000 + 6030)   # widać w stan.json (dysk)
+        kod, w = porzadki.sprzataj(self.base)
+        self.assertEqual(kod, 0, w)
+        self.assertIn(k, [x['sciezka'] for x in w['usuniete']])
+        self.assertFalse(os.path.lexists(k))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.base, 'budowy'))), [B, C])
+        self.assertEqual(len(self.wszystko_poza()), 2)                         # dowiązanie w środku A: cel został
+
+    def test_resztka_zywego_procesu_i_dowiazanie_zostaja(self):
+        k = self.resztka(A, os.getppid())                                      # `remove` innego, żywego procesu jeszcze kasuje
+        zew = os.path.join(self.base, 'budowy', '.usuwane-%s-%d' % (C, martwy_pid()))
+        os.symlink(os.path.join(self.poza, 'katalog'), zew)
+        self.assertEqual(porzadki.niedokonczone_usuwanie(self.base), [])
+        kod, w = porzadki.sprzataj(self.base)
+        self.assertTrue(os.path.isdir(k))
+        self.assertTrue(os.path.islink(zew))
+        self.assertEqual(len(self.wszystko_poza()), 2)
+
+    def test_remove_dokancza_wczesniejsze_przerwane(self):
+        k = self.resztka(A, martwy_pid())
+        self.assertEqual(porzadki.usun_budowe(self.base, C)[0], 0)
+        self.assertFalse(os.path.lexists(k))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.base, 'budowy'))), [B])
+
+    def test_odmowa_gdy_paczka_biezacej_lezy_w_usuwanej_budowie(self):
+        bz = silnik.biezaca(self.base)
+        bz['paczka'] = os.path.join(self.base, 'budowy', A, 'paczka', 'X.zip')    # id wskazuje B, paczka leży w A
+        jw(os.path.join(self.base, 'biezaca.json'), bz)
+        kod, kom, _ = porzadki.usun_budowe(self.base, A)
+        self.assertEqual(kod, 2, kom)
+        self.assertIn('bieżąca paczka', kom)
+        self.assertTrue(os.path.isdir(os.path.join(self.base, 'budowy', A)))
+
+    def test_odmowa_gdy_biezaca_bez_czytelnego_id(self):
+        for zly in ({}, {'id': 20261217}, {'id': None, 'paczka': ''}, {'id': B + '\n'}):
+            jw(os.path.join(self.base, 'biezaca.json'), zly)
+            for b in (A, B, C):
+                kod, kom, _ = porzadki.usun_budowe(self.base, b)
+                self.assertEqual(kod, 2, (zly, b, kom))
+            self.assertEqual(sorted(os.listdir(os.path.join(self.base, 'budowy'))), [A, B, C])
+
+    def test_niedostepny_katalog_budow_wstrzymuje_sprzatanie(self):
+        # budowy na zewnętrznym dysku przez dowiązanie; dysk odłączony = dowiązanie donikąd, a nie „nie ma żadnych budów”
+        os.remove(os.path.join(self.base, 'biezaca.json'))
+        os.rename(os.path.join(self.base, 'budowy'), os.path.join(self.t, 'dysk-zewnetrzny'))
+        os.symlink(os.path.join(self.t, 'odlaczony'), os.path.join(self.base, 'budowy'))
+        kod, w = porzadki.sprzataj(self.base)
+        n = self.nazwy(w)
+        self.assertFalse([x for x in n if x.startswith('osm/poland-') or x in ('overture/2026-10-15.0', 'overture/2026-11-18.0')], n)
+        self.assertTrue(any('PBF nie sprzątam' in u for u in w['uwagi']), w['uwagi'])
+        for k in 'abcd':
+            self.assertTrue(os.path.exists(os.path.join(self.osm, 'poland-%s.osm.pbf' % (k * 16))))
+
+    def test_katalog_budowy_o_innej_nazwie_chroni_swoje_zasoby(self):
+        os.rename(os.path.join(self.base, 'budowy', A), os.path.join(self.base, 'budowy', A + '-kopia'))
+        kod, w = porzadki.sprzataj(self.base, na_sucho=True)
+        self.assertNotIn('osm/poland-%s.osm.pbf' % ('a' * 16), self.nazwy(w))
+        self.assertIn('osm/poland-%s.osm.pbf' % ('c' * 16), self.nazwy(w))
+
+    def test_sprawdzanie_blokady_nie_psuje_startu_budowy(self):
+        # kto_buduje() trzyma blokadę współdzieloną przez ułamek sekundy; zajmij() nie może wtedy zgłosić „budowa już trwa”
+        import fcntl
+        import threading
+        p = os.path.join(self.base, '.budowa.lock')
+        open(p, 'a').close()
+        fd = os.open(p, os.O_RDONLY)
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        t = threading.Timer(0.12, lambda: (fcntl.flock(fd, fcntl.LOCK_UN), os.close(fd)))
+        t.start()
+        try:
+            b = silnik.Blokada(p).zajmij({'pid': 1})
+            b.zwolnij()
+        finally:
+            t.join()
+        # prawdziwie zajęta blokada nadal odmawia
+        b = silnik.Blokada(p).zajmij({'pid': 1, 'id': C})
+        try:
+            with self.assertRaises(silnik.Zajete):
+                silnik.Blokada(p).zajmij()
+        finally:
+            b.zwolnij()
+
+
 if __name__ == '__main__':
     unittest.main()

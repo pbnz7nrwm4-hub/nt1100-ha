@@ -368,5 +368,56 @@ class TestPolecenieSend(Baza):
         self.assertFalse(os.path.exists(os.path.join(MAPGEN, '__pycache__')))
 
 
+class TestPoPrzegladzie(Baza):
+    """Przegląd niezależny 18.12 (etap 2)."""
+
+    def test_urzadzenie_po_wifi_o_numerze_adb_nie_jest_pomijane(self):
+        wifi = 'adb-R52N50ABCDEF-AbCdEf._adb-tls-connect._tcp.'
+        u = tablet.parsuj_urzadzenia(
+            "adb server version (41) doesn't match this client (39); killing...\n* daemon started successfully\n"
+            'List of devices attached\n'
+            '%s device product:gts9fe model:SM_T797 device:gts9fe transport_id:2\n'
+            'TELEFON1234            device usb:1-1 product:x model:Pixel_8 device:x transport_id:1\n\n' % wifi)
+        self.assertEqual([x['serial'] for x in u], [wifi, 'TELEFON1234'])
+        with self.assertRaises(tablet.BladTabletu) as e:          # dwa urządzenia: bez numeru paczka nie idzie na żadne
+            tablet.wybierz_tablet(u)
+        self.assertEqual(e.exception.kod, 6)
+        self.assertEqual(tablet.wybierz_tablet(u, wifi)['model'], 'SM_T797')
+        self.assertEqual(tablet.parsuj_urzadzenia('adb: no devices/emulators found\n'), [])
+
+    def test_zly_plik_pod_koncowa_nazwa_nie_zostaje_po_nieudanym_kopiowaniu(self):
+        cel = self.na_tablecie(os.path.basename(CEL))
+        with open(cel, 'wb') as f:
+            f.write(b'x' * os.path.getsize(self.paczka))      # ten sam rozmiar, inna treść
+        self.konf({'push': 'przerwij'})
+        self.assertEqual(self.wyslij(), 2)
+        self.assertFalse(os.path.exists(cel))
+        self.assertFalse(os.path.exists(cel + '.part'))
+        self.sprawdz_dotykal_tylko_swoich()
+        with self.assertRaises(tablet.BladTabletu):
+            tablet.usun_zly_cel(None, '/sdcard/Download/inny.zip')
+        with self.assertRaises(tablet.BladTabletu):
+            tablet.usun_zly_cel(None, CEL + '.part/../x.zip')
+
+    def test_sprawdzanie_blokady_nie_daje_kodu_4(self):
+        # kto_wysyla() i agent map zajmują .wysylka.lock na ułamek sekundy; prawdziwa wysyłka nie może wtedy skończyć się kodem 4
+        import fcntl
+        import threading
+        p = os.path.join(self.base, '.wysylka.lock')
+        open(p, 'a').close()
+        fd = os.open(p, os.O_RDONLY)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        t = threading.Timer(0.12, lambda: (fcntl.flock(fd, fcntl.LOCK_UN), os.close(fd)))
+        t.start()
+        try:
+            self.assertEqual(self.wyslij(), 0, self.log)
+        finally:
+            t.join()
+
+    def test_limity_czasu_krotsze_niz_limit_agenta(self):
+        # agent map (lokalne-ai, apex_mapy_graph2._wyslij_praca) przerywa `send` po 4 h; mapgen musi skończyć sam wcześniej
+        self.assertLess(tablet.MAKS_PUSH_S + tablet.SHA_S + 600, 4 * 3600)
+
+
 if __name__ == '__main__':
     unittest.main()

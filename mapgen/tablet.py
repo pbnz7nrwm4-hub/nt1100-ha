@@ -38,9 +38,11 @@ CO_ILE_S = 10.0              # co ile sekund sprawdzać rozmiar .part na tableci
 ZAPIS_CO_S = 3.0             # wysylka.json najwyżej co tyle sekund
 STAN_CO_S = 30.0             # stan.json (gdy nie trwa budowa) najwyżej co tyle sekund
 BEZ_POSTEPU_S = 300.0        # kopiowanie bez przyrostu tak długo = zerwane połączenie
-MAKS_PUSH_S = 6 * 3600.0     # 5,6 GB po Wi-Fi przy 1 MB/s to ok. 1,5 h; 6 h = na pewno coś nie tak
+MAKS_PUSH_S = 3 * 3600.0     # 5,6 GB po Wi-Fi przy 1 MB/s to ok. 1,5 h; 3 h = na pewno coś nie tak. Razem z SHA_S musi być krócej niż
+                             # limit agenta map na całe `send` (4 h): inaczej agent zabija mapgen, a adb push zostaje bez nadzoru
 KROTKI_S = 60.0              # devices, df, stat, mv, rm
 SHA_S = 1800.0               # sha256sum 5,6 GB na tablecie: zwykle 1–2 min, wolna karta dużo dłużej
+BLOKADA_PROBY, BLOKADA_CO_S = 6, 0.05   # blokadę na ułamek sekundy zajmuje też samo SPRAWDZANIE (kto_wysyla, agent map)
 
 BRAK_TABLETU = 'brak tabletu: podłącz T797 kablem albo włącz adb po Wi-Fi'
 NIEAUTORYZOWANY = 'tablet nie zezwolił na debugowanie USB — potwierdź na ekranie tabletu'
@@ -147,7 +149,9 @@ def parsuj_urzadzenia(tekst):
     out = []
     for ln in (tekst or '').splitlines():
         ln = ln.strip()
-        if not ln or ln.startswith('*') or ln.lower().startswith('list of devices') or ln.lower().startswith('adb'):
+        # komunikaty programu („adb server version … doesn't match”, „adb: …”), ale NIE numery urządzeń po Wi-Fi, które też
+        # zaczynają się od „adb-” (adb-R52N…-AbCd._adb-tls-connect._tcp): pominięte urządzenie = paczka mogłaby trafić na inne
+        if not ln or ln.startswith('*') or ln.lower().startswith('list of devices') or re.match(r'adb(\s|:)', ln.lower()):
             continue
         cz = ln.split()
         if len(cz) < 2:
@@ -253,6 +257,17 @@ def usun_part(adb, part):
         pass
 
 
+def usun_zly_cel(adb, cel):
+    """Plik docelowy TEJ budowy, o którym wiemy, że ma złą sumę: nie może zostać pod końcową nazwą, gdyby nowe kopiowanie się
+    nie udało (ktoś wziąłby go za sprawdzoną paczkę). Wyłącznie /sdcard/Download/APEX-MAP-POLAND-GRAPH2-RC-<ID>.zip."""
+    if not re.fullmatch(re.escape(KATALOG_TABLETU + '/' + PREFIKS) + ID_RE.pattern + r'\.zip', cel):
+        raise BladTabletu('odmowa: na tablecie wolno usunąć tylko plik paczki tej budowy')
+    try:
+        adb.shell('rm -f %s' % q(cel))
+    except BladTabletu:
+        pass
+
+
 # ---------- blokada i plik wysylka.json ----------
 def kto_wysyla(base):
     """None gdy żadna wysyłka nie trwa; inaczej opis z pliku blokady {pid, budowa, start} ({} gdy nieczytelny)."""
@@ -289,11 +304,17 @@ class Blokada:
     def zajmij(self, info):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            os.close(fd)
-            return False
+        # kilka prób: kto_wysyla() (stan.json trwającej budowy, `status`, `remove`) i agent map zajmują plik na ułamek sekundy,
+        # żeby sprawdzić, czy wysyłka trwa; bez ponowienia prawdziwa wysyłka kończyłaby się wtedy po cichu kodem 4
+        for proba in range(BLOKADA_PROBY):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if proba == BLOKADA_PROBY - 1:
+                    os.close(fd)
+                    return False
+                time.sleep(BLOKADA_CO_S)
         self.fd = fd
         self.opisz(info)
         return True
@@ -518,7 +539,8 @@ def wyslij(base, serial=None, log=print, odswiez_stan=None, params=None):
             if sha_zdalne(adb, cel) == sha:
                 Z.zapisz('wyslano', 100, 'paczka już jest na tablecie (%s, suma SHA-256 zgodna): nie kopiuję drugi raz' % cel)
                 return KOD_OK
-            log('plik na tablecie ma inną sumę: wysyłam od nowa')
+            log('plik na tablecie ma inną sumę: usuwam go i wysyłam od nowa')
+            usun_zly_cel(adb, cel)
         part_jest = rozmiar_zdalny(adb, part) or 0
         wolne = wolne_miejsce(adb)
         if wolne is None:
