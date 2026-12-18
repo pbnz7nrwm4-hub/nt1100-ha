@@ -30,3 +30,4 @@ Sumy: `SHA256SUMS` (format `shasum -a 256`, ścieżki względne). Etapy mapgen n
 ## Celowo pominięte
 BUILD-CT100.sh, PREFLIGHT-READONLY.sh (CT100), stage_store.py (pamięć etapów CT100; mapgen ma własne zasoby), evidence/ (29 MB
 dowodów regionalnych), prg/prg-lines.geojsonseq.gz (zasób), START-HERE.md i CHECKPOINT.md (opis stanu z 13.12).
+- `legacy-durable/poi_engine.py` (lokalna zmiana 18.12): rekord stacji „Bliska” w <=80 m od stacji innej marki (np. ORLEN) jest wyłączany jako `likely_historical_fuel_brand` (ten sam plac); test testy/test_poi_bliska.py.
