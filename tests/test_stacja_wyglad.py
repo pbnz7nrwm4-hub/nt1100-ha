@@ -112,6 +112,27 @@ class BudowaMapgen2(unittest.TestCase):
         for k in ("budowa", "blad_szczegoly", "dziennik_ogon", "podpis"):
             self.assertEqual(st[k], ag[k], k)
 
+    def test_odmowa_agenta_pokazuje_powod(self):
+        """18.12: przy HTTP 409 Stacja pokazuje zdanie agenta, nie sam kod."""
+        import tempfile, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import apex
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(h):
+                h.rfile.read(int(h.headers.get("Content-Length", "0")))
+                c = "<meta charset=utf-8><h1>Mapy</h1><p><b>Nie ma zwalidowanej paczki do podpisania (najpierw zbuduj map&#281;).</b></p><p>reszta</p>".encode()
+                h.send_response(409); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg-"))
+        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
+        with self.assertRaises(apex.BladApex) as cm:
+            a.mapy_polecenie("podpisz", {})
+        self.assertIn("Nie ma zwalidowanej paczki do podpisania (najpierw zbuduj mapę).", str(cm.exception))
+        self.assertNotIn("<", str(cm.exception))
+
     def test_dwanascie_etapow_w_nazwach(self):
         i = HTML.index("const KROKI_MG=")
         blok = HTML[i:HTML.index("};", i)]
