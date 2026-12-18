@@ -1151,6 +1151,10 @@ class Apex:
         t = re.sub(r"<[^>]+>", " ", t)
         t = re.sub(r"\s+", " ", t.replace("&nbsp;", " ").replace("&amp;", "&")).strip()
         m = re.search(r"(Zlecono[^.]*\.|Profil[^.]*\.)", t)
+        # §9.3: „Posprzątaj zasoby” bez potwierdzenia = agent podaje wynik clean --na-sucho („do zwolnienia X GB”); kropka dziesiętna to nie koniec zdania
+        z = re.search(r"((?:[^.]|\.\d)*do zwolnienia(?:[^.]|\.\d)*\.?)", t, flags=re.I)
+        if z:
+            return z.group(1).strip()[:240]
         return (m.group(1) if m else t)[:240]
 
     def mapy_stan(self):
@@ -1225,6 +1229,9 @@ class Apex:
         if not isinstance(g, dict):
             return "stan agenta map jest nieczytelny"
         b = g.get("bramka_publikacji")
+        if isinstance(b, dict) and b.get("tryb") == "integracja":
+            # mapgen/KONTRAKT.md §9.2: paczka integration_only jest tylko na tablet; „dozwolone” w trybie integracji nie znaczy „publikuj”
+            return "paczka ma znacznik tylko integracja (integration_only): jest na tablet, nie do publikacji dla kolegów"
         if isinstance(b, dict) and b.get("dozwolone") is not True:
             powody = b.get("powody")
             return "; ".join(str(x) for x in powody)[:300] if isinstance(powody, list) and powody else "agent nie dopuszcza publikacji"
@@ -1233,17 +1240,24 @@ class Apex:
             return "niezaliczone kontrole: " + ", ".join(zle)
         return ""
 
-    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij", "podpisz", "budowa_zatrzymaj", "budowa_wznow")
+    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij", "podpisz", "budowa_zatrzymaj", "budowa_wznow",
+                        "tablet_wyslij", "budowa_usun", "zasoby_sprzataj")
+    ID_BUDOWY = r"[0-9]{8}-[0-9]{6}"      # mapgen/KONTRAKT.md §9.3: `id` budowy (RRRRMMDD-GGMMSS) tylko dla budowa_usun
 
     def mapy_polecenie(self, op, pola):
         """Polecenia nowego API agenta map (harmonogram, zadania, parametry z historią). Walidację zakresów i opisy robi agent; Stacja sprawdza tylko kształt."""
         if op not in self.POLECENIA_AGENTA:
             raise BladApex("Nieznane polecenie.")
         f = [("op", op)]
+        if op == "budowa_usun":
+            if not re.fullmatch(self.ID_BUDOWY, str(pola.get("id") or "")):
+                raise BladApex("Usunąć można tylko budowę o identyfikatorze RRRRMMDD-GGMMSS.")
+            if pola.get("potwierdzam") is not True:
+                raise BladApex("Usunięcie budowy wymaga potwierdzenia.")
         for k in ("id", "wartosc", "wpis", "dzien", "okno_od", "okno_do"):
             if pola.get(k) not in (None, ""):
                 w = str(pola[k])[:80]
-                if k == "id" and not re.fullmatch(r"[a-z_-]{2,40}", w):
+                if k == "id" and not re.fullmatch(self.ID_BUDOWY if op == "budowa_usun" else r"[a-z_-]{2,40}", w):
                     raise BladApex("Nieznany identyfikator.")
                 if k == "wpis" and not w.isdigit():
                     raise BladApex("Numer wpisu historii musi być liczbą.")

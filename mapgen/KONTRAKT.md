@@ -138,6 +138,26 @@ Błąd etapu = `raise BladEtapu("komunikat po polsku, co się stało i co zrobi�
    Jeśli po składaniu trzeba powtórzyć etap 5–10, mapgen mówi wprost: „Zbuduj mapę od zera”.
 8. Etap 3 kopiuje `build-inputs.json` → `evidence/BUILD-INPUTS.json` i `graph/PINS.json` → `evidence/COUNTRY-PINS.json`
    (jak `BUILD-CT100.sh`).
+9. (18.12, etap 2, doprecyzowania p. 9) `send`: adb najpierw z `params.adb` (gdy wpisany), potem PATH, `/opt/homebrew/bin`,
+   `/usr/local/bin`, `~/Library/Android/sdk/platform-tools`. Kod 6 także dla tabletu `unauthorized`/`offline` i gdy widać więcej
+   niż jedno urządzenie W DOWOLNYM stanie bez numeru (paczka nie może trafić na telefon). Wolne miejsce: `df -k`, zapasowo
+   `stat -f`; nieodczytane = błąd 2 (nie wysyłamy w ciemno); potrzeba = paczka + 1 GiB − rozmiar istniejącego `.part`. Przerwane
+   albo stojące > 5 min kopiowanie i niezgodna suma = `.part` usunięty, kod 2. `wysylka.json` ma też `tablet` i `bytes`
+   (pole `tablet` w `stan.json` też je przenosi); `stan: trwa` bez żywej blokady `.wysylka.lock` jest pokazywane jako `blad`
+   („wysyłka przerwana”).
+10. `list`: `stan` bez zmian znaczenia (wartość z `budowa.json`, np. `zwalidowana`), `rozmiar` = `bytes`; obok pola z p. 9.2,
+    a stan w słowniku p. 9.2 jako `stan_stacji`. Bez limitu 10.
+11. `clean`: plik towarzyszący przerwanego pobrania `*.part.json` traktowany jak `*.part`. Wyjście ma dodatkowe pole `uwagi`
+    (pominięte dowiązania, wątpliwości). Budowa, której odwołań do PBF/Overture nie da się odczytać (nieczytelny JSON, etap
+    zrobiony bez zapisanego pliku/wydania, katalog budowy bez `budowa.json`), wstrzymuje sprzątanie tego rodzaju zasobów.
+    Odmowa (trwa budowa) = jedno zdanie na wyjściu, kod 2. `clean` i `remove` trzymają przez chwilę `BASE/.budowa.lock`
+    (opis blokady bez `id`), żeby w tym czasie nie wystartowała budowa.
+12. `remove`: katalog najpierw dostaje nazwę `BASE/budowy/.usuwane-<ID>-<pid>`, potem jest kasowany bez śledzenia dowiązań;
+    za budowy uchodzą tylko katalogi o nazwie `RRRRMMDD-GGMMSS`. Nieczytelny `biezaca.json` albo blokada budowy bez `id` = odmowa.
+    Wyjście: jedno zdanie (kod 0 albo 2).
+13. `stan.json`: `dysk.policzono` (czas ostatniego liczenia rozmiarów); pola bez danych = `null`, nie 0. Po podpisie paczki
+    `integration_only` `decyzja` zaczyna się od „paczka podpisana, gotowa do wysłania na tablet; nie jest przeznaczona do
+    publikacji dla kolegów” i dopisuje stan wysyłki na tablet.
 
 ## 9. Etap 2 (18.12.2026): tablet, historia budów, sprzątanie, powiadomienia
 

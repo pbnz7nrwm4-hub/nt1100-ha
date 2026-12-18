@@ -402,7 +402,7 @@ class TestCalosc(Baza):
         # operator-atrapa w miejscu kodu: silnik bierze ctx.operator = <kod>/operator, więc kod mapgen kopiujemy do katalogu testu
         kod = os.path.join(self.t, 'kod', 'abc1234', 'mapgen')
         os.makedirs(kod)
-        for fn in ('mapgen.py', 'silnik.py', 'pakiet.py'):
+        for fn in ('mapgen.py', 'silnik.py', 'pakiet.py', 'tablet.py', 'porzadki.py'):
             shutil.copy(os.path.join(MAPGEN, fn), kod)
         shutil.copytree(os.path.join(MAPGEN, 'etapy'), os.path.join(kod, 'etapy'))
         pomoc.operator_atrapa(os.path.join(kod, 'operator'))
