@@ -1158,7 +1158,7 @@ class Apex:
         out = {"wybor": self.mapy_wybor(), "regiony": MAPY_REGIONY, "warstwy": MAPY_WARSTWY, "stacja_mapa": self.mapa_na_stacji()}
         try:
             adres = self._agent_baza() + "/status.json"
-            with urllib.request.urlopen(adres, timeout=6) as f:
+            with urllib.request.urlopen(adres, timeout=15) as f:
                 out["agent"] = json.loads(f.read(256 << 10))
             if not isinstance(out["agent"], dict) or "status" not in out["agent"]:
                 out.pop("agent")
