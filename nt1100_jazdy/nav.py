@@ -399,6 +399,25 @@ def nearest_index(pts, p, start=0, window=None):
     return bi, best
 
 
+def sections_in_order(cams):
+    """Punkty fotoradarów trasy: zostają fotoradary i te odcinki pomiaru, których POCZĄTEK, a potem KONIEC (ta sama para)
+    leżą na trasie w tej kolejności. Mapa nie zna kierunku odcinka: jadąc w drugą stronę trasa mija najpierw koniec, potem
+    początek cudzego odcinka. Taki „odcinek” ekran liczył od początku do końca całej trasy (22.12.2026; urządzenie filtruje
+    tak samo od 2.4.1 w routeMapPoints, ale tras z dodatku nie filtruje – mają już swoje punkty).
+    Każdy początek bierze najbliższy późniejszy, jeszcze niewzięty koniec swojej pary."""
+    cams = sorted(cams, key=lambda c: c["idx"])
+    keep = [c["type"] == ntt.P_CAMERA for c in cams]
+    for i, c in enumerate(cams):
+        if c["type"] != ntt.P_SECTION_START:
+            continue
+        for j in range(i + 1, len(cams)):
+            e = cams[j]
+            if e["type"] == ntt.P_SECTION_END and e["pair"] == c["pair"] and e["idx"] > c["idx"] and not keep[j]:
+                keep[i] = keep[j] = True
+                break
+    return [c for c, k in zip(cams, keep) if k]
+
+
 def turns_from_geometry(pts, cum):
     """Skręty z kształtu trasy (plik GPX bez wskazówek): zmiana kierunku
     mierzona na ok. 25 m przed i za punktem; skręt tam, gdzie zmiana jest
@@ -1388,7 +1407,6 @@ class Nav:
         if not self.map.available():
             return out
         seen = set()
-        sections = {}
         i = 0
         n = len(pts)
         while i < n:
@@ -1401,16 +1419,11 @@ class Nav:
                     continue
                 seen.add(p.id)
                 out.append({"idx": j, "type": p.kind, "limit": p.limit, "pair": p.pair})
-                if p.kind in (ntt.P_SECTION_START, ntt.P_SECTION_END):
-                    sections.setdefault(p.pair, set()).add(p.kind)
             step = 2
             while i + step < n and cum[i + step] - cum[i] < 70:
                 step += 1
             i += step
-        # odcinek bez obu końców na trasie nie jest odcinkiem na tej trasie
-        out = [c for c in out if c["type"] == ntt.P_CAMERA or len(sections.get(c["pair"], ())) == 2]
-        out.sort(key=lambda c: c["idx"])
-        return out
+        return sections_in_order(out)
 
     def weather_along(self, pts, cum, times, start_time=None):
         """Prognoza Open-Meteo dla punktów co 30 min jazdy, na przewidywaną
