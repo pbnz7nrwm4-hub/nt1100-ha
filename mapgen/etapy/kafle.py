@@ -189,7 +189,7 @@ def wykonaj(ctx):
     binp = W.przygotuj_bin(ctx)
     glify = W.przygotuj_glify(ctx)
     env = W.srodowisko(ctx, APEX_RAPORT_KAFLE=W.p(ctx, "evidence", "vector-layers.json"))
-    for n in ("osmium", "tippecanoe"):
+    for n in ("osmium", "tippecanoe", "tile-join"):
         W.wymagaj(n, env)
     ctx.szczegol("PRG: sprawdzenie i rozpakowanie")
     przygotuj_prg(ctx)

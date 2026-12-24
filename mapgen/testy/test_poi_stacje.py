@@ -3,6 +3,7 @@ Wpisy BIERUN to prawdziwe rekordy Overture 2026-12-16.0 (nazwa, marka, adres, po
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -190,6 +191,24 @@ class ZnakiTest(unittest.TestCase):
         ln = {"type": "LineString", "coordinates": [[19, 50], [19.1, 50.1]]}
         w = self.uruchom("roads", [({"highway": "motorway", "ref": "A1", "int_ref": "E 75;E 462"}, ln), ({"highway": "primary", "ref": "44"}, ln)])
         self.assertEqual([f["properties"].get("eref") for f in w], ["E75", None])
+
+    @unittest.skipUnless(shutil.which("tippecanoe") and shutil.which("tippecanoe-decode"), "brak tippecanoe")
+    def test_punkty_nie_gina_w_kaflach(self):
+        """Prawdziwy tippecanoe: na z15 są wszystkie punkty, a poniżej swojego zoomu żaden (przed 24.12 zostawało 815 z 5000)."""
+        kp = os.path.join(OPERATOR, "legacy", "kafle_punkty.py")
+        a, pm = os.path.join(self.tmp.name, "znaki.jsonl"), os.path.join(self.tmp.name, "z.pmtiles")
+        with open(a, "w") as f:
+            for i in range(2000):
+                f.write(json.dumps({"type": "Feature", "properties": {"i": i}, "tippecanoe": {"minzoom": 14 if i % 2 else 12},
+                                    "geometry": {"type": "Point", "coordinates": [19 + (i % 50) * 0.004, 50 + (i // 50) * 0.004]}}) + "\n")
+        subprocess.run([sys.executable, "-B", kp, "mz", "14", a], check=True)
+        fl = subprocess.run([sys.executable, "-B", kp, "filtr", "znaki"], check=True, capture_output=True, text=True).stdout
+        subprocess.run(["tippecanoe", "-q", "-o", pm, "-Z0", "-z15", "-r1", "-j", fl, "-L", json.dumps({"file": a, "layer": "znaki"})], check=True)
+
+        def ids(z):
+            t = subprocess.run(["tippecanoe-decode", "-Z%d" % z, "-z%d" % z, pm], check=True, capture_output=True, text=True).stdout
+            return {json.loads(x.strip().rstrip(","))["properties"]["i"] for x in t.splitlines() if '"Point"' in x}
+        self.assertEqual([len(ids(z)) for z in (11, 12, 13, 14, 15)], [0, 1000, 1000, 2000, 2000])
 
 
 if __name__ == "__main__":

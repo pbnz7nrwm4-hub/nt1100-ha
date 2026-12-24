@@ -100,8 +100,6 @@ if fl "${MAPA_APEX_DRZEWA:-0}" || fl "${MAPA_APEX_SZPALERY:-0}"; then
   ( APEX_DRZEWA_PAS_M="${MAPA_APEX_DRZEWA_PAS_M:-0}" APEX_ROADS_JSONL="$tmp/roads.jsonl" APEX_SZPALERY=$APEX_SZPALERY \
       layer tree tree point,linestring "${TF[@]}" ) &
   JOBS+=($!)
-  XLAYERS+=(-L "{\"file\":\"$tmp/tree.jsonl\",\"layer\":\"tree\",\"minzoom\":15}")
-  TREE_WARSTWA=1
 fi
 ZF=()
 fl "${MAPA_APEX_ZNAKI_STOP:-0}" && ZF+=(n/highway=stop,give_way)
@@ -135,7 +133,6 @@ LASMB="${MAPA_APEX_DRZEWA_LAS_MB:-0}"; case "$LASMB" in ''|*[!0-9]*) LASMB=0;; e
 if [ "$LASMB" -gt 0 ]; then
   APEX_LAS_MB="$LASMB" APEX_LAS_B_NA_DRZEWO="${MAPA_APEX_LAS_B_NA_DRZEWO:-4.6}" python3 "$prep" las "$tmp/landcover.jsonl" "$tmp/tree-las.jsonl"
   cat "$tmp/tree-las.jsonl" >> "$tmp/tree.jsonl" && rm -f "$tmp/tree-las.jsonl"
-  [ "${TREE_WARSTWA:-0}" = 1 ] || XLAYERS+=(-L "{\"file\":\"$tmp/tree.jsonl\",\"layer\":\"tree\",\"minzoom\":15}")
 fi
 # UWAGA (29.11): tippecanoe NIE honoruje "minzoom" w -L (sprawdzone na próbce: warstwa z "minzoom":5 jest już w z0). Przy -Z6 nie było to widać
 # (wszystko startowało od z6), ale przy -Z0 (przegląd/tło) wszystkie warstwy OSM wchodziłyby od z0 i budowa stawała na kaflu z1.
@@ -145,9 +142,14 @@ if [ "$ZMIN" = 0 ]; then
   minz() { local f="$tmp/$1.jsonl"; [ -s "$f" ] || return 0
     sed '/"tippecanoe"/! s/}$/, "tippecanoe": {"minzoom": '"$2"'}}/' "$f" > "$f.mz" && mv "$f.mz" "$f"; }
   bmz0=14; [ "$BUDYNKI" = uproszczone ] && bmz0=15
-  minz roads 6; minz landcover 6; minz building "$bmz0"; minz waterway 10; minz rail 9; minz poi 12
-  minz tree 15; minz znaki 14; minz ferry 8
+  minz roads 6; minz landcover 6; minz building "$bmz0"; minz waterway 10; minz rail 9; minz ferry 8
 fi
+# Punkty (24.12): minzoom jako atrybut + filtr -j, bo minzoom w obiekcie gubi większość punktów (kafle_punkty.py). Drzewa: osobny przebieg niżej.
+for w in "place $WLMIN" "poi 12" "znaki 14"; do
+  set -- $w
+  if [ -s "$tmp/$1.jsonl" ]; then python3 "$here/kafle_punkty.py" mz "$2" "$tmp/$1.jsonl"; fi
+done
+PUNKTY_FILTR=$(python3 "$here/kafle_punkty.py" filtr place poi znaki)
 # raport budowy: liczba obiektów w każdej warstwie (APEX_RAPORT_KAFLE = plik JSON; brak = bez raportu)
 if [ -n "${APEX_RAPORT_KAFLE:-}" ]; then
   { printf '{'; sep=""
@@ -166,6 +168,7 @@ if [ -n "${APEX_PRG_LINES:-}" ]; then
   XLAYERS+=(-L "{\"file\":\"$APEX_PRG_LINES\",\"layer\":\"prg\"}")
 fi
 tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z$ZMIN -z15 ${TLOFLAGS[@]+"${TLOFLAGS[@]}"} --drop-densest-as-needed --extend-zooms-if-still-dropping \
+  -r1 -j "$PUNKTY_FILTR" \
   -L "{\"file\":\"$tmp/water.jsonl\",\"layer\":\"water\",\"minzoom\":$WLMIN}" \
   -L "{\"file\":\"$tmp/landcover.jsonl\",\"layer\":\"landcover\",\"minzoom\":8}" \
   -L "{\"file\":\"$tmp/waterway.jsonl\",\"layer\":\"waterway\",\"minzoom\":10}" \
@@ -175,6 +178,11 @@ tippecanoe -t "$tmp" -o "$tmp/map.pmtiles" -Z$ZMIN -z15 ${TLOFLAGS[@]+"${TLOFLAG
   ${XLAYERS[@]+"${XLAYERS[@]}"} \
   -L "{\"file\":\"$tmp/place.jsonl\",\"layer\":\"place\",\"minzoom\":$WLMIN}" \
   -L "{\"file\":\"$tmp/poi.jsonl\",\"layer\":\"poi\",\"minzoom\":12}"
+if [ -s "$tmp/tree.jsonl" ]; then      # drzewa tylko na z15: osobno, żeby miliony punktów nie przechodziły przez niższe zoomy
+  tippecanoe -t "$tmp" -o "$tmp/tree.pmtiles" -Z15 -z15 -r1 --drop-densest-as-needed -L "{\"file\":\"$tmp/tree.jsonl\",\"layer\":\"tree\"}"
+  tile-join --no-tile-size-limit -o "$tmp/razem.pmtiles" "$tmp/map.pmtiles" "$tmp/tree.pmtiles"
+  mv "$tmp/razem.pmtiles" "$tmp/map.pmtiles"; rm -f "$tmp/tree.pmtiles"
+fi
 mkdir "$out"
 cp "$tmp/map.pmtiles" "$out/"
 for s in moto-day moto-night car-day car-night; do

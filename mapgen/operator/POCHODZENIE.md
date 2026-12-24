@@ -37,3 +37,5 @@ dowodów regionalnych), prg/prg-lines.geojsonseq.gz (zasób), START-HERE.md i CH
   sąsiednie współrzędne E6 (dawniej oba wypadały z poi.json).
 - `legacy-durable/build_map.py`: tylko `write_poi_extras` i `POI_PRIORYTET` (limit poi.json: najpierw krótsze pola, potem równomiernie po kraju).
 - `patch_prep_vector_znaki.py`: podwójny STOP i przejazd = jeden znak; `eref` = numer trasy europejskiej.
+- `legacy/apex-build-prg.sh` + `legacy/kafle_punkty.py`: punkty (miejscowości, stacje, światła, znaki) nie są rozrzedzane, drzewa w osobnym
+  przebiegu z15 i `tile-join`. Przyczyna: tippecanoe rozrzedza punkty z własnym minzoom także na największym zoomie.

@@ -430,7 +430,7 @@ def wymagaj(narzedzie, env=None):
     if narzedzie == "osmium" and env is not None and not env.get("APEX_OSMIUM_REAL"):
         brak = True     # w PATH jest tylko bin/osmium (osmium-disk-wrapper), a prawdziwego osmium, które on woła, nie ma
     if brak:
-        raise blad("brak narzędzia %s (Homebrew: brew install %s)" % (narzedzie, {"osmium": "osmium-tool"}.get(narzedzie, narzedzie)))
+        raise blad("brak narzędzia %s (Homebrew: brew install %s)" % (narzedzie, {"osmium": "osmium-tool", "tile-join": "tippecanoe"}.get(narzedzie, narzedzie)))
 
 
 def drzewa_las_mb(ctx):

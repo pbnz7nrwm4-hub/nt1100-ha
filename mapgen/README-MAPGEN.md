@@ -20,7 +20,7 @@ w Terminalu tylko awaryjnie:
 Pliki kodu: `mapgen.py` (polecenia), `silnik.py` (etapy, blokada, `stan.json`, STOP), `pakiet.py` (układ końcowy, walidacja, podpis
 w schemacie Apex 1.0.3), `tablet.py` (wysyłka przez adb), `porzadki.py` (historia budów, usuwanie, sprzątanie, rozmiary), `etapy/` (po jednym module na etap), `operator/` (kod operatora, bez zmian). Konfiguracja:
 `~/apex-map-mac/mapgen/params.json` (`approval_id`, `integration_only`, `key`, opcjonalnie `overture_release`, `osm_url`,
-`zachowaj_budowy`, `extra_dir` – katalog z `shortcuts-*.apxcch`/`landmarks-*.apxalt` i `SHA256.txt`).
+`drzewa_las_mb` (budżet drzew w kaflach, domyślnie 150, 0 = bez drzew leśnych), `zachowaj_budowy`, `extra_dir` – katalog z `shortcuts-*.apxcch`/`landmarks-*.apxalt` i `SHA256.txt`).
 
 Jednorazowo na Macu: `brew install osmium-tool tippecanoe`; SDK Overture wymaga Pythona ≥ 3.11, więc osobno:
 `brew install python@3.12 && /opt/homebrew/bin/python3.12 -m venv ~/apex-map-mac/venv && ~/apex-map-mac/venv/bin/pip install overturemaps`
