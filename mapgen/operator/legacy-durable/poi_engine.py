@@ -276,6 +276,7 @@ def overture_record(f,release,stats):
     cid,sub=category; name=primary(p.get('names')); brand=primary((p.get('brand') or {}).get('names'))
     if cid==10 and re.search(r'\b(paczka|paczkomat|parcel|paketshop|packstation|locker)\b',fold(name)):
         stats['fuel_category_mismatch']+=1; return None
+    if cid==10 and fuel_not_station({'name':name}): stats['fuel_category_mismatch']+=1; return None
     addr=(p.get('addresses') or [{}])[0] or {}; lat,lon=pt
     provenance=[]
     for s in p.get('sources') or []:
@@ -307,6 +308,7 @@ def has_house(tokens):
 
 
 def conflicting_address(a,b):
+    if same_address(a,b): return False      # "al. marsz. J. Pilsudskiego 85" = "aleja Marszalka Jozefa Pilsudskiego 85"
     aa,ac=address_key(a); ba,bc=address_key(b)
     return bool(aa and ba and ((aa!=ba and has_house(aa) and has_house(ba)) or (ac and bc and ac!=bc)))
 
@@ -331,8 +333,11 @@ def same_entity(a,b):
         # Stronger address match permits forecourt-sized separation, not generic proximity.
         fa,fb=fold(a.get('brand')),fold(b.get('brand'))
         if fa and fa==fb and aa and aa==ba and has_house(aa) and ac and ac==bc and d<=80: return True
-    if d>30: return False
     an,bn=fold(a.get('name')),fold(b.get('name'))
+    if an and an==bn and a['category_id']!=10:
+        if d<=60 and same_address(a,b): return True
+        if d<=10 and a['category_id']==24: return True      # kilka bankomatow jednej sieci w jednym miejscu = jeden wpis
+    if d>30: return False
     if an and an==bn and an not in {'atm','bankomat','parking','apteka','pharmacy','stacja paliw','gas station','restaurant','restauracja','hotel','toaleta','woda pitna','punkt widokowy'}:
         if a.get('brand') and b.get('brand') and fold(a['brand'])!=fold(b['brand']): return False
         return True
@@ -374,6 +379,142 @@ def provider_dates(members):
     return out
 
 
+# --- Stacje paliw: marka i "jeden plac = jeden wpis" (24.12.2026, zgloszenie Adriana: Bliska przy ORLEN-ie, Bierun, Oswiecimska 422).
+# (slowa w nazwie po fold(), etykieta). Kolejnosc ma znaczenie: pierwsza pasujaca wygrywa.
+FUEL_BRANDS=(('circle k','Circle K'),('as 24','AS 24'),('as24','AS 24'),('slovnaft','Slovnaft'),('orlen','ORLEN'),('shell','Shell'),
+    ('moya','MOYA'),('mol','MOL'),('bp','bp'),('amic','AMIC'),('avia','AVIA'),('pieprzyk','Pieprzyk'),('watis','Watis'),('huzar','Huzar'),
+    ('totalenergies','TotalEnergies'),('auchan','Auchan'),('carrefour','Carrefour'),('intermarche','Intermarché'),('leclerc','E.Leclerc'),
+    ('eurowag','Eurowag'),('ids','IDS'),('lotos','LOTOS'),('bliska','Bliska'),('lukoil','Lukoil'),('statoil','Statoil'),('neste','Neste'),
+    ('benzina','Benzina'))
+# Marki wycofane z rynku: przegrywaja z kazda obecna marka na tym samym placu. Bliska -> ORLEN (2015), Benzina -> ORLEN (2023),
+# LOTOS -> ORLEN/MOL (2022-2025), Statoil -> Circle K, Lukoil -> AMIC, Neste -> Shell.
+FUEL_RETIRED={'Bliska','Benzina','LOTOS','Statoil','Lukoil','Neste'}
+# Karty flotowe: dystrybutor na cudzej stacji, nie szyld stacji.
+FUEL_CARD={'AS 24','IDS','Eurowag'}
+# Szyldy, ktorych od lat nie ma: bez obecnej marki obok zostaje sama "Stacja paliw", nie dawna nazwa.
+FUEL_GONE={'Bliska','Benzina','Statoil','Lukoil','Neste'}
+FUEL_FAR_M=3000     # ten sam adres i miejscowosc: jedna stacja mimo blednego geokodowania w jednym ze zrodel
+FUEL_PROVIDER_WEIGHT={'uberall':2.5,'dac':2.5,'pinmeto':2.5,'alltheplaces':1.5,'microsoft':1.0,'meta':1.0,'foursquare':0.5}
+STREET_NOISE={'ul','ulica','al','aleja','aleje','os','osiedle','pl','plac','gen','generala','ks','sw','im','nr','dk','dw'}
+
+
+def fuel_brand(r):
+    """Etykieta marki z pola brand, a bez niej z nazwy; None = stacja bez znanej sieci."""
+    for text in (r.get('brand'),r.get('name')):
+        words=' '+fold(text)+' '
+        for key,label in FUEL_BRANDS:
+            if ' '+key+' ' in words: return label
+    return None
+
+
+def fuel_not_station(r):
+    """Ladowarki i paczkomaty opisane w zrodle jako stacja paliw."""
+    return bool(re.search(r'\b(ladowania|ladowarka|charging|charger|paczka|paczkomat)\b',fold(r.get('name'))))
+
+
+def official_number(r):
+    """Numer stacji z wlasnego spisu sieci: "0321 ORLEN - Bierun", "MOYA Bierun (920)"."""
+    return station_number(r) or next(iter(re.findall(r'\((\d{2,5})\)\s*$',r.get('name') or '')),None)
+
+
+def split_address(r):
+    text=fold(re.sub(r'\b\d{2}-\d{3}\b.*','',r.get('address') or ''))     # kod pocztowy i to, co po nim
+    text=re.sub(r'\b(\d+) ([a-z])\b',r'\1\2',text)                      # "75 a" = "75A"
+    tokens=[t for t in text.split() if t not in STREET_NOISE]
+    house={t for t in tokens if re.fullmatch(r'\d+[a-z]?',t)}
+    return {t for t in tokens if t not in house and len(t)>1},house
+
+
+def same_address(a,b,letters=True):
+    """Ten sam numer i ulica; imie patrona moze byc tylko w jednym zrodle (Kasprzaka 84 = Marcina Kasprzaka 84).
+    letters=False: litera przy numerze nie rozroznia (31 = 31A)."""
+    (sa,ha),(sb,hb)=split_address(a),split_address(b)
+    if not letters: ha,hb=({t.rstrip('abcdefghijklmnopqrstuvwxyz') for t in x} for x in (ha,hb))
+    return bool(ha and ha==hb and sa and sb and (sa<=sb or sb<=sa))
+
+
+def different_address(a,b):
+    (sa,ha),(sb,hb)=split_address(a),split_address(b)
+    return bool(ha and hb and sa and sb and not same_address(a,b))
+
+
+def site_address(r):
+    """Klucz (numer, miejscowosc) do szukania tej samej stacji zle umieszczonej na mapie; None bez pelnego adresu."""
+    street,house=split_address(r); city=fold(r.get('city'))
+    return (tuple(sorted(house)),city) if street and house and city else None
+
+
+def same_fuel_site(g,h):
+    """Czy dwie grupy rekordow to jeden plac stacji. Blizniacze stacje po obu stronach drogi (inny numer, > 60 m) zostaja osobno."""
+    a,b=g[0],h[0]; d=distance(a,b)
+    if d>100 and not (d<=FUEL_FAR_M and any(site_address(m)==site_address(n)!=None and same_address(m,n) for m in g for n in h)): return False
+    fa,fb=fuel_brand(a),fuel_brand(b)
+    numbers=[{official_number(m) for m in x}-{None} for x in (g,h)]
+    if fa==fb and all(numbers) and not numbers[0]&numbers[1]: return False
+    if any(same_address(m,n) for m in g for n in h): return True
+    if d<=20: return True
+    if d>60: return False
+    if any(same_address(m,n,letters=False) for m in g for n in h): return True
+    if (fa in FUEL_RETIRED)!=(fb in FUEL_RETIRED) and fa and fb: return True
+    if any(different_address(m,n) for m in g for n in h): return False
+    return fa==fb and fa is not None or (d<=40 and not (fa and fb))
+
+
+def fuel_weight(r):
+    """Waga wpisu jako dowodu marki. Zmierzone na Overture 2026-12-16 (Polska, 12,5 tys. wpisow):
+    - AllThePlaces zbiera spisy sieci ("0321 ORLEN - Bierun", "MOYA Bierun (920)", MOL "MIASTO , ULICA") i spis akceptanta kart
+      ("Bliska", "Orlen", "MOYA Station": sama marka, miasto bez polskich liter), ktory trzyma dawne szyldy;
+    - strony Meta "ORLEN Art & Science" / "Emocje do pelna" to przemianowane strony LOTOS-u, takze stacji oddanych MOL-owi."""
+    if r['source']=='osm': return 2.0
+    if 'art science' in fold(r.get('brand')): return 0.3
+    weight=max([FUEL_PROVIDER_WEIGHT.get(p,0.5) for p in providers([r])] or [0.5])
+    if 'alltheplaces' in providers([r]):
+        bare=re.sub(r'\b(station|stacja|paliw)\b','',fold(r.get('name'))).strip() in {k for k,_ in FUEL_BRANDS}
+        weight=0.7 if bare else 2.5
+    return weight+(1 if official_number(r) else 0)
+
+
+def fuel_votes(g):
+    """Glos grupy na marke: suma wag wpisow; najwiecej waza wlasne spisy sieci i OSM."""
+    out=Counter()
+    for r in g:
+        label=fuel_brand(r)
+        if not label: continue
+        out[label]+=fuel_weight(r)
+    return out
+
+
+def fuel_winner(votes):
+    if not votes: return None
+    return min(votes,key=lambda b:(b in FUEL_RETIRED,b in FUEL_CARD,-votes[b],b))
+
+
+def fuel_sites(groups,grid,skip=()):
+    """{indeks zostajacej grupy: ([indeksy wchlonietych], marka)}. Bez lancuchow: kazdy plac ma jedna kotwice."""
+    def strength(i):
+        g=groups[i]; v=fuel_votes(g); best=fuel_winner(v)
+        return (best is None,best in FUEL_RETIRED or best in FUEL_CARD,-(v[best] if best else 0),quality_order(g[0]))
+    order=sorted((i for i,g in enumerate(groups) if g[0]['category_id']==10 and i not in skip),key=strength)
+    taken=set(); out={}; addresses=defaultdict(list)
+    for i in order:
+        for key in {site_address(m) for m in groups[i]}-{None}: addresses[key].append(i)
+    for i in order:
+        if i in taken: continue
+        far=[j for key in sorted({site_address(m) for m in groups[i]}-{None}) for j in addresses[key]]
+        near=[j for j in dict.fromkeys([*nearby(grid,groups[i][0]),*far]) if j!=i and j not in taken and j not in skip and same_fuel_site(groups[i],groups[j])]
+        if not near: continue
+        taken.update([i]+near); members=[i]+near
+        votes=sum((fuel_votes(groups[j]) for j in members),Counter()); brand=fuel_winner(votes)
+        keep=next((j for j in sorted(members,key=strength) if fuel_brand(groups[j][0])==brand),i)
+        out[keep]=([j for j in members if j!=keep],brand)
+    return out
+
+
+def fuel_label(groups,idx,sites):
+    if idx in sites: return sites[idx][1]
+    return fuel_winner(fuel_votes(groups[idx]))
+
+
 def merge_records(records,previous_registry=None):
     registry=dict(previous_registry or {}); stats=Counter(); groups=[]; grid=defaultdict(list); seen={}; decisions=[]
     for r in records:
@@ -405,16 +546,9 @@ def merge_records(records,previous_registry=None):
             if not fuel_name(a) or not fuel_name(b) or fuel_name(a)==fuel_name(b): continue
             da,db=provider_dates(g),provider_dates(h)
             if any(da.get(k,'')>v for k,v in db.items()): suppressed[j]=i
-    # Dawna nazwa/oznaczenie "Bliska" (maly sklep przy stacji, wczesniej stacje Lotosu) stoi na tym samym placu co stacja
-    # innej marki (ORLEN): to ta sama stacja, nie osobna. Wylaczamy rekord "Bliska", gdy w <=80 m jest stacja innej marki.
-    def _bliska(grp):
-        return any(fold(m.get('brand') or m.get('name')).startswith('bliska') for m in grp)
-    for j,h in enumerate(groups):
-        b=h[0]
-        if b['category_id']!=10 or j in suppressed or not _bliska(h): continue
-        for i in nearby(grid,b):
-            if i==j or groups[i][0]['category_id']!=10 or _bliska(groups[i]): continue
-            if distance(groups[i][0],b)<=80: suppressed[j]=i; break
+    # Jedna fizyczna stacja = jeden wpis (24.12): kilka zrodel opisuje ten sam plac roznymi (czesto dawnymi) markami.
+    sites=fuel_sites(groups,grid,suppressed)
+    site_of={j:i for i,(js,_) in sites.items() for j in js}
     result=[]
     used_ids=set()
     for idx,g in enumerate(groups):
@@ -431,6 +565,7 @@ def merge_records(records,previous_registry=None):
         else: status=next(iter(statuses),'unknown')
         reason=None
         if idx in suppressed: reason='likely_historical_fuel_brand'
+        elif idx in site_of: reason='fuel_same_site'
         elif status=='permanently_closed': reason='explicit_permanently_closed'
         elif cid in PRIMARY_OV and 'overture' not in sources: reason='policy_overture_primary'
         elif cid in OSM_ONLY and 'osm' not in sources: reason='policy_osm_primary'
@@ -441,19 +576,30 @@ def merge_records(records,previous_registry=None):
             if len(values)>1: conflict.append('contradictory_'+field); return unknown
             return next(iter(values),unknown)
         if reason:
-            stats[reason]+=1; decisions.append({'poi_id':entity,'category_id':cid,'name':a['name'],'lat':a['lat'],'lon':a['lon'],'keys':keys,'reason':reason})
+            stats[reason]+=1; decision={'poi_id':entity,'category_id':cid,'name':a['name'],'lat':a['lat'],'lon':a['lon'],'keys':keys,'reason':reason}
+            if reason=='fuel_same_site': decision['kept_key']=groups[site_of[idx]][0]['key']
+            decisions.append(decision)
             continue
         merged={k:a[k] for k in ('category_id','subtype','name','brand','lat','lon','address','city','confidence','observed_at')}
         merged.update(poi_id=entity,keys=keys,status=status,access=known_value('access','unknown'),fee=known_value('fee','unknown'),restrictions=a.get('restrictions'),provenance=[p for m in g for p in m['provenance']],conflict=conflict,primary_source=a['source'])
+        if cid==10:
+            label=fuel_label(groups,idx,sites)
+            if label in FUEL_GONE: merged.update(name='Stacja paliw',brand=None); stats['fuel_gone_brand']+=1
+            elif label: merged.update(name=label,brand=label)
+            if not merged['address']:
+                # Ten sam plac: adres od innego wpisu, gdy zwyciezca go nie ma.
+                donor=next((m for j in [idx,*(sites.get(idx) or ((),None))[0]] for m in groups[j] if m.get('address')),None)
+                if donor: merged.update(address=donor['address'],city=merged['city'] or donor['city'])
         result.append(merged)
-    # Coordinate keyed legacy extras cannot represent two entities with same E6 coordinates.
-    # Keep both canonical records; mark collision for the adapter/report, never silently merge.
-    coords=defaultdict(list)
-    for r in result: coords[(round(r['lat']*1e6),round(r['lon']*1e6))].append(r)
-    for rows in coords.values():
-        if len(rows)>1:
-            stats['legacy_coordinate_collision']+=1
-            for r in rows:r['conflict'].append('legacy_coordinate_collision')
+    # poi.json ma klucz = wspolrzedne E6, wiec dwa miejsca w jednym punkcie (bankomat i bank, galeria) wypadaly z niego oba.
+    # Od 24.12 kazde kolejne dostaje najblizsze wolne E6 (krok ok. 0,1 m, kolejnosc poi_id): nic nie ginie i nic sie nie laczy.
+    used={}
+    for r in sorted(result,key=lambda r:r['poi_id']):
+        y,x=round(r['lat']*1e6),round(r['lon']*1e6); step=0
+        while (y+step,x) in used: step+=1
+        used[(y+step,x)]=1
+        if step:
+            stats['coordinate_offset']+=1; r['lat'],r['lon']=(y+step)/1e6,x/1e6
     return sorted(result,key=lambda r:r['poi_id']),registry,dict(stats),decisions
 
 

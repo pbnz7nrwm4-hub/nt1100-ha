@@ -102,5 +102,10 @@ def wykonaj(ctx):
     with open(W.p(ctx, "evidence", "poi-snapshot.sha256"), "w") as f:
         f.write("%s  poi-snapshot.json\n" % W.sha256_pliku(W.p(ctx, "poi-snapshot.json")))
     W.zapisz_przebieg(ctx, "rdzen")
-    return {"szczegol": "poi.json %d wpisów, zgodne ze snapshotem" % rap.get("wierszy", 0), "poi_kontrola": rap,
+    ciecie = W.czytaj_json(W.p(ctx, "poi-extra.json.raport.json"), {}) or {}
+    uwaga = ""
+    if ciecie.get("ucietych"):
+        uwaga = "; UWAGA: limit rozmiaru uciął %d miejsc (rodzaje %s)" % (ciecie["ucietych"], ciecie.get("uciete_wedlug_rodzaju"))
+        ctx.log("poi.json" + uwaga)
+    return {"szczegol": "poi.json %d wpisów, zgodne ze snapshotem%s" % (rap.get("wierszy", 0), uwaga), "poi_kontrola": rap, "poi_limit": ciecie,
             "core_pliki": len(os.listdir(W.p(ctx, "offline-map", "core")))}
