@@ -280,59 +280,5 @@ class BramkaPublikacjiNaSerwerze(unittest.TestCase):
         self.assertEqual(["wstrzymaj", "buduj_wymus"], [w["op"] for w in wyslane])
 
 
-class PodpisPaczki(unittest.TestCase):
-    """Stacja 1.6.1: okno „Podpisz paczkę”; hasło tylko POST-em do agenta, nigdzie nie zostaje."""
-
-    def _a(self, kod, tekst="ok"):
-        import tempfile, threading
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-        import apex
-        odebrane = []
-        class H(BaseHTTPRequestHandler):
-            def log_message(self, *a): pass
-            def do_POST(h):
-                odebrane.append((h.path, h.rfile.read(int(h.headers["Content-Length"])).decode()))
-                c = ("<p>%s</p>" % tekst).encode()
-                h.send_response(kod); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        self.addCleanup(srv.shutdown)
-        a = apex.Apex(tempfile.mkdtemp(prefix="apex-podpis-"))
-        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
-        return a, odebrane, apex
-
-    def test_sukces_wysyla_haslo_tylko_do_agenta(self):
-        a, odebrane, apex = self._a(200, "Paczka podpisana.")
-        self.assertIn("podpisana", a.mapy_podpisz("polska", "sekret-xyz"))
-        self.assertEqual("/apex-mapy/akcja", odebrane[0][0])
-        self.assertIn("op=podpisz", odebrane[0][1]); self.assertIn("haslo=sekret-xyz", odebrane[0][1])
-
-    def test_zle_haslo_to_422_nie_401_i_bez_hasla_w_tresci(self):
-        a, odebrane, apex = self._a(401, "zle haslo")
-        with self.assertRaises(apex.BladApex) as e:
-            a.mapy_podpisz("polska", "sekret-xyz")
-        self.assertEqual(422, e.exception.kod); self.assertNotIn("sekret-xyz", str(e.exception))
-
-    def test_zajety_i_brak_hasla(self):
-        a, odebrane, apex = self._a(409, "zajety")
-        with self.assertRaises(apex.BladApex) as e:
-            a.mapy_podpisz("polska", "x")
-        self.assertEqual(409, e.exception.kod)
-        for h in ("", None, "a\nb"):
-            with self.assertRaises(apex.BladApex):
-                a.mapy_podpisz("polska", h)
-        with self.assertRaises(apex.BladApex):
-            a.mapy_podpisz("../x", "x")
-        self.assertEqual(1, len(odebrane))
-
-    def test_strona(self):
-        self.assertIn("/api/apex/mapy-podpisz", HTML)
-        self.assertIn('type="password" id="bhaslo" autocomplete="off"', HTML)
-        self.assertRegex(HTML, r"czeka na podpis")
-        i = HTML.index("function podpisKarta"); blok = HTML[i:HTML.index("function vWydania")]
-        self.assertNotIn("localStorage", blok); self.assertNotIn("F[", blok)
-        self.assertIn('el.value=""', HTML)
-
-
 if __name__ == "__main__":
     unittest.main()

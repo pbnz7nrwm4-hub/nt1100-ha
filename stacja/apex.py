@@ -1211,48 +1211,6 @@ class Apex:
             f.append(("potwierdzam", "tak"))
         return self._agent_post("/akcja", f)
 
-    def mapy_podpisz(self, region, haslo):
-        """Podpis paczki mapy kluczem wydawcy (agent map na Macu). Hasło idzie tylko POST-em do agenta; Stacja go nie loguje,
-        nie zapisuje i nie wkleja do komunikatów. Błędne hasło to u nas 422, nie 401 (401 wylogowałoby stronę)."""
-        if region not in MAPY_REGIONY:
-            raise BladApex("Nieznany region.")
-        if not isinstance(haslo, str) or not haslo:
-            raise BladApex("Podaj hasło klucza wydawcy.")
-        if len(haslo) > 512 or any(c in haslo for c in "\n\r\x00"):
-            raise BladApex("Hasło ma niedozwolone znaki albo jest za długie.")
-        dane = urlencode([("op", "podpisz"), ("id", region), ("haslo", haslo)]).encode()
-        haslo = None
-        r = urllib.request.Request(self._agent_baza() + "/akcja", data=dane, headers={"Content-Type": "application/x-www-form-urlencoded"})
-        class _Bez(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *a, **k):
-                return None
-        html = ""
-        try:
-            try:
-                with urllib.request.build_opener(_Bez).open(r, timeout=120) as f:
-                    kod, html = f.status, f.read(32 << 10).decode("utf-8", "replace")
-            except urllib.error.HTTPError as e:
-                kod = e.code
-                if e.code in (400, 401, 409, 500):
-                    html = e.read(32 << 10).decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError) as e:
-            raise BladApex("Agent map nie odpowiada (%s)." % str(getattr(e, "reason", e))[:80], 502)
-        finally:
-            dane = None
-        t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
-        t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()[:240]
-        if kod in (200, 301, 302, 303, 307, 308):
-            return t or "Paczka podpisana."
-        if kod == 401:
-            raise BladApex("Złe hasło klucza wydawcy. Paczka nie została podpisana.", 422)
-        if kod == 409:
-            raise BladApex("Agent map jest zajęty (buduje albo już podpisuje). Spróbuj, gdy będzie bezczynny.", 409)
-        if kod == 400:
-            raise BladApex("Agent odrzucił podpis: " + (t or "brak hasła albo generator mapgen wyłączony."), 400)
-        if kod == 403:
-            raise BladApex("Agent map nie wpuszcza Stacji (HTTP 403): Mac musi dopisać adres Stacji do listy dozwolonych.", 502)
-        raise BladApex("Agent map: HTTP %d podczas podpisu." % kod, 502)
-
     BRAMKI_BLOKUJACE = ("blad", "fail", "zablokowane")
 
     def bramka_publikacji_odmowa(self):
@@ -1785,9 +1743,6 @@ def _gui(h, metoda, path, q):
     if metoda == "POST" and r == "/mapy-akcja":
         d = _cialo(h)
         return _json(h, 200, {"ok": True, "odp": A.mapy_akcja(str(d.get("op") or ""), str(d.get("region") or ""), d.get("potwierdzam") is True)})
-    if metoda == "POST" and r == "/mapy-podpisz":
-        d = _cialo(h)
-        return _json(h, 200, {"ok": True, "odp": A.mapy_podpisz(str(d.get("region") or "polska"), d.get("haslo"))})
     if metoda == "POST" and r == "/mapy-polecenie":
         d = _cialo(h)
         return _json(h, 200, {"ok": True, "odp": A.mapy_polecenie(str(d.get("op") or ""), d)})

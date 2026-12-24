@@ -28,7 +28,6 @@ const SC={
   bramki:[{id:"generator",stan:"ok"},{id:"dataset",stan:"ok"},{id:"poi",stan:"ok"},{id:"binaria",stan:"ok",przyczyna:"potwierdzone ręcznie"},{id:"konsument",stan:"ok",przyczyna:"odczyt T797 PASS"},{id:"odbior",stan:"ok",przyczyna:"odbiór Adriana"}],
   bramka_publikacji:{tryb:"publikacja",dozwolone:true,powody:[]}},
  blad:{status:"blad",region:"polska",paczka,blad:"Krok „Mapa i graf tras” przerwany: zabrakło pamięci (limit 4,4 GB)."},
- czeka_podpis:{status:"bezczynny",decyzja:"paczka zbudowana i sprawdzona, czeka na podpis",paczka:Object.assign({},paczka,{podpisana:false,files_sha256:"9a853167aa11bb22cc33dd44ee55ff66778899aabbccddeeff00112233b23b"}),bramka_publikacji:{tryb:"publikacja",dozwolone:false,powody:["brak podpisu"]}},
  bezczynny:{status:"bezczynny",paczka,ciekawe_miesiac:{status:"czeka_na_decyzje",uruchomiono:"2026-12-05 01:12",liczby:{wybrane:3492,do_miejsca_poi:812,wykluczonych_recznie:14},alarmy:["zamki: −24% względem poprzedniego miesiąca"],raport:"raport-2026-12.html"}},
  mg_buduje:mg("buduje",5,{}),
  mg_blad:mg("blad",5,{blad:"[graf_ir] bramka: 12 blokad",blad_szczegoly:{etap:"graf_ir",komunikat:"bramka 0 blokad niezaliczona: 12 blokad <b>R4.1</b>",ogon:["10:02:11 compile_disk: wczytano 41 mln węzłów","10:14:50 check-refs: brak węzła 123456 (way 987)","10:14:51 BLOKADA R4.1: 12 odwołań do brakujących węzłów <script>alert(1)<\/script>"]}}),
@@ -74,7 +73,6 @@ window.fetch=async(u,opt)=>{u=String(u);const body=opt&&opt.body&&typeof opt.bod
  if(u.includes("/api/apex/mapy-polecenie")){const all=parametry.grupy.flatMap(g=>g.parametry),p=all.find(x=>x.id===body.id);
   if(body.op==="parametr_ustaw"&&p){if(p.id==="okno_od"&&!/^\d\d:\d\d$/.test(body.wartosc))return J({blad:"godzina musi mieć postać GG:MM"},400);p.wartosc=p.typ==="przelacznik"?body.wartosc==="tak":p.typ==="liczba"?+body.wartosc:body.wartosc}
   if(body.op==="parametr_domyslny"&&p)p.wartosc=p.domyslna;return J({ok:true,odp:"(makieta)"})}
- if(u.includes("/api/apex/mapy-podpisz"))return J({ok:true,odp:"Makieta: paczka podpisana (nic nie zostało podpisane)."});
  if(u.includes("/api/apex/mapy-akcja")||u.includes("/api/apex/mapa-pobierz"))return J({ok:true,odp:"Makieta: nic nie zostało uruchomione."});
  if(u.includes("/api/apex/mapy"))return J(mapy());
  if(u.includes("/api/apex/mapa"))return J({ustawiona:true,ok:true,built:"2026-12-01",bytes:3640395585,sha256:"8100d12a6f0b4c1e9d7a3b5c2e4f60718293a4b5c6d7e8f9012a3b4c5d6e32a6"});
