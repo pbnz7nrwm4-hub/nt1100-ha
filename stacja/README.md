@@ -137,3 +137,12 @@ rysuje je tylko dla `generator == "mapgen"` (stary generator wygląda jak dotąd
 - Przyciski: „Zbuduj mapę od zera” (`buduj_wymus`), „Wznów” (status `zatrzymana`/`blad` i istnieje `budowa`), „Zatrzymaj” (tylko `buduje`),
   „Podpisz paczkę” (tylko `czeka_na_podpis` albo `podpis.stan` = `blad`/`anulowano`, gdy paczka czeka). Zielone jest wyłącznie `podpis.stan == "podpisano"`.
 - Cały tekst z agenta przechodzi przez `esc()`. Makieta ma scenariusze `mg_*`; test w przeglądarce: `node tests/stacja_demo/sprawdz_przegladarka.js makieta.html` (Playwright; uruchamia go też `tests/test_stacja_wyglad.py`, jeśli jest dostępny).
+
+## 1.7.0: utwardzenie operacyjne
+
+Bezpieczeństwo logowania i sesji, odmowa publikacji bez jawnej zgody bramki, potwierdzenia agenta zamiast „każda odpowiedź to sukces”,
+zapis atomowy z kopią ustawień, karta „Stan usług” z pięcioma stanami. Pełny opis, kontrakty, odtwarzanie, testy i znane
+ograniczenia: [DOKUMENTACJA-1.7.md](DOKUMENTACJA-1.7.md).
+
+Co zauważy operator: zmiana PIN-u pyta o dotychczasowy; „Zaktualizuj teraz” działa tylko po zalogowaniu; po wygaśnięciu sesji strona
+sama wraca do PIN-u; przycisk publikacji jest zablokowany z podanym powodem, gdy agent nie potwierdza gotowości paczki.

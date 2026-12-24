@@ -181,8 +181,10 @@ const MAPOWE=["stan","mapy","zawartosc","zrodla","budowa","wydania"];
 const pisze=()=>{const a=document.activeElement;return !!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=="checkbox"&&a.type!=="radio")};
 async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&&!raw)h["Content-Type"]="application/json";
  let r;try{r=await fetch(p,b===undefined?{headers:h}:{method:"POST",headers:h,body:raw?b:JSON.stringify(b)})}catch(e){throw new Error("Brak połączenia ze Stacją – sprawdź sieć i spróbuj ponownie.")}
- const j=await r.json().catch(()=>({}));if(r.status===401&&SES){SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}}
- if(r.status===401)throw new Error(j.blad||"Sesja wygasła – wpisz PIN ponownie (odśwież stronę).");
+ const j=await r.json().catch(()=>({}));if(r.status===401&&SES&&!/\/login$/.test(p)){SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}
+  if(D&&D.zalogowany){D={zalogowany:false,pin_ustawiony:true};SEK=null;msg("Sesja wygasła albo została zakończona. Wpisz PIN ponownie; niezapisane zmiany trzeba powtórzyć.");render()}
+  throw new Error("Sesja wygasła – wpisz PIN ponownie.")}
+ if(r.status===401)throw new Error(j.blad||"Sesja wygasła – wpisz PIN ponownie.");
  if(!r.ok)throw new Error(j.blad||("Błąd "+r.status+" – spróbuj ponownie."));return j}
 function ustawSesje(t){SES=t;try{sessionStorage.setItem("apexSesja",t)}catch(e){}}
 function motywTeraz(){try{return localStorage.getItem("stacjaMotyw")||"auto"}catch(e){return "auto"}}
@@ -192,7 +194,8 @@ function msg(t,ok){KOM=t;KOMOK=!!ok}
 function czysc(...ids){for(const i of ids)delete F[i]}
 function idz(t,zHash){if(!GR.some(g=>g[2].some(x=>x[0]===t)))t="stan";TAB=t;OSTATNI[grupa(t)[0]]=t;KOM="";
  if(!zHash){try{history.pushState(null,"","#"+t)}catch(e){location.hash=t}}
- if(D&&D.zalogowany){if(t==="uwagi")ladujUwagi();else if(t==="koledzy")ladujKoledzy();else render()}
+ if(D&&D.zalogowany){if(t==="uwagi")ladujUwagi();else if(t==="koledzy")ladujKoledzy();else render();
+  if(grupa(t)[0]==="mapy"&&BM&&(wiekMap()===null||wiekMap()>15))ladujBudowe()}      // wejście na ekran map: stan agenta nie starszy niż 15 s
  window.scrollTo(0,0);const h=$("h1");if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true})}}
 window.addEventListener("hashchange",()=>{const t=location.hash.slice(1);if(t&&t!==TAB)idz(t,true)});
 window.addEventListener("popstate",()=>{const t=location.hash.slice(1)||"stan";if(t!==TAB)idz(t,true)});
@@ -215,10 +218,11 @@ function render(){const d=D;
  const chips=g[2].length>1?`<nav class="chips" aria-label="Ekrany: ${g[1]}">${g[2].map(l=>`<a href="#${l[0]}" data-tab="${l[0]}" class="${l[0]===TAB?"on":""}">${l[1]}${l[0]==="uwagi"&&nowych?" ("+nowych+")":""}</a>`).join("")}</nav>`:"";
  const bot=GR.map(x=>`<a href="#${cel(x)}" data-tab="${cel(x)}" class="${x===g?"on":""}">${IK[x[0]]}<span>${x[1]}</span>${licz(x[0])}</a>`).join("");
  const wiek=OKTS?new Date(OKTS).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";
- $("#app").innerHTML=`<aside class="side"><div class="brand"><i>A</i><span>APEX STACJA</span></div><nav aria-label="Menu" style="display:contents">${side}</nav><div class="ft akt">${AKT.replace(/<button.*<\/button>/,"")}</div></aside>
+ $("#app").innerHTML=`<aside class="side"><div class="brand"><i>A</i><span>APEX STACJA</span></div><nav aria-label="Menu" style="display:contents">${side}</nav><div class="ft akt">${AKT}</div></aside>
  <main class="main"><div class="top"><div><div class="crumb">${g[1]}</div><h1>${lisc[2]}</h1></div>${pigulkaAgenta()}</div>${chips}
  ${OFF?`<p class="msg bad" role="alert">Brak połączenia ze Stacją. Widzisz ostatni znany stan${wiek?" z "+wiek:""}. ${esc(OFF)}</p>`:""}
- ${KOM?`<p class="msg ${KOMOK?"ok":""}" role="status">${esc(KOM)}</p>`:""}
+ ${KOM?`<p class="msg ${KOMOK?"ok":"bad"}" role="${KOMOK?"status":"alert"}">${esc(KOM)}</p>`:""}
+ <p class="msg" id="wtoku" role="status" hidden>Wykonuję… poczekaj na odpowiedź Stacji.</p>
  <div class="view" id="view"></div></main><nav class="bot" aria-label="Menu">${bot}</nav>`;
  const V=$("#view");
  if(TAB==="uwagi"){V.innerHTML=widokUwag();wiaz();return}
@@ -234,11 +238,11 @@ function vStan(){const d=D,u=USL||{},b=BM,g=b&&b.agent,k=d.kontakt,U=[];
  if(g&&g.status==="blad")att("<b>Budowa mapy zakończyła się błędem.</b> "+esc(g.blad||""),"budowa","Zobacz");
  if(g&&g.status==="gotowa_do_publikacji")att("<b>Zbudowana mapa czeka na Twoją decyzję o publikacji.</b>","wydania","Zobacz");
  if(g&&(g.ciekawe_miesiac||{}).status==="czeka_na_decyzje")att("<b>Odświeżone ciekawe miejsca czekają na decyzję.</b>","budowa","Zobacz");
- if(u.ekipa===false)att("<b>Serwis Ekipy nie odpowiada.</b>","uslugi","Sprawdź");
- if(u.mapa===false)att("<b>Silnik map nie odpowiada.</b>","polaczenia","Sprawdź adres");
+ for(const x of (DIAG&&Array.isArray(DIAG.uslugi)?DIAG.uslugi:[])){if(x.status!=="ERROR"&&x.status!=="DEGRADED")continue;if(x.id==="agent_map"&&((b&&!g)||(g&&g.status==="blad")))continue;
+  att(`<b>${esc(x.nazwa)}: ${x.status==="ERROR"?"błąd":"problem"}.</b> ${esc(x.komunikat)}`,x.id==="stacja"||x.id==="aktualizator"?"system":x.id.startsWith("mapa")||x.id==="katalog"?"wydania":x.id==="koledzy"||x.id==="mapy_koledzy"?"koledzy":"polaczenia","Sprawdź")}
  const nowych=UW?UW.filter(x=>!x.zalatwiona).length:0;if(nowych)att(`<b>Nowe uwagi z aplikacji: ${nowych}.</b>`,"uwagi","Czytaj");
  const kaf=(e,v,n,t)=>`<div class="card"><div class="ch"><span class="eye">${e}</span>${t||""}</div><div class="val">${v}</div><p class="note">${n||"&nbsp;"}</p></div>`;
- const zyje=(x,brak)=>x===undefined?tg("","sprawdzam"):x===null?tg("",brak||"nie ustawiono"):x?tg("ok","działa"):tg("bad","nie odpowiada");
+ const dt=diag("tablet"),dkaf=(id,e)=>{const x=diag(id);return kaf(e,x?esc((DST[x.status]||DST.UNKNOWN)[1]):"sprawdzam…",x?esc(x.komunikat):"",x?dtag(x):tg("","sprawdzam"))};
  const po=g&&g.postep,bud=g&&(g.status==="buduje"||g.status==="publikuje"),ms=b&&b.stacja_mapa;
  const wyd=b&&(b.opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
  return `<section class="card"><div class="ch"><h2>Wymaga uwagi</h2>${U.length?tg("w",String(U.length)):tg("ok","nic")}</div>${U.length?`<div>${U.join("")}</div>`:'<p class="note">Nic nie czeka na Twoją decyzję.</p>'}</section>
@@ -246,10 +250,11 @@ function vStan(){const d=D,u=USL||{},b=BM,g=b&&b.agent,k=d.kontakt,U=[];
  ${kaf("Budowa mapy",g?esc(BMSTAN[g.status]||g.status||"?")+(bud&&po?" · "+esc(po.procent)+"%":""):b?"brak danych":"sprawdzam…",bud&&po?"krok "+esc(po.nr_kroku||"?")+" z "+esc(po["kroków"]||"?")+" · koniec ok. "+esc(po.koniec||"?"):g&&g.region?"region: "+esc(g.region==="polska"?"Polska":g.region):"",b===null?tg("","sprawdzam"):g?tg(g.status==="blad"?"bad":bud?"run":"ok",g.status==="blad"?"błąd":bud?"w toku":"agent działa"):tg("bad","agent nie odpowiada"))}
  ${kaf("Mapa u kolegów",wyd?esc((wyd.nazwa||wyd.id||"")+" "+(wyd.data||"")):"brak danych",wyd&&wyd.bytes?rozm(wyd.bytes):b&&b.katalog_blad?esc(b.katalog_blad):"",wyd?tg("ok","opublikowana"):tg("","nieznane"))}
  ${kaf("Mapa na Stacji",ms&&ms.mapa?esc(REG(ms.mapa.region)+" "+(ms.mapa.built||"")):b?"brak":"sprawdzam…",ms&&ms.mapa&&ms.mapa.bytes?rozm(ms.mapa.bytes)+" · podawana tabletowi w domu":"",b===null?tg("","sprawdzam"):ms&&ms.mapa?tg("ok","jest"):tg("","brak"))}
- ${kaf("Tablet",k?esc(k.ts):"brak kontaktu",k?esc(k.ip)+(k.wersja?" · Apex "+esc(k.wersja):""):"tablet jeszcze się nie połączył",d.klucz_app_ustawiony?tg(k?"ok":"",k?"łączył się":"czeka"):tg("bad","brak klucza"))}
- ${kaf("Serwis Ekipy",u.ekipa===undefined?"sprawdzam…":u.ekipa===null?"nie ustawiono":u.ekipa?"działa":"nie odpowiada","uwagi i zbiórki kolegów",zyje(u.ekipa))}
- ${kaf("Silnik map",u.mapa===undefined?"sprawdzam…":u.mapa===null?"nie ustawiono":u.mapa?"działa":"nie odpowiada","paczka mapy i trasy w domu",zyje(u.mapa))}
+ ${kaf("Tablet",k?esc(k.ts):"brak kontaktu",k?esc(k.ip)+(k.wersja?" · Apex "+esc(k.wersja):""):"tablet jeszcze się nie połączył",d.klucz_app_ustawiony?(dt?tg(dt.status==="OK"?"ok":"",dt.status==="OK"?"połączony teraz":k?"był, teraz brak kontaktu":"czeka"):tg("",k?"łączył się":"czeka")):tg("bad","brak klucza"))}
+ ${dkaf("ekipa","Serwis Ekipy")}
+ ${dkaf("dodatek","Dodatek tras (HA)")}
  </div>
+ ${diagKarta()}
  <section class="card"><div class="ch"><h2>Zużycie usług zewnętrznych</h2></div>${uslugiKarta()}</section>`}
 function vTablet(){const d=D,bz=d.biezaca,k=d.kontakt;
  const kontakt=k?`${esc(k.ts)} · ${esc(k.ip)}${k.wersja?" · Apex "+esc(k.wersja):""}`:"tablet jeszcze się nie połączył";
@@ -273,9 +278,25 @@ function vTablet(){const d=D,bz=d.biezaca,k=d.kontakt;
  <section class="card"><h2>Dzienniki z tabletu</h2>
  <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div>${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}">Podgląd</button> · `:""}${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pc="${esc(x.plik)}">Skopiuj do czatu</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników. W Apex: przycisk „Wyślij dziennik”.</p>'}</div></section></div>`}
 // ---------------------------------------------------------------- MAPY
-let BM=null,BMR="polska",BMW=null,BMW0="",BMP=false,BMBUSY=false,LQ="";
+let BM=null,BMR="polska",BMW=null,BMW0="",BMP=false,BMBUSY=false,LQ="",BMOK=0;
+let DIAG=null,DIAGTS=0,DIAGBUSY=false;
+// Diagnostyka (1.7): jeden model stanu usług z /api/apex/diagnostyka. Pięć stanów, każdy kolorem i słowem; „nieznany” i „wyłączone” nigdy nie są zielone.
+const DST={OK:["ok","działa"],DEGRADED:["w","działa z problemem"],ERROR:["bad","błąd"],UNKNOWN:["","stan nieznany"],DISABLED:["","wyłączone"]};
+const dtag=x=>{const d=DST[x&&x.status]||DST.UNKNOWN;return tg(d[0],d[1])};
+const diag=id=>DIAG&&Array.isArray(DIAG.uslugi)?DIAG.uslugi.find(x=>x.id===id):null;
+async function ladujDiag(teraz){if(DIAGBUSY)return;DIAGBUSY=true;DIAGTS=Date.now();try{const j=await api("/api/apex/diagnostyka"+(teraz?"?teraz=1":""));DIAG=Object.assign(j,{odebrano:Date.now()})}catch(e){DIAG=Object.assign(DIAG||{},{blad:e.message})}DIAGBUSY=false;if(TAB==="stan"&&!pisze()&&!WTOKU)render()}
+function diagKarta(){const d=DIAG;if(!d||!Array.isArray(d.uslugi))return `<section class="card"><div class="ch"><h2>Stan usług</h2>${tg("","sprawdzam")}</div><p class="note">${d&&d.blad?esc(d.blad):"Sprawdzam usługi…"}</p></section>`;
+ const p=d.podsumowanie||{},wiek=Math.round((Date.now()-d.odebrano)/1000)+(d.wiek_s||0),stare=wiek>90||!!d.blad;
+ const glowa=p.ERROR?tg("bad","błędy: "+p.ERROR):p.DEGRADED?tg("w","problemy: "+p.DEGRADED):tg("ok","bez błędów");
+ return `<section class="card"><div class="ch"><h2>Stan usług</h2>${glowa}</div>
+ ${stare?`<p class="msg">Ten odczyt ma ${wiek<120?wiek+" s":Math.round(wiek/60)+" min"} i mógł się zdezaktualizować${d.blad?" (ostatnie sprawdzenie nie powiodło się: "+esc(d.blad)+")":""}.</p>`:""}
+ <div class="tbl"><table class="rw"><thead><tr><th>Usługa</th><th>Stan</th><th>Co wiadomo</th></tr></thead><tbody>
+ ${d.uslugi.map(u=>`<tr><td style="font-weight:600">${esc(u.nazwa)}</td><td style="white-space:nowrap">${dtag(u)}</td><td class="s2">${esc(u.komunikat)}<span class="note" style="display:block">źródło: ${esc(u.zrodlo||"?")}${u.dostepna===false&&u.status==="ERROR"?" · brak odpowiedzi":""}</span></td></tr>`).join("")}
+ </tbody></table></div>
+ <div class="row2"><button type="button" class="b-out" id="diagods">Sprawdź teraz</button><span class="note">Sprawdzono ${esc(d.sprawdzono||"?")}. „Stan nieznany” znaczy, że Stacja nie ma jak tego sprawdzić albo dane są stare; to nie jest potwierdzenie, że usługa działa.</span></div></section>`}
+
 const odcisk=()=>BMW?JSON.stringify([BMW.budynki,[...BMW.pola].sort()]):"";
-async function ladujBudowe(){if(BMBUSY)return;BMBUSY=true;let n;try{n=await api("/api/apex/mapy")}catch(e){n={blad:e.message}}BMBUSY=false;BM=n;
+async function ladujBudowe(){if(BMBUSY)return;BMBUSY=true;let n;try{n=await api("/api/apex/mapy")}catch(e){n={blad:e.message}}BMBUSY=false;BM=n;if(n&&n.agent)BMOK=Date.now();
  if(BM.regiony&&BM.regiony.length&&!BM.regiony.includes(BMR)){BMR=BM.regiony[0];BMW=null}
  if(BMW===null&&BM.warstwy){const w=(BM.wybor||{})[BMR];BMW={budynki:w?w.budynki:"uproszczone",pola:new Set(w?w.pola:BM.warstwy.filter(x=>x[3]).map(x=>x[0]))};BMW0=odcisk()}
  if(naStronie()&&!pisze())render()}
@@ -287,7 +308,9 @@ const ST={ok:["zaliczone","ok"],pass:["zaliczone","ok"],ostrzezenie:["ostrzeżen
 const stan=x=>{const s=ST[String(x||"").toLowerCase()];return s?tg(s[1],s[0]):tg("",x?String(x):"brak danych")};
 const najnowsze=b=>((b||{}).opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
 function ladowanieMap(){const b=BM;if(b===null)return '<section class="card"><p class="note">Sprawdzam agenta map…</p></section>';return ""}
-function agentBlad(){const b=BM;if(!b||b.agent)return "";return `<p class="msg bad">${esc(b.agent_blad||b.blad||"Agent map nie odpowiada.")} Adres agenta: <a href="#polaczenia" data-tab="polaczenia">Ustawienia → Połączenia</a>.</p>`}
+function wiekMap(){return BMOK?Math.round((Date.now()-BMOK)/1000):null}
+function agentBlad(){const b=BM;if(!b)return "";const w=wiekMap();
+ if(b.agent)return w!==null&&w>300?`<p class="msg">Stan agenta map pochodzi sprzed ${Math.round(w/60)} min i mógł się zmienić. <button type="button" class="b-link" id="bmods2" style="min-height:0">Odśwież</button></p>`:"";return `<p class="msg bad">${esc(b.agent_blad||b.blad||"Agent map nie odpowiada.")} Adres agenta: <a href="#polaczenia" data-tab="polaczenia">Ustawienia → Połączenia</a>.</p>`}
 function artefakt(tyt,o,znak,dol){return `<section class="card"><div class="ch"><span class="eye">${tyt}</span>${znak||""}</div>${o?`<div class="val">${esc(o.nazwa||"Polska")} ${esc(o.data||"")}</div>
  <div class="kv"><span>Rozmiar</span><span>${o.bytes?rozm(o.bytes)+' <span class="note">'+bajty(o.bytes)+"</span>":"brak danych"}</span><span>SHA-256</span><span class="mono">${o.sha256?esc(String(o.sha256).slice(0,16))+"…":"brak danych"}</span><span>Format grafu</span><span>${o.format?esc(o.format):tg("","brak w manifeście")}</span></div>`:'<div class="val" style="color:var(--mut)">brak</div>'}${dol||""}</section>`}
 function postepHtml(po,pelny){let h=`<div><div class="ch"><b class="val">${esc(po.procent)}%</b><span class="note">krok ${esc(po.nr_kroku||"?")} z ${esc(po["kroków"]||6)} · pozostało ok. ${min(po.pozostalo_s)} min · koniec ok. <b>${esc(po.koniec||"?")}</b></span></div><div class="bar" role="progressbar" aria-valuenow="${esc(po.procent)}" aria-valuemin="0" aria-valuemax="100" style="margin-top:8px"><i style="width:${Math.min(100,+po.procent||0)}%"></i></div></div>`;
@@ -457,12 +480,13 @@ function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budow
  <p class="note">Wersja dodatku w HA i stan grafu silnika tras nie są tu jeszcze widoczne.</p></section>`}
 function vBudowa(){const b=BM;if(b===null)return ladowanieMap();return mapyPanel()+`<div class="cols2"><div class="stack">${harmonogramKarta(b)}</div><div class="stack">${wdrozoneKarta(b)}</div></div>`+parametryKarta(b)}
 function vWydania(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent||{},pk=g.paczka||{},wyd=najnowsze(b),ms=b.stacja_mapa||{},mo=ms.mapa,pb=ms.pobieranie||{};
- const bp=BRAMKA(g),pub=g.status==="gotowa_do_publikacji"&&g.region===BMR,br=Array.isArray(g.bramki)?g.bramki:[],zle=br.filter(x=>x&&["blad","fail","zablokowane"].includes(String(x.stan).toLowerCase())),zablok=zle.length>0||(bp&&bp.dozwolone!==true);
+ const bp=BRAMKA(g),pub=g.status==="gotowa_do_publikacji"&&g.region===BMR,br=Array.isArray(g.bramki)?g.bramki:[],zle=br.filter(x=>x&&["blad","fail","zablokowane"].includes(String(x.stan).toLowerCase())),zablok=zle.length>0||!bp||bp.dozwolone!==true||!pk.sha256;
  let p=`<section class="card"><div class="ch"><h2>Publikacja dla kolegów</h2>${pub?tg("w","czeka na decyzję"):g.status==="publikuje"?tg("run","publikuje"):tg("","nic do publikacji")}</div>`;
  if(pub){p+=`<div class="kv"><span>Co zostanie opublikowane</span><span>${esc((pk.nazwa||pk.id||BMR)+" "+(pk.data||""))}${pk.bytes?" · "+rozm(pk.bytes)+' <span class="note">'+bajty(pk.bytes)+"</span>":""}</span><span>SHA-256</span><span class="mono">${pk.sha256?esc(pk.sha256):"brak danych"}</span><span>Format grafu</span><span>${pk.format_grafu?esc(pk.format_grafu):tg("","brak w manifeście")}</span><span>Podpis paczki</span><span>${pk.podpisana===true?tg("ok","podpisana"):pk.podpisana===false?tg("bad","niepodpisana"):tg("","brak danych")}${pk.release_approval_id?' <span class="mono">'+esc(pk.release_approval_id)+"</span>":""}${pk.integration_only?" "+tg("w","tylko integracja"):""}</span>${pk.graph_generation_id?'<span>Identyfikator grafu</span><span class="mono">'+esc(pk.graph_generation_id)+"</span>":""}<span>Gdzie</span><span>GitHub i katalog pobierania (wszyscy koledzy)</span><span>Zastąpi</span><span>${wyd?esc((wyd.nazwa||wyd.id||"")+" "+wyd.data)+" · "+rozm(wyd.bytes):"brak poprzedniej"}</span><span>Bramki</span><span>${bp?(bp.dozwolone===true?tg("ok","publikacja dozwolona"):tg("bad","publikacja zablokowana")):br.length?(zle.length?tg("bad","niezaliczone: "+zle.length):tg("ok","brak błędów w "+br.length+" kontrolach")):tg("","agent nie podaje wyników")}</span></div>`;
   if(bp&&bp.dozwolone!==true)p+=`<p class="msg bad">Publikacja jest zablokowana przez bramkę wydania${bp.tryb?" (tryb: "+esc(TRYB[bp.tryb]||bp.tryb)+")":""}.${(bp.powody||[]).length?" Powody: "+esc(bp.powody.join("; "))+".":""} Serwer Stacji odrzuci publikację.</p>`;
   else if(zle.length)p+=`<p class="msg bad">Nie publikuj: niezaliczone kontrole (${esc(zle.map(x=>x.id).join(", "))}). Szczegóły na ekranie Przegląd.</p>`;
-  else if(!br.length&&!bp)p+=`<p class="msg">Stacja nie dostaje jeszcze wyników kontroli GRAPH2 i Overture, więc nie potwierdzi za Ciebie, że paczka jest gotowa.</p>`;
+  else if(!bp)p+=`<p class="msg bad">Publikacja jest zablokowana: agent map nie podaje wyniku bramki wydania (pole bramka_publikacji), więc Stacja nie ma potwierdzenia, że paczka jest gotowa. Serwer Stacji odrzuci publikację do czasu aktualizacji agenta map.</p>`;
+  else if(!pk.sha256)p+=`<p class="msg bad">Publikacja jest zablokowana: agent nie podaje sumy SHA-256 paczki, więc nie wiadomo, co miałoby zostać opublikowane.</p>`;
   p+=BMP?`<p class="msg">Opublikować ${esc(pk.nazwa||BMR)} dla wszystkich (GitHub + katalog)? Tego nie cofa się jednym kliknięciem.</p><div class="row2"><button type="button" class="b-rec" id="bmpubtak">Tak, opublikuj</button><button type="button" class="b-out" id="bmpubnie">Anuluj</button></div>`:`<div><button type="button" class="b-main" id="bmpub"${zablok?" disabled":""}>Opublikuj…</button></div>`}
  else p+=`<p class="note">Publikacja będzie możliwa, gdy paczka regionu zostanie zbudowana i sprawdzona. Nic nie publikuje się samo.</p>`;
  p+="</section>";
@@ -521,7 +545,7 @@ function vUslugi(){const d=D,u=USL||{},k=u.korki||{},a=k.app||{},dd=k.dodatek,n=
 function vAplikacja(){return `<section class="card"><div class="ch"><h2>Ustawienia wysyłane do tabletu</h2><span class="note">odpowiedź …/config, pole „ustawienia”</span></div>${ustawieniaKarta()}</section>`}
 function vSystem(){const m=motywTeraz();
  return `<div class="cols2"><section class="card"><h2>Wygląd</h2><div class="seg" role="radiogroup" aria-label="Motyw">${[["auto","Systemowy"],["ciemny","Ciemny"],["jasny","Jasny"]].map(([v,t])=>`<button type="button" role="radio" aria-checked="${m===v}" class="${m===v?"on":""}" data-mt="${v}">${t}</button>`).join("")}</div></section>
- <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="npin" inputmode="numeric" autocomplete="new-password" placeholder="nowy PIN (4–12 cyfr)" aria-label="Nowy PIN"><button type="button" class="b-out" id="zp">Zmień PIN</button></div><div><button type="button" class="b-out" id="wyl">Wyloguj</button></div></section></div>
+ <section class="card"><h2>PIN</h2><div class="row2"><input type="password" id="spin" inputmode="numeric" autocomplete="current-password" placeholder="dotychczasowy PIN" aria-label="Dotychczasowy PIN"><input type="password" id="npin" inputmode="numeric" autocomplete="new-password" placeholder="nowy PIN (4–12 cyfr)" aria-label="Nowy PIN"><button type="button" class="b-out" id="zp">Zmień PIN</button></div><p class="note">Zmiana PIN-u wylogowuje pozostałe urządzenia. Dłuższy PIN (6 cyfr i więcej) jest wyraźnie trudniejszy do odgadnięcia.</p><div><button type="button" class="b-out" id="wyl">Wyloguj</button></div></section></div>
  <section class="card"><h2>Wersja Stacji</h2><p class="akt">${AKT||"Sprawdzam…"}</p></section>`}
 const WIDOK={stan:vStan,tablet:vTablet,mapy:vMapy,zawartosc:budowaKarta,zrodla:zrodlaKarta,budowa:vBudowa,wydania:vWydania,polaczenia:vPolaczenia,uslugi:vUslugi,aplikacja:vAplikacja,system:vSystem};
 // ---------------------------------------------------------------- podpinanie
@@ -534,7 +558,7 @@ function wiazStrone(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  $$("[data-udel]").forEach(b=>b.onclick=()=>{UST.splice(+b.dataset.udel,1);USTZ=true;render()});
  $$("[data-uk],[data-uv]").forEach(i=>i.oninput=()=>{const n=+(i.dataset.uk??i.dataset.uv);UST[n][i.dataset.uk!==undefined?0:1]=i.value;if(!USTZ){USTZ=true;const s=$("#ustst");if(s)s.hidden=false}});
  $$("[data-kop]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/kopia/"+encodeURIComponent(b.dataset.kop),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.kop;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}});
- if(USL===null)ladujUslugi();if(UST===null&&TAB==="aplikacja")ladujUst();
+ if(USL===null)ladujUslugi();if(DIAG===null&&TAB==="stan"){DIAG={};ladujDiag()}if(UST===null&&TAB==="aplikacja")ladujUst();
  if(BM===null&&MAPOWE.includes(TAB))ladujBudowe();
  if(TAB==="stan"&&!UWL&&D.ekipa_ustawiona){UWL=true;ladujUwagi(true)}
  on("#zek",()=>akcja("/api/apex/ustawienia",{ekipaAdmin:$("#kek").value},"Klucz Ekipy zapisany.",["kek"]));
@@ -549,8 +573,8 @@ function wiazStrone(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  if(MAPA===null&&TAB==="wydania")ladujMape();
  wiazBudowe();
  $$("[data-mt]").forEach(b=>b.onclick=()=>{motyw(b.dataset.mt);render()});
- on("#bwg",wgraj);on("#wyl",()=>{SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
- on("#zp",()=>akcja("/api/apex/pin",{pin:$("#npin").value},"PIN zmieniony.",["npin"]));
+ on("#bwg",wgraj);on("#wyl",()=>{api("/api/apex/wyloguj",{}).catch(()=>{});SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
+ on("#zp",()=>{const st=$("#spin").value,nw=$("#npin").value;if(!st||!nw){msg("Wpisz dotychczasowy i nowy PIN.");render();return}akcja("/api/apex/pin",{pin:nw,stary:st},"PIN zmieniony. Pozostałe urządzenia zostały wylogowane.",["npin","spin"])});
  on("#zt",()=>akcja("/api/apex/ustawienia",{tomtomKey:$("#ktt").value},"Klucz TomTom zapisany.",["ktt"]));
  on("#zhe",()=>akcja("/api/apex/ustawienia",{hereKey:$("#khe").value},"Klucz HERE zapisany.",["khe"]));
  on("#zk",()=>{if(!confirm("Zapisać ten klucz aplikacji? Tablet przestanie się łączyć, dopóki nie wpiszesz go w Apex (Ustawienia → Połączenia)."))return;akcja("/api/apex/ustawienia",{kluczApp:$("#kap").value},"Klucz aplikacji zapisany.",["kap"])});
@@ -597,10 +621,10 @@ function trescQR(){let t="apex://stacja?u="+encodeURIComponent(location.origin)+
  if(D.dodatek_url&&SEK.dodatekKlucz){t+="&a="+encodeURIComponent(D.dodatek_url)+"&ak="+encodeURIComponent(SEK.dodatekKlucz);if(D.dodatek_url_zew)t+="&aa="+encodeURIComponent(D.dodatek_url_zew)}return t}
 function rysujQR(){const e=$("#qr");if(!e)return;if(typeof qrcode==="undefined"){e.remove();return}
  try{const q=qrcode(0,"M");q.addData(trescQR());q.make();e.innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true});const sv=e.querySelector("svg");if(sv){sv.style.width="200px";sv.style.height="200px";sv.style.display="block"}}catch(x){e.textContent="Nie udało się zrobić kodu QR – przepisz klucz."}}
-function wiaz(){$$("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();idz(a.dataset.tab)});
+function wiaz(){$$("[data-tab]").forEach(a=>a.onclick=e=>{e.preventDefault();idz(a.dataset.tab)});{const o=$("#diagods");if(o)o.onclick=()=>{o.disabled=true;ladujDiag(true)};const m=$("#bmods2");if(m)m.onclick=()=>{m.disabled=true;ladujBudowe()}}
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#uwodsw",()=>ladujUwagi());on("#uwwsz",()=>{WSZ=!WSZ;render()});on("#mapaodsw",()=>{MAPA=null;ladujMape()});
- const b=$("#bakt");if(b)b.onclick=aktZadaj;
+ $$(".bakt").forEach(b=>{b.onclick=aktZadaj});
  $$("[data-uz]").forEach(b=>b.onclick=async()=>{try{await api("/api/apex/uwaga-status",{id:b.dataset.uz,zalatwiona:b.dataset.stan==="1"});await ladujUwagi(true)}catch(e){UWB=e.message;render()}});
  $$("img[data-img]").forEach(async im=>{if(im.src)return;try{const r=await fetch("/api/apex/uwaga-plik/"+im.dataset.img,{headers:{"X-Sesja":SES}});if(!r.ok)throw 0;im.src=URL.createObjectURL(await r.blob());im.onclick=()=>window.open(im.src)}catch(e){im.alt="brak obrazu"}})}
 async function ladujUwagi(cicho){if(!cicho){UWB="";TAB="uwagi";render()}try{UW=(await api("/api/apex/uwagi")).uwagi;UWB=""}catch(e){if(!cicho||UW===null)UW=UW||[];UWB=e.message}if(!pisze())render()}
@@ -616,7 +640,7 @@ function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  const pq=$("#pq");if(pq){pq.oninput=()=>{PQ=pq.value;filtrParam()};filtrParam()}
  const pzm=$("#pzm");if(pzm)pzm.onchange=()=>{PZM=pzm.checked;filtrParam()};
  $$("[data-pg]").forEach(d=>d.addEventListener("toggle",()=>{if(PQ||PZM)return;d.open?PGO.add(d.dataset.pg):PGO.delete(d.dataset.pg)}));
- const zrob=async(p,b,ok)=>{try{const j=await api(p,b);msg((ok?ok+" ":"")+(j.odp||""),true)}catch(e){msg("NIE wykonano: "+e.message)}BMP=false;render();ladujBudowe();
+ const zrob=async(p,b,ok)=>{if(!zajmij())return;try{const j=await api(p,b);msg((ok?ok+" ":"")+(j.odp||""),true)}catch(e){msg("NIE wykonano: "+e.message)}finally{zwolnij()}BMP=false;render();ladujBudowe();
   [3000,10000,30000].forEach(t=>setTimeout(ladujBudowe,t))};
  const dl=$("#bmlog"),lp=$("#bmlogpre");if(dl&&lp){const przewin=()=>{lp.scrollTop=BMLOG.dolu?lp.scrollHeight:BMLOG.top};przewin();lp.onscroll=()=>{BMLOG.top=lp.scrollTop;BMLOG.dolu=lp.scrollHeight-lp.scrollTop-lp.clientHeight<24};dl.addEventListener("toggle",()=>{BMLOG.open=dl.open;if(dl.open)przewin()})}
  on("#bmzap",async()=>{try{const j=await api("/api/apex/mapy-profil",{region:BMR,budynki:BMW.budynki,pola:[...BMW.pola]});BMW0=odcisk();msg("Zawartość zapisana. "+(j.odp||""),true)}catch(e){msg("NIE zapisano: "+e.message)}render();ladujBudowe()});
@@ -681,7 +705,10 @@ function widokUwag(){let h=`<section class="card"><div class="ch"><h2>Uwagi</h2>
  return h+"</section>"}
 const kiedyTs=t=>{if(!t)return"";const d=new Date(t*1000);return d.toLocaleString("pl-PL",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"})};
 async function pokaz(){SEK=await api("/api/apex/sekrety");render()}
-async function akcja(p,b,ok,ids){try{await api(p,b);if(ids)czysc(...ids);msg(ok,true)}catch(e){msg("NIE zapisano: "+e.message)}await odswiez(true)}
+let WTOKU=false;
+function zajmij(){if(WTOKU)return false;WTOKU=true;$$("#view button").forEach(b=>{b.disabled=true});const m=$("#wtoku");if(m)m.hidden=false;return true}
+function zwolnij(){WTOKU=false}
+async function akcja(p,b,ok,ids){if(!zajmij())return;try{await api(p,b);if(ids)czysc(...ids);msg(ok,true)}catch(e){msg("NIE zapisano: "+e.message)}finally{zwolnij()}await odswiez(true)}
 function wgraj(){const f=$("#plik").files[0];if(!f){msg("Wybierz plik APK.");render();return}
  const q=new URLSearchParams();if($("#vc").value)q.set("vc",$("#vc").value.trim());if($("#vn").value)q.set("vn",$("#vn").value.trim());if($("#wym").checked)q.set("wymus","1");
  const x=new XMLHttpRequest();x.open("POST","/api/apex/wgraj?"+q);x.setRequestHeader("X-Sesja",SES);
@@ -701,15 +728,20 @@ async function odswiez(wymus){clearTimeout(timer);
   const wolno=wymus===true||(!document.querySelector(".veil")&&!(document.querySelector("#plik")&&document.querySelector("#plik").files.length)&&!pisze());
   if(wolno)render()}
  catch(e){if(D&&D.zalogowany&&!/PIN|Sesja/.test(e.message)){OFF=e.message;if(!pisze())render()}else if(D&&SES===null){D={zalogowany:false,pin_ustawiony:true};msg(e.message);render()}else $("#app").innerHTML=`<div class="login"><p class="msg bad">Stacja nie odpowiada: ${esc(e.message)}</p></div>`}
- const g=BM&&BM.agent;if(D&&D.zalogowany&&g&&(g.status==="buduje"||g.status==="publikuje"||g.status==="zatrzymywanie")&&MAPOWE.includes(TAB)&&!document.hidden&&Date.now()-BMTS>60000){BMTS=Date.now();ladujBudowe()}
+ const g=BM&&BM.agent,praca=g&&(g.status==="buduje"||g.status==="publikuje"||g.status==="zatrzymywanie");
+ if(D&&D.zalogowany&&BM&&MAPOWE.includes(TAB)&&!document.hidden&&Date.now()-BMTS>(praca?60000:120000)){BMTS=Date.now();ladujBudowe()}
+ if(D&&D.zalogowany&&TAB==="stan"&&!document.hidden&&Date.now()-DIAGTS>30000)ladujDiag();
  timer=setTimeout(odswiez,20000)}
 // Wersja Stacji i „Zaktualizuj teraz”
-async function aktZadaj(){const b=$("#bakt");if(b)b.disabled=true;try{await fetch("/api/aktualizuj",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}AKT="Sprawdzam aktualizację. Jeśli jest nowa wersja, strona odświeży się za chwilę.";$$(".akt").forEach(e=>e.textContent=AKT);setTimeout(aktStan,15000)}
+async function aktZadaj(){if(!confirm("Zaktualizować Stację teraz? Jeśli jest nowa wersja, Stacja zrestartuje się na kilka sekund. Stacja poczeka z restartem, aż skończy się trwające pobieranie albo wysyłanie mapy (najwyżej 30 minut)."))return;
+ $$(".bakt").forEach(b=>{b.disabled=true});
+ try{await api("/api/aktualizuj",{});AKT="Sprawdzam aktualizację. Jeśli jest nowa wersja, strona odświeży się za chwilę."}catch(e){AKT="NIE zlecono aktualizacji: "+esc(e.message)}
+ $$(".akt").forEach(e=>{e.textContent=AKT.replace(/<[^>]+>/g,"")});setTimeout(aktStan,15000)}
 async function aktStan(){try{const r=await fetch("/api/stan",{cache:"no-store"});const d=await r.json();const a=d.aktualizacja||{};
  AKT=(a.stoi?'<b style="color:var(--bad)">Uwaga: '+esc(a.stoi)+'. Stacja się nie aktualizuje (w kontenerze: systemctl start stacja-aktualizacja.timer stacja-aktualizacja.path).</b> ':"")+
   "Stacja "+esc(d.wersja_stacji)+(a.sprawdzono?" · aktualizacje sprawdzone "+esc(a.sprawdzono):"")+". "+
-  (a.przycisk?(a.czeka?"Sprawdzam aktualizację…":'<button type="button" class="b-link" id="bakt" style="min-height:32px;font-size:13px">Zaktualizuj teraz</button>'):"Aktualizuje się sama co godzinę.")}catch(e){AKT=""}
- const s=$$(".akt");s.forEach((e,i)=>{e.innerHTML=i===s.length-1?AKT:AKT.replace(/<button.*<\/button>/,"")});const b=$("#bakt");if(b)b.onclick=aktZadaj}
+  (a.przycisk?(a.czeka?"Sprawdzam aktualizację…":'<button type="button" class="b-link bakt" style="min-height:32px;font-size:13px">Zaktualizuj teraz</button>'):"Aktualizuje się sama co godzinę. Przycisku „Zaktualizuj teraz” nie ma, bo w kontenerze brakuje jednostki stacja-aktualizacja.path (naprawia ponowne uruchomienie instalatora).")+(d.zadanie?" Trwa: "+esc(d.zadanie)+" (aktualizator poczeka z restartem).":"")}catch(e){AKT=""}
+ $$(".akt").forEach(e=>{e.innerHTML=AKT});$$(".bakt").forEach(b=>{b.onclick=aktZadaj})}
 odswiez();aktStan();setInterval(aktStan,60000);
 </script>
 </body>

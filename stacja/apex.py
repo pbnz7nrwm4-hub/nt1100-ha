@@ -23,8 +23,10 @@ import re
 import secrets
 import shutil
 import struct
+import sys
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
 import urllib.request
@@ -147,12 +149,46 @@ def _teraz():
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def _zapisz_json(p, d, tajny=False):
+def _zapisz_bajty(p, dane, tryb=0o640):
+    """Zapis atomowy i trwały: plik tymczasowy obok, fsync, podmiana. Przerwanie w dowolnej chwili zostawia stary plik w całości.
+    Błąd dysku (brak miejsca, uprawnienia) = BladApex 507 i żadnej zmiany; plik tymczasowy jest sprzątany."""
     tmp = "%s.%s.tmp" % (p, secrets.token_hex(4))   # unikalna nazwa: równoległe zapisy nie kasują sobie pliku tymczasowego
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if tajny else 0o640)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False)
-    os.replace(tmp, p)
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, tryb)
+        with os.fdopen(fd, "wb") as f:
+            f.write(dane)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    except OSError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise BladApex("Nie udało się zapisać danych na dysku Stacji (%s). Nic nie zostało zmienione." % (e.strerror or "błąd dysku"), 507)
+    try:      # trwałość samej podmiany nazwy (po zaniku zasilania); brak wsparcia w systemie plików nie jest błędem
+        fd = os.open(os.path.dirname(p) or ".", os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def _zapisz_json(p, d, tajny=False, kopia=False):
+    """kopia=True (pliki krytyczne: ustawienia, koledzy): przed podmianą ostatnia dobra wersja trafia do <plik>.bak."""
+    dane = json.dumps(d, ensure_ascii=False).encode("utf-8")
+    tryb = 0o600 if tajny else 0o640
+    if kopia:
+        try:
+            with open(p, "rb") as f:
+                stare = f.read()
+            json.loads(stare)                      # do kopii idzie tylko czytelny plik
+            _zapisz_bajty(p + ".bak", stare, tryb)
+        except (OSError, ValueError):
+            pass
+    _zapisz_bajty(p, dane, tryb)
 
 
 def _dl(h):
@@ -174,6 +210,51 @@ def _wczytaj_json(p, domyslne):
         return domyslne
 
 
+def _wczytaj_krytyczny(p, domyslne, typ, nazwa):
+    """Plik, którego utrata zmienia zabezpieczenia (PIN i klucze, lista kolegów). Brak pliku i kopii = pierwsze uruchomienie (domyślne).
+    Plik uszkodzony albo usunięty przy istniejącej kopii .bak = odtworzenie z kopii (uszkodzony zostaje obok jako .uszkodzony-<czas>).
+    Uszkodzony bez dobrej kopii albo nieczytelny (uprawnienia) = BladApex 503: Stacja nie udaje pierwszego uruchomienia,
+    bo wtedy każdy w sieci mógłby ustawić nowy PIN."""
+    def czytaj(sc):
+        with open(sc, encoding="utf-8") as f:
+            d = json.load(f)
+        if not isinstance(d, typ):
+            raise ValueError("zły typ")
+        return d
+    try:
+        return czytaj(p)
+    except FileNotFoundError:
+        zly = None
+    except ValueError:
+        zly = "uszkodzony"
+    except OSError as e:
+        raise BladApex("Stacja nie może odczytać pliku „%s” (%s). Popraw uprawnienia katalogu danych." % (nazwa, e.strerror or "błąd dysku"), 503)
+    try:
+        d = czytaj(p + ".bak")
+    except FileNotFoundError:
+        if zly is None:
+            return domyslne
+        d = None
+    except (OSError, ValueError):
+        d = None
+    if d is None:
+        raise BladApex("Plik „%s” na Stacji jest uszkodzony i nie ma dobrej kopii. Dla bezpieczeństwa Stacja nie działa na pustych "
+                       "ustawieniach. Przywróć go z kopii zapasowej (stacja/README.md, „Kopie i odtwarzanie”)." % nazwa, 503)
+    try:
+        if zly:
+            os.replace(p, "%s.uszkodzony-%s" % (p, time.strftime("%Y%m%d-%H%M%S")))
+        with open(p + ".bak", "rb") as f:
+            _zapisz_bajty(p, f.read(), 0o600)
+        print("Stacja: plik %s odtworzony z kopii .bak (%s)" % (nazwa, zly or "brak pliku"), file=sys.stderr, flush=True)
+    except (OSError, BladApex):
+        pass                                        # odczyt z kopii i tak się udał; naprawa pliku przy następnym zapisie
+    ODTWORZONE[nazwa] = _teraz()
+    return d
+
+
+ODTWORZONE = {}     # nazwa pliku krytycznego -> kiedy odtworzono go z kopii (pokazuje diagnostyka)
+
+
 class Apex:
     def __init__(self, katalog):
         self.kat = os.path.join(katalog, "apex")
@@ -190,6 +271,13 @@ class Apex:
         self.blokada = threading.Lock()
         self.blokada_mapy = threading.Lock()
         self.blokada_kolegow = threading.Lock()
+        self.blokada_ust = threading.RLock()      # odczyt–zmiana–zapis ustawień jako jedna operacja (równoległe żądania nie gubią zmian)
+        self.blokada_sesji = threading.Lock()
+        self.bledne_piny = []        # znaczniki czasu błędnych PIN-ów z całej sieci (ochrona, gdy ktoś zmienia adresy IP)
+        self.transfery = 0           # trwające wysyłki dużych plików (mapa, APK) i wgrywania: aktualizator czeka z restartem
+        self._diag = (0, None)       # pamięć podręczna diagnostyki (czas, wynik)
+        self.blokada_diag = threading.Lock()
+        self._posprzataj_po_przerwaniu()
         self.bledne_kody = []     # znaczniki czasu błędnych kodów zaproszeń (ochrona przed zgadywaniem)
         self.pobieranie = {}      # stan ostatniego pobierania mapy z katalogu (pamięć)
         self.powiaty_blad = ""
@@ -197,12 +285,45 @@ class Apex:
         self.proby = {}        # ip -> (liczba błędów, do kiedy zablokowane)
         self.kontakt = _wczytaj_json(os.path.join(self.kat, "kontakt.json"), None)
 
+    def _posprzataj_po_przerwaniu(self):
+        """Start po zabitym procesie albo zaniku zasilania: niedokończone pobieranie mapy i pliki tymczasowe nie zalegają na dysku,
+        a podmiana mapy przerwana między plikiem a manifestem jest kończona (inaczej Stacja przestałaby podawać dobrą mapę)."""
+        nowy, man, zip_ = (os.path.join(self.mapa_kat, x) for x in ("manifest.json.nowy", "manifest.json", "map.zip"))
+        try:
+            m = _wczytaj_json(nowy, None)
+            if isinstance(m, dict) and m.get("bytes") == os.path.getsize(zip_):
+                os.replace(nowy, man)
+            elif os.path.exists(nowy):
+                os.remove(nowy)
+        except OSError:
+            pass
+        for kat, wzor in ((self.mapa_kat, r".*\.pobieranie|.*\.tmp"), (self.tmp, r".*"), (self.kat, r".*\.tmp")):
+            try:
+                for n in os.listdir(kat):
+                    sc = os.path.join(kat, n)
+                    if re.fullmatch(wzor, n) and os.path.isfile(sc):
+                        os.remove(sc)
+            except OSError:
+                pass
+
+    def zajete(self):
+        """Co Stacja właśnie robi, czego restart by nie dokończył (None = nic). Trafia do /api/stan jako „zadanie”: aktualizator czeka."""
+        if self.blokada_mapy.locked():
+            return "pobieranie mapy z katalogu"
+        if self.transfery > 0:
+            return "wysyłanie albo odbieranie dużego pliku (%d)" % self.transfery
+        return None
+
+    def _transfer(self, ile):
+        with self.blokada_sesji:
+            self.transfery = max(0, self.transfery + ile)
+
     # ---- ustawienia (sekrety)
     def ust(self):
-        return _wczytaj_json(os.path.join(self.kat, "ustawienia.json"), {})
+        return _wczytaj_krytyczny(os.path.join(self.kat, "ustawienia.json"), {}, dict, "ustawienia.json")
 
     def zapisz_ust(self, u):
-        _zapisz_json(os.path.join(self.kat, "ustawienia.json"), u, tajny=True)
+        _zapisz_json(os.path.join(self.kat, "ustawienia.json"), u, tajny=True, kopia=True)
 
     def mapa_oferta(self):
         """Oferta mapy z dysku (manifest.json obok map.zip); None, gdy brak albo plik nie zgadza się z opisem."""
@@ -227,8 +348,7 @@ class Apex:
         return os.path.join(self.kat, "koledzy.json")
 
     def _koledzy_czytaj(self):
-        d = _wczytaj_json(self._koledzy_plik(), [])
-        return d if isinstance(d, list) else []
+        return _wczytaj_krytyczny(self._koledzy_plik(), [], list, "koledzy.json")
 
     def koledzy(self):
         """Lista dla strony: bez skrótów kluczy i kodów. stan: oczekuje (kod jeszcze nie użyty), aktywny, wygasł, odwołany."""
@@ -273,7 +393,7 @@ class Apex:
             kid = secrets.token_hex(4)
             lista.append({"id": kid, "imie": imie, "kod_hash": hashlib.sha256(kod.encode()).hexdigest(), "kod_do": time.time() + KOD_WAZNY_S,
                           "hash": "", "utworzony": _teraz(), "ostatnio": "", "bajtow": 0, "pobran": 0, "odwolany": False})
-            _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+            _zapisz_json(self._koledzy_plik(), lista, tajny=True, kopia=True)
         return kid, kod[:4] + "-" + kod[4:]
 
     def kolega_wymien_kod(self, kod):
@@ -303,7 +423,7 @@ class Apex:
                     k["hash"] = hashlib.sha256(klucz.encode()).hexdigest()
                     k["kod_hash"] = ""
                     k["ostatnio"] = _teraz()
-                    _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+                    _zapisz_json(self._koledzy_plik(), lista, tajny=True, kopia=True)
                     return o
             self.bledne_kody.append(teraz)
         raise BladApex("Zły, zużyty albo wygasły kod.", 403)
@@ -344,7 +464,7 @@ class Apex:
                         except BladApex as e:
                             k["dodatek_odwolanie_oczekuje"] = True
                             ostrz = "Odwołano w Stacji, ale dodatek jeszcze działa dla tego klucza do tras: %s Ponowię sam; sprawdź stan na liście." % e
-                    _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+                    _zapisz_json(self._koledzy_plik(), lista, tajny=True, kopia=True)
                     return (k.get("imie") or ""), ostrz
         raise BladApex("Nie ma takiego kolegi.", 404)
 
@@ -373,7 +493,7 @@ class Apex:
                     k["dodatek_odwolany"] = True
                     zmiana = True
             if zmiana:
-                _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+                _zapisz_json(self._koledzy_plik(), lista, tajny=True, kopia=True)
 
     def kolega_znajdz(self, klucz):
         """Id aktywnego kolegi o tym kluczu (porównanie stałoczasowe po skrócie) albo None."""
@@ -396,7 +516,7 @@ class Apex:
                     k["bajtow"] = int(k.get("bajtow") or 0) + int(bajty)
                     if pobranie:
                         k["pobran"] = int(k.get("pobran") or 0) + 1
-                    _zapisz_json(self._koledzy_plik(), lista, tajny=True)
+                    _zapisz_json(self._koledzy_plik(), lista, tajny=True, kopia=True)
                     return
 
     # ---- PIN i sesje
@@ -407,33 +527,66 @@ class Apex:
     def pin_ustawiony(self):
         return bool(self.ust().get("pin"))
 
-    def ustaw_pin(self, pin):
+    def ustaw_pin(self, pin, stary=None, sesja=None):
+        """Pierwsze ustawienie (stary=None) albo zmiana: zmiana wymaga dotychczasowego PIN-u i unieważnia pozostałe sesje."""
         if not re.fullmatch(r"\d{4,12}", pin or ""):
             raise BladApex("PIN to 4–12 cyfr.")
-        sol = secrets.token_hex(16)
-        u = self.ust()
-        u["pin"] = {"sol": sol, "hash": self._hash_pin(pin, sol)}
-        self.zapisz_ust(u)
+        with self.blokada_ust:
+            u = self.ust()
+            p = u.get("pin")
+            if p and stary in (None, ""):
+                raise BladApex("Podaj dotychczasowy PIN, żeby go zmienić.", 403)
+            if p:
+                teraz = time.time()
+                with self.blokada_sesji:      # zgadywanie starego PIN-u liczy się do tego samego limitu co błędne logowania
+                    self.bledne_piny = [t for t in self.bledne_piny if teraz - t < self.PROBY_OKNO_S]
+                    if len(self.bledne_piny) >= self.PROBY_W_OKNIE:
+                        raise BladApex("Za dużo błędnych prób PIN-u. Spróbuj za kilka minut.", 429)
+                    if not hmac.compare_digest(self._hash_pin(str(stary), p["sol"]), p["hash"]):
+                        self.bledne_piny.append(teraz)
+                        raise BladApex("Dotychczasowy PIN się nie zgadza. PIN nie został zmieniony.", 403)
+            sol = secrets.token_hex(16)
+            u["pin"] = {"sol": sol, "hash": self._hash_pin(pin, sol)}
+            self.zapisz_ust(u)
+        with self.blokada_sesji:
+            self.sesje = {k: v for k, v in self.sesje.items() if k == sesja}
+
+    PROBY_OKNO_S = 600        # okno liczenia błędnych PIN-ów z całej sieci
+    PROBY_W_OKNIE = 20        # tyle błędów w oknie wstrzymuje logowanie wszystkim (do wyjścia najstarszego błędu z okna)
+    MAX_SESJI = 20
 
     def zaloguj(self, pin, ip):
-        b, do = self.proby.get(ip, (0, 0))
-        if do > time.time():
-            raise BladApex("Za dużo błędnych prób – poczekaj %d s." % (do - time.time() + 1), 429)
-        p = self.ust().get("pin")
-        if not p or not hmac.compare_digest(self._hash_pin(str(pin or ""), p["sol"]), p["hash"]):
-            b += 1
-            self.proby[ip] = (b, time.time() + min(300, 5 * 2 ** (b - 4)) if b >= 4 else 0)
-            raise BladApex("Zły PIN.", 401)
-        self.proby.pop(ip, None)
-        t = secrets.token_urlsafe(24)
         teraz = time.time()
-        self.sesje = {k: v for k, v in self.sesje.items() if v > teraz}
-        self.sesje[t] = teraz + SESJA_S
-        return t
+        with self.blokada_sesji:       # jedna próba naraz: równoległe zgadywanie nie omija liczników ani nie zajmuje procesora
+            b, do = self.proby.get(ip, (0, 0))
+            if do > teraz:
+                raise BladApex("Za dużo błędnych prób – poczekaj %d s." % (do - teraz + 1), 429)
+            self.bledne_piny = [t for t in self.bledne_piny if teraz - t < self.PROBY_OKNO_S]
+            if len(self.bledne_piny) >= self.PROBY_W_OKNIE:
+                raise BladApex("Za dużo błędnych prób w sieci – logowanie wstrzymane na %d s." % (self.bledne_piny[0] + self.PROBY_OKNO_S - teraz + 1), 429)
+            p = self.ust().get("pin")
+            if not p or not hmac.compare_digest(self._hash_pin(str(pin or "")[:64], p["sol"]), p["hash"]):
+                b += 1
+                self.proby[ip] = (b, teraz + min(300, 5 * 2 ** (b - 4)) if b >= 4 else 0)
+                self.bledne_piny.append(teraz)
+                if len(self.proby) > 500:         # pamięć nie rośnie bez końca: zostają tylko trwające blokady
+                    self.proby = {k: v for k, v in self.proby.items() if v[1] > teraz}
+                raise BladApex("Zły PIN.", 401)
+            self.proby.pop(ip, None)
+            t = secrets.token_urlsafe(24)
+            self.sesje = {k: v for k, v in self.sesje.items() if v > teraz}
+            while len(self.sesje) >= self.MAX_SESJI:
+                self.sesje.pop(min(self.sesje, key=self.sesje.get))
+            self.sesje[t] = teraz + SESJA_S
+            return t
+
+    def wyloguj(self, h):
+        with self.blokada_sesji:
+            self.sesje.pop(h.headers.get("X-Sesja") or "", None)
 
     def sesja_ok(self, h):
         t = h.headers.get("X-Sesja") or ""
-        return bool(t) and self.sesje.get(t, 0) > time.time()
+        return bool(t) and len(t) <= 100 and self.sesje.get(t, 0) > time.time()
 
     # ---- wersje
     def lista(self):
@@ -460,8 +613,7 @@ class Apex:
         return lst[0]
 
     def _ustaw_biezaca(self, vc):
-        with open(os.path.join(self.kat, "biezaca"), "w", encoding="utf-8") as f:
-            f.write(str(int(vc)))
+        _zapisz_bajty(os.path.join(self.kat, "biezaca"), str(int(vc)).encode())
 
     def przyjmij(self, h, vc_form, vn_form, wymus):
         """Strumieniowy odbiór pliku APK z ciała żądania, walidacja, zapis. Zwraca meta wersji."""
@@ -551,6 +703,8 @@ class Apex:
             h.close_connection = True
             raise BladApex("Dziennik za duży (limit 5 MB).", 413)
         dane = h.rfile.read(n)
+        if len(dane) != n:
+            raise BladApex("Dziennik urwany w trakcie wysyłania.")
         ua = h.headers.get("User-Agent") or ""
         m = re.match(r"Apex/(\S+)", ua)
         wer = _bezpieczna(m.group(1) if m else None, 20)
@@ -561,9 +715,8 @@ class Apex:
         while os.path.exists(p):
             i += 1
             p = os.path.join(self.dz, nazwa.replace("." + rozsz, "-%d.%s" % (i, rozsz)))
-        with open(p, "wb") as f:
-            f.write(dane)
-        pliki = sorted(os.listdir(self.dz))
+        _zapisz_bajty(p, dane)
+        pliki = sorted(x for x in os.listdir(self.dz) if not x.endswith(".tmp"))
         for stary in pliki[:-MAX_DZIENNIKOW]:
             try:
                 os.remove(os.path.join(self.dz, stary))
@@ -650,6 +803,11 @@ class Apex:
             raise BladApex({401: "Dodatek: zły klucz ekranu.", 404: "Dodatek za stary (potrzebny 1.7.7, HERE od 1.7.8)."}.get(e.code, "Dodatek: HTTP %d." % e.code))
         except (urllib.error.URLError, OSError, ValueError):
             raise BladApex("Dodatek nie odpowiada pod adresem w domu.")
+        with self.blokada_ust:
+            return self._z_dodatku_zapisz(d)
+
+    def _z_dodatku_zapisz(self, d):
+        u = self.ust()
         wynik = {}
         zew = str(d.get("adres_spoza_domu") or "").strip().rstrip("/")
         if re.fullmatch(r"https://[A-Za-z0-9.\-]+(:\d{1,5})?", zew):
@@ -726,9 +884,10 @@ class Apex:
             if not RE_KLUCZ_USTAWIEN.fullmatch(str(k)) or isinstance(v, (dict, list)) or len(str(v)) > 200:
                 raise BladApex("Złe pole ustawień: %s (nazwa A–Z, 0–9, _.-; wartość tekst do 200 znaków)." % str(k)[:30])
             czyste[str(k)] = v if isinstance(v, (bool, int, float)) else str(v)
-        u = self.ust()
-        u["ustawieniaApp"] = czyste
-        self.zapisz_ust(u)
+        with self.blokada_ust:
+            u = self.ust()
+            u["ustawieniaApp"] = czyste
+            self.zapisz_ust(u)
 
     # ---- kopia tras i ulubionych z tabletu
     def zapisz_kopie(self, h):
@@ -753,11 +912,8 @@ class Apex:
         nast = max([_klucz_kopii(x)[1] for x in os.listdir(d) if _klucz_kopii(x)[0] == ts] or [0]) + 1  # nigdy nie używa starego numeru
         nazwa = "kopia-%s.json" % ts if nast == 1 else "kopia-%s-%d.json" % (ts, nast)
         with self.blokada:
-            tmp = os.path.join(self.tmp, "kopia-%s.tmp" % secrets.token_hex(4))
-            with open(tmp, "wb") as f:
-                f.write(dane)
-            os.replace(tmp, os.path.join(d, nazwa))   # zapis atomowy: odczyt nigdy nie widzi pół pliku
-            for stara in sorted(os.listdir(d), key=_klucz_kopii)[:-KOPII]:
+            _zapisz_bajty(os.path.join(d, nazwa), dane)   # zapis atomowy: odczyt nigdy nie widzi pół pliku
+            for stara in sorted((x for x in os.listdir(d) if _klucz_kopii(x)[0]), key=_klucz_kopii)[:-KOPII]:
                 try:
                     os.remove(os.path.join(d, stara))
                 except OSError:
@@ -769,7 +925,7 @@ class Apex:
         if not os.path.isdir(d):
             return []
         out = []
-        for x in sorted(os.listdir(d), key=_klucz_kopii, reverse=True):
+        for x in sorted((x for x in os.listdir(d) if _klucz_kopii(x)[0]), key=_klucz_kopii, reverse=True):
             try:
                 out.append({"plik": x, "bajty": os.path.getsize(os.path.join(d, x))})
             except OSError:
@@ -911,10 +1067,7 @@ class Apex:
             assert all(re.fullmatch(r"\d{4}", str(c["properties"]["teryt"])) and c["properties"].get("nazwa") for c in cechy)
         except (ValueError, KeyError, TypeError, AssertionError):
             raise BladApex("Powiaty z katalogu mają zły kształt (oczekiwano FeatureCollection z polami teryt i nazwa).", 502)
-        tmp = os.path.join(self.mapa_kat, "powiaty.json.pobieranie")
-        with open(tmp, "wb") as f:
-            f.write(dane)
-        os.replace(tmp, os.path.join(self.mapa_kat, "powiaty.json"))
+        _zapisz_bajty(os.path.join(self.mapa_kat, "powiaty.json"), dane)
         _zapisz_json(os.path.join(self.mapa_kat, "powiaty.manifest.json"),
                      {"sha256": sha, "bytes": n, "data": w.get("data") or "", "liczba": len(cechy), "pobrano": _teraz()})
         return "Powiaty (%d, %s) są na Stacji." % (len(cechy), w.get("data", ""))
@@ -1026,23 +1179,34 @@ class Apex:
             time.sleep(odstep)
 
     # ---- stan agenta map (status.json z Maca; wyświetlany ogólnie, bez zgadywania pól)
+    def _agent_get(self, nazwa, timeout=6, limit=256 << 10):
+        """GET <agent>/<nazwa> jako słownik JSON. Bez podążania za przekierowaniami (odpowiedź ma pochodzić z adresu agenta, nie skądinąd).
+        Każdy inny wynik to BladApex z opisem: nie odpowiada / HTTP n / zły JSON / nie słownik."""
+        r = urllib.request.Request(self._agent_baza() + "/" + nazwa)
+        try:
+            with urllib.request.build_opener(_BezPrzekierowan).open(r, timeout=timeout) as f:
+                d = json.loads(f.read(limit))
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308):
+                raise BladApex("agent map odsyła pod inny adres (HTTP %d): sprawdź adres agenta w sekcji Klucze" % e.code, 502)
+            raise BladApex("agent map: HTTP %d" % e.code, 502)
+        except (urllib.error.URLError, OSError):
+            raise BladApex("agent map nie odpowiada", 502)
+        except ValueError:
+            raise BladApex("agent map zwrócił odpowiedź, która nie jest poprawnym JSON-em", 502)
+        if not isinstance(d, dict):
+            raise BladApex("agent map zwrócił nieoczekiwany kształt danych", 502)
+        return d
+
     def agent_status(self):
         try:
-            adres = self._agent_baza() + "/status.json"
+            j = self._agent_get("status.json", 5, 128 << 10)
         except BladApex as e:
             return {"ustawiony": True, "ok": False, "blad": str(e)}
-        try:
-            with urllib.request.urlopen(adres, timeout=5) as f:
-                j = json.loads(f.read(128 << 10))
-        except urllib.error.HTTPError as e:
-            return {"ustawiony": True, "ok": False, "blad": "agent: HTTP %d" % e.code}
-        except (urllib.error.URLError, OSError, ValueError):
-            return {"ustawiony": True, "ok": False, "blad": "agent map nie odpowiada"}
         pola = []
-        if isinstance(j, dict):
-            for k, v in list(j.items())[:30]:
-                if isinstance(v, (str, int, float, bool)) or v is None:
-                    pola.append([str(k)[:40], "" if v is None else str(v)[:200]])
+        for k, v in list(j.items())[:30]:
+            if isinstance(v, (str, int, float, bool)) or v is None:
+                pola.append([str(k)[:40], "" if v is None else str(v)[:200]])
         return {"ustawiony": True, "ok": True, "pola": pola}
 
     # ---- podgląd mapy w przeglądarce (1.4.6): kafle PMTiles czytane zakresami wprost z map.zip (paczka jest „zip -0”)
@@ -1112,61 +1276,63 @@ class Apex:
             a = a.rstrip("/") + "/apex-mapy"
         return a
 
-    def _agent_post(self, sciezka, pola):
-        """Agent przyjmuje formularze i odpowiada HTML-em; zwracamy jego zdanie bez znaczników."""
+    def _agent_post(self, sciezka, pola, tryb="api"):
+        """Polecenie dla agenta map (formularz; agent odpowiada stroną HTML z komunikatem w pierwszym <p><b>…</b></p>).
+        Zwraca komunikat agenta TYLKO, gdy agent wiarygodnie potwierdził przyjęcie polecenia:
+          tryb "api"      (zadania, parametry, podpis, zatrzymaj/wznów): HTTP 200 i komunikat;
+          tryb "zlecenie" (buduj, wstrzymaj, wznów, publikuj, ciekawe_*): HTTP 200 i komunikat zaczynający się od „Zlecono”;
+          tryb "profil":  HTTP 200 i komunikat „Profil … zapisany”.
+        Wszystko inne (przekierowanie, kod błędu, strona bez komunikatu, „Nieznana operacja”) to BladApex: Stacja nie zgaduje sukcesu."""
         dane = urlencode(pola).encode()
         if len(dane) > 3900:
             raise BladApex("Za dużo pól dla agenta map.")
         r = urllib.request.Request(self._agent_baza() + sciezka, data=dane,
                                    headers={"Content-Type": "application/x-www-form-urlencoded"})
-        class _BezPrzekierowan(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *a, **k):
-                return None
+        def komunikat(html):
+            m = re.search(r"<p[^>]*>\s*<b>(.*?)</b>", html, flags=re.S | re.I)
+            return re.sub(r"\s+", " ", html_unescape(re.sub(r"<[^>]+>", " ", m.group(1)))).strip()[:240] if m else ""
         try:
             with urllib.request.build_opener(_BezPrzekierowan).open(r, timeout=10) as f:
-                html = f.read(32 << 10).decode("utf-8", "replace")
+                kod = getattr(f, "status", 200)
+                kom = komunikat(f.read(64 << 10).decode("utf-8", "replace"))
         except urllib.error.HTTPError as e:
-            # Agent po przyjęciu polecenia przekierowuje przeglądarkę na swoją stronę; dla Stacji to znaczy „przyjęto”.
             if e.code in (301, 302, 303, 307, 308):
-                cel = e.headers.get("Location") or ""
-                sciezka = urlsplit(self._agent_baza()).path.rstrip("/")
-                if sciezka and sciezka not in urlsplit(cel).path:
-                    # Przekierowanie poza stronę agenta (np. na stronę główną Maca) = polecenie nie dotarło.
-                    raise BladApex("Agent map odesłał Stację gdzie indziej (HTTP %d → %s), polecenie nie dotarło. Sprawdź adres agenta w Kluczach i listę dozwolonych adresów na Macu." % (e.code, cel[:80]), 502)
-                return "Zlecono (agent map odpowiedział HTTP %d). Stan poniżej odświeży się za chwilę." % e.code
+                # 1.7: przekierowanie nie jest potwierdzeniem. Agent potwierdza polecenie stroną z komunikatem (HTTP 200);
+                # przekierowanie oznacza zwykle zły adres albo stronę logowania Maca, więc wynik polecenia jest nieznany.
+                raise BladApex("Agent map odpowiedział przekierowaniem (HTTP %d → %s) zamiast potwierdzenia. Polecenie mogło nie dotrzeć: "
+                               "sprawdź stan poniżej i adres agenta w Kluczach." % (e.code, (e.headers.get("Location") or "?")[:80]), 502)
             if e.code == 403:
                 raise BladApex("Agent map nie wpuszcza Stacji (HTTP 403): Mac musi dopisać adres Stacji do listy dozwolonych.", 502)
             # 18.12: agent podaje powód odmowy w treści strony (<p><b>…</b></p>); bez tego Stacja pokazywała samo „HTTP 409”.
             powod = ""
             try:
-                m = re.search(r"<b>(.*?)</b>", e.read(32 << 10).decode("utf-8", "replace"), flags=re.S)
-                if m:
-                    powod = re.sub(r"\s+", " ", html_unescape(re.sub(r"<[^>]+>", " ", m.group(1)))).strip()[:240]
+                powod = komunikat(e.read(64 << 10).decode("utf-8", "replace"))
             except (OSError, ValueError):
                 pass
-            raise BladApex("Agent map odmówił: %s" % powod if powod else "Agent map: HTTP %d" % e.code, 502)
+            raise BladApex("Agent map odmówił: %s" % powod if powod else "Agent map: HTTP %d" % e.code, 409 if e.code == 409 else 502)
         except (urllib.error.URLError, OSError) as e:
-            raise BladApex("Agent map nie odpowiada (%s)." % str(getattr(e, "reason", e))[:80], 502)
-        t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
-        t = re.sub(r"<[^>]+>", " ", t)
-        t = re.sub(r"\s+", " ", t.replace("&nbsp;", " ").replace("&amp;", "&")).strip()
-        m = re.search(r"(Zlecono[^.]*\.|Profil[^.]*\.)", t)
-        return (m.group(1) if m else t)[:240]
+            raise BladApex("Agent map nie odpowiada (%s). Polecenie nie zostało przyjęte." % str(getattr(e, "reason", e))[:80], 502)
+        if kod != 200:
+            raise BladApex("Agent map odpowiedział HTTP %d bez potwierdzenia polecenia." % kod, 502)
+        if not kom:
+            raise BladApex("Agent map odpowiedział, ale nie potwierdził polecenia (brak komunikatu). Sprawdź stan poniżej.", 502)
+        if tryb == "zlecenie" and not kom.startswith("Zlecono"):
+            raise BladApex("Agent map nie przyjął polecenia: %s" % kom, 502)
+        if tryb == "profil" and not (kom.startswith("Profil") and "zapisany" in kom and "niezapisany" not in kom):
+            raise BladApex("Agent map nie zapisał profilu: %s" % kom, 502)
+        return kom
 
     def mapy_stan(self):
         """Stan agenta (status.json) + opublikowane wydania z publicznego katalogu + zapisany wybór na region."""
-        out = {"wybor": self.mapy_wybor(), "regiony": MAPY_REGIONY, "warstwy": MAPY_WARSTWY, "stacja_mapa": self.mapa_na_stacji()}
+        out = {"wybor": self.mapy_wybor(), "regiony": MAPY_REGIONY, "warstwy": MAPY_WARSTWY, "stacja_mapa": self.mapa_na_stacji(),
+               "sprawdzono": _teraz()}
         try:
-            adres = self._agent_baza() + "/status.json"
-            with urllib.request.urlopen(adres, timeout=15) as f:
-                out["agent"] = json.loads(f.read(256 << 10))
-            if not isinstance(out["agent"], dict) or "status" not in out["agent"]:
+            out["agent"] = self._agent_get("status.json", 15)
+            if "status" not in out["agent"]:
                 out.pop("agent")
                 out["agent_blad"] = "adres agenta map nie zwraca stanu agenta (brak pola status): sprawdź adres w sekcji Klucze, powinien kończyć się na /apex-mapy"
         except BladApex as e:
             out["agent_blad"] = str(e)
-        except (urllib.error.URLError, OSError, ValueError):
-            out["agent_blad"] = "agent map nie odpowiada"
         out["harmonogram"] = self.agent_json("harmonogram.json")
         out["parametry"] = self.agent_json("parametry.json")
         try:
@@ -1174,12 +1340,13 @@ class Apex:
                 k = json.loads(f.read(256 << 10))
             out["opublikowane"] = [{x: m.get(x) for x in ("id", "nazwa", "data", "bytes", "url", "sha256") if x in m or x != "sha256"}
                                    for m in (k.get("mapy") or []) if isinstance(m, dict)]
-        except (urllib.error.URLError, OSError, ValueError):
+        except (urllib.error.URLError, OSError, ValueError, AttributeError):
             out["katalog_blad"] = "nie udało się odczytać katalogu pobierania"
         return out
 
     def mapy_wybor(self):
-        return _wczytaj_json(os.path.join(self.kat, "mapy-wybor.json"), {})
+        w = _wczytaj_json(os.path.join(self.kat, "mapy-wybor.json"), {})
+        return w if isinstance(w, dict) else {}
 
     def mapy_zapisz_profil(self, region, budynki, pola):
         if region not in MAPY_REGIONY:
@@ -1187,12 +1354,17 @@ class Apex:
         if budynki not in ("wyl", "uproszczone", "pelne"):
             raise BladApex("Budynki: wyl, uproszczone albo pelne.")
         znane = {w[0] for w in MAPY_WARSTWY}
+        if pola is not None and not isinstance(pola, list):
+            raise BladApex("Warstwy: lista nazw.")
         wl = sorted({str(x) for x in (pola or []) if str(x) in znane})
-        w = self.mapy_wybor()
-        w[region] = {"budynki": budynki, "pola": wl, "zmieniono": _teraz()}
-        _zapisz_json(os.path.join(self.kat, "mapy-wybor.json"), w)
         f = [("id", region), ("budynki", budynki)] + [(x, "tak") for x in wl]
-        return self._agent_post("/profil", f)
+        odp = self._agent_post("/profil", f, "profil")
+        # 1.7: wybór zapisujemy u siebie dopiero, gdy agent go przyjął; inaczej strona pokazywałaby profil, którego agent nie ma
+        with self.blokada:
+            w = self.mapy_wybor()
+            w[region] = {"budynki": budynki, "pola": wl, "zmieniono": _teraz()}
+            _zapisz_json(os.path.join(self.kat, "mapy-wybor.json"), w)
+        return odp
 
     def mapy_akcja(self, op, region, potwierdzam):
         if op not in ("buduj_wymus", "buduj", "wstrzymaj", "wznow", "publikuj", "ciekawe_teraz", "ciekawe_zatwierdz", "ciekawe_odrzuc"):
@@ -1205,33 +1377,56 @@ class Apex:
         if op == "publikuj":
             if potwierdzam is not True:
                 raise BladApex("Publikacja wymaga potwierdzenia.")
-            powod = self.bramka_publikacji_odmowa()
+            powod, sha = self.bramka_publikacji(region)
             if powod:
                 raise BladApex("Publikacja zablokowana przez bramkę wydania: " + powod, 409)
             f.append(("potwierdzam", "tak"))
-        return self._agent_post("/akcja", f)
+            f.append(("sha256", sha))     # agent może sprawdzić, że publikuje tę samą paczkę, którą dopuściła bramka (starszy agent pole pomija)
+        odp = self._agent_post("/akcja", f, "zlecenie")
+        if op == "publikuj":
+            return "Agent przyjął zlecenie publikacji. To jeszcze nie jest potwierdzenie publikacji: wynik pojawi się w stanie agenta i w katalogu. (%s)" % odp
+        return odp
 
     BRAMKI_BLOKUJACE = ("blad", "fail", "zablokowane")
 
-    def bramka_publikacji_odmowa(self):
-        """Bramka wydania egzekwowana na serwerze (Stacja 1.6): agent podaje w status.json `bramka_publikacji` {dozwolone, powody} i `bramki[]`.
-        Zwraca tekst odmowy albo "" gdy wolno. Nie da się jej ominąć z przeglądarki. Gdy nie można odczytać stanu agenta, nie publikujemy.
-        Agent bez pola bramka_publikacji (starszy) = brak bramki do egzekwowania (zgodność wsteczna)."""
+    def bramka_publikacji(self, region):
+        """Bramka wydania egzekwowana na serwerze, zasada „brak wiarygodnego potwierdzenia = brak zgody” (fail-closed od 1.7).
+        Publikacja przechodzi tylko, gdy świeżo odczytany status.json agenta (bez przekierowań) mówi JAWNIE:
+        status „gotowa_do_publikacji”, ten sam region, bramka_publikacji.dozwolone === true, żadna kontrola z bramki[] w stanie blokującym
+        i paczka z sumą SHA-256. Agent bez pola bramka_publikacji (starszy) nie daje potwierdzenia, więc publikacja ze Stacji jest
+        odmawiana do czasu aktualizacji agenta (kontrakt: stacja/README.md, „Bramka publikacji”). Nie ma obejścia.
+        Zwraca (powód odmowy, "") albo ("", sha256 paczki)."""
         try:
-            with urllib.request.urlopen(self._agent_baza() + "/status.json", timeout=6) as f:
-                g = json.loads(f.read(256 << 10))
-        except (BladApex, urllib.error.URLError, OSError, ValueError):
-            return "nie można odczytać stanu agenta map, więc nie sprawdzę bramki"
-        if not isinstance(g, dict):
-            return "stan agenta map jest nieczytelny"
+            g = self._agent_get("status.json", 15)
+        except BladApex as e:
+            return "nie można odczytać stanu agenta map (%s), więc nie ma potwierdzenia gotowości" % e, ""
+        if g.get("status") != "gotowa_do_publikacji":
+            return "agent nie zgłasza paczki gotowej do publikacji (stan: %s)" % str(g.get("status"))[:40], ""
+        if g.get("region") != region:
+            return "agent ma gotową paczkę innego regionu (%s), nie „%s”" % (str(g.get("region"))[:40], region), ""
         b = g.get("bramka_publikacji")
-        if isinstance(b, dict) and b.get("dozwolone") is not True:
+        if not isinstance(b, dict):
+            return ("agent map nie podaje wyniku bramki publikacji (pole bramka_publikacji). Stacja publikuje tylko po jawnej zgodzie bramki; "
+                    "potrzebna aktualizacja agenta map"), ""
+        if b.get("dozwolone") is not True:
             powody = b.get("powody")
-            return "; ".join(str(x) for x in powody)[:300] if isinstance(powody, list) and powody else "agent nie dopuszcza publikacji"
-        zle = [str(x.get("id")) for x in (g.get("bramki") or []) if isinstance(x, dict) and str(x.get("stan")).lower() in self.BRAMKI_BLOKUJACE]
+            return ("; ".join(str(x) for x in powody)[:300] if isinstance(powody, list) and powody else "agent nie dopuszcza publikacji"), ""
+        bramki = g.get("bramki")
+        if bramki is not None and not isinstance(bramki, list):
+            return "lista kontroli (bramki) w stanie agenta jest nieczytelna", ""
+        zle = [str(x.get("id"))[:40] if isinstance(x, dict) else "?" for x in (bramki or [])
+               if not isinstance(x, dict) or str(x.get("stan")).lower() in self.BRAMKI_BLOKUJACE]
         if zle:
-            return "niezaliczone kontrole: " + ", ".join(zle)
-        return ""
+            return "niezaliczone kontrole: " + ", ".join(zle), ""
+        pk = g.get("paczka")
+        sha = pk.get("sha256") if isinstance(pk, dict) else None
+        if not (isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)):
+            return "agent nie podaje sumy SHA-256 paczki, więc nie wiadomo, co miałoby zostać opublikowane", ""
+        return "", sha
+
+    def bramka_publikacji_odmowa(self, region="polska"):
+        """Zgodność nazwy sprzed 1.7: sam powód odmowy ("" = wolno)."""
+        return self.bramka_publikacji(region)[0]
 
     POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij", "podpisz", "budowa_zatrzymaj", "budowa_wznow")
 
@@ -1255,10 +1450,8 @@ class Apex:
     def agent_json(self, nazwa):
         """GET <agent>/<nazwa> jako JSON albo None (stary agent bez nowego API odpowie 404: widok się wtedy chowa)."""
         try:
-            with urllib.request.urlopen(self._agent_baza() + "/" + nazwa, timeout=6) as f:
-                d = json.loads(f.read(512 << 10))
-            return d if isinstance(d, dict) else None
-        except (BladApex, urllib.error.URLError, OSError, ValueError):
+            return self._agent_get(nazwa, 6, 512 << 10)
+        except BladApex:
             return None
 
     # ---- stan usług
@@ -1279,6 +1472,314 @@ class Apex:
         out["here"] = bool(self.ust().get("hereKey"))
         return out
 
+    # ---- diagnostyka (1.7): jeden model stanu wszystkich usług, z którymi Stacja współpracuje
+    DIAG_PAMIEC_S = 15          # tyle sekund wynik jest podawany z pamięci (strona odpytuje co 20 s; nie zalewamy usług kontrolami)
+    DIAG_LIMIT_S = 9            # kontrola, która nie zdąży, dostaje UNKNOWN (nie blokuje strony)
+    TABLET_TERAZ_S = 600        # tablet „połączony teraz”, gdy pytał w ostatnich 10 minutach
+
+    def diagnostyka(self, swieza=False):
+        """Lista usług w jednym kształcie: id, nazwa, status (OK / DEGRADED / ERROR / UNKNOWN / DISABLED), zrodlo (skąd wiadomo),
+        sprawdzono (kiedy wykonano kontrolę), wiek_s (wiek danych, na których opiera się status), komunikat, dostepna (czy usługa
+        w ogóle odpowiada: true / false / null gdy nie dotyczy albo nie wiadomo), blad (tekst błędu albo null).
+        Zasady: brak odpowiedzi nigdy nie jest OK; sam fakt, że port odpowiada, nie jest OK (wtedy UNKNOWN albo DEGRADED);
+        stary odczyt nie udaje bieżącego (wiek_s); usługa nieskonfigurowana to DISABLED, nie błąd."""
+        with self.blokada_diag:
+            if not swieza and self._diag[1] is not None and time.time() - self._diag[0] < self.DIAG_PAMIEC_S:
+                return dict(self._diag[1], z_pamieci=True, wiek_s=int(time.time() - self._diag[0]))
+            kontrole = [("stacja", "Stacja (ten serwer)", self._d_stacja), ("aktualizator", "Aktualizator Stacji", self._d_aktualizator),
+                        ("tablet", "Tablet z aplikacją Apex", self._d_tablet), ("agent_map", "Agent map (Mac)", self._d_agent),
+                        ("katalog", "Katalog pobierania (GitHub)", self._d_katalog), ("mapa_stacja", "Mapa na Stacji", self._d_mapa_stacja),
+                        ("mapy_koledzy", "Serwer map i kodów dla kolegów", self._d_serwer_map), ("koledzy", "Klucze kolegów", self._d_koledzy),
+                        ("ekipa", "Serwis Ekipy", self._d_ekipa), ("dodatek", "Dodatek tras w Home Assistant", self._d_dodatek),
+                        ("silnik_map", "Silnik map (paczka w domu)", self._d_silnik),
+                        ("korki_tomtom", "Korki TomTom", lambda: self._d_klucz("tomtomKey", "korki TomTom")),
+                        ("korki_here", "Korki HERE", lambda: self._d_klucz("hereKey", "korki HERE")),
+                        ("paliwo_google", "Ceny paliw (Google Places)", self._d_places)]
+            wyniki = {}
+            wspolne = {}          # wyniki dzielone między kontrolami jednego przebiegu (katalog)
+
+            def jedna(ident, f):
+                t0 = time.time()
+                try:
+                    w = f() if ident != "katalog" and ident != "mapa_stacja" else f(wspolne)
+                except BladApex as e:
+                    w = {"status": "ERROR", "komunikat": str(e), "blad": str(e)}
+                except Exception as e:      # noqa: BLE001 – błąd kontroli to brak wiedzy o usłudze, nie awaria strony
+                    w = {"status": "UNKNOWN", "komunikat": "kontrola nie powiodła się (%s)" % type(e).__name__, "blad": type(e).__name__}
+                w["trwalo_ms"] = int((time.time() - t0) * 1000)
+                wyniki[ident] = w
+
+            watki = []
+            for ident, _, f in kontrole:
+                if ident == "mapa_stacja":
+                    continue                      # liczona po katalogu, w tym samym wątku
+                if ident == "katalog":
+                    def obie(f=f):
+                        jedna("katalog", f)
+                        jedna("mapa_stacja", self._d_mapa_stacja)
+                    t = threading.Thread(target=obie, daemon=True)
+                else:
+                    t = threading.Thread(target=jedna, args=(ident, f), daemon=True)
+                t.start()
+                watki.append(t)
+            koniec = time.time() + self.DIAG_LIMIT_S
+            for t in watki:
+                t.join(max(0.0, koniec - time.time()))
+            teraz = _teraz()
+            uslugi = []
+            for ident, nazwa, _ in kontrole:
+                w = dict(wyniki.get(ident) or {"status": "UNKNOWN", "blad": "limit czasu",
+                                               "komunikat": "kontrola nie zdążyła w %d s; stan nieznany" % self.DIAG_LIMIT_S})
+                if w.get("status") not in ("OK", "DEGRADED", "ERROR", "UNKNOWN", "DISABLED"):
+                    w["status"] = "UNKNOWN"
+                uslugi.append({"id": ident, "nazwa": nazwa, "status": w["status"], "zrodlo": w.get("zrodlo") or "", "sprawdzono": teraz,
+                               "wiek_s": w.get("wiek_s", 0), "komunikat": str(w.get("komunikat") or "")[:300],
+                               "dostepna": w.get("dostepna"), "blad": (str(w["blad"])[:300] if w.get("blad") else None),
+                               "trwalo_ms": w.get("trwalo_ms")})
+            podsumowanie = {k: sum(1 for u in uslugi if u["status"] == k) for k in ("OK", "DEGRADED", "ERROR", "UNKNOWN", "DISABLED")}
+            wynik = {"sprawdzono": teraz, "uslugi": uslugi, "podsumowanie": podsumowanie, "z_pamieci": False, "wiek_s": 0}
+            self._diag = (time.time(), wynik)
+            return wynik
+
+    @staticmethod
+    def _ile_temu(s):
+        s = int(max(0, s))
+        if s < 120:
+            return "%d s temu" % s
+        if s < 2 * 3600:
+            return "%d min temu" % (s // 60)
+        if s < 2 * 86400:
+            return "%d h temu" % (s // 3600)
+        return "%d dni temu" % (s // 86400)
+
+    @staticmethod
+    def _wiek_tekstu(ts):
+        """Wiek znacznika „RRRR-MM-DD GG:MM[:SS]” w sekundach albo None."""
+        for wzor in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S"):
+            try:
+                return max(0, int(time.time() - time.mktime(time.strptime(str(ts)[:19], wzor))))
+            except (ValueError, OverflowError):
+                continue
+        return None
+
+    def _d_stacja(self):
+        z = "dysk i pliki danych Stacji"
+        try:
+            wolne = shutil.disk_usage(self.kat).free
+        except OSError as e:
+            return {"status": "ERROR", "zrodlo": z, "komunikat": "nie można odczytać stanu dysku danych", "blad": e.strerror, "dostepna": True}
+        self.ust()                                  # uszkodzone ustawienia bez kopii = BladApex = ERROR z opisem
+        self._koledzy_czytaj()
+        mb = wolne >> 20
+        if mb < 300:
+            return {"status": "ERROR", "zrodlo": z, "dostepna": True, "blad": "brak miejsca",
+                    "komunikat": "prawie brak miejsca na dysku (%d MB): zapisy i pobieranie mapy mogą się nie udać" % mb}
+        if ODTWORZONE:
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True,
+                    "komunikat": "plik %s był uszkodzony i został odtworzony z kopii (%s); sprawdź ustawienia" % (
+                        ", ".join(sorted(ODTWORZONE)), max(ODTWORZONE.values()))}
+        if mb < 2048:
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "komunikat": "mało miejsca na dysku: %d MB (nowa mapa się nie zmieści)" % mb}
+        return {"status": "OK", "zrodlo": z, "dostepna": True, "komunikat": "wersja %s, wolne %.1f GB" % (WERSJA_STACJI or "?", wolne / 1e9)}
+
+    def _d_aktualizator(self):
+        z = "znaczniki aktualizatora (systemd)"
+        if AKTUALIZACJA is None:
+            return {"status": "UNKNOWN", "zrodlo": z, "komunikat": "brak danych o aktualizatorze"}
+        a = AKTUALIZACJA()
+        wiek = self._wiek_tekstu(a.get("sprawdzono")) if a.get("sprawdzono") else None
+        if a.get("stoi"):
+            return {"status": "ERROR", "zrodlo": z, "komunikat": str(a["stoi"]), "blad": str(a["stoi"]), "wiek_s": wiek or 0, "dostepna": False}
+        if not a.get("sprawdzono"):
+            return {"status": "UNKNOWN", "zrodlo": z, "komunikat": "aktualizator jeszcze nie sprawdzał repozytorium"}
+        if not a.get("przycisk"):
+            return {"status": "DEGRADED", "zrodlo": z, "wiek_s": wiek or 0, "dostepna": True,
+                    "komunikat": "sprawdza co godzinę (ostatnio %s), ale brak jednostki przycisku „Zaktualizuj teraz”" % a["sprawdzono"]}
+        return {"status": "OK", "zrodlo": z, "wiek_s": wiek or 0, "dostepna": True, "komunikat": "ostatnie sprawdzenie %s" % a["sprawdzono"]}
+
+    def _d_tablet(self):
+        z = "ostatnie żądanie aplikacji (kontakt.json)"
+        if not self.klucz_app():
+            return {"status": "DISABLED", "zrodlo": z, "komunikat": "brak klucza aplikacji: tablet dostaje odmowę (401)"}
+        k = self.kontakt
+        if not isinstance(k, dict) or not k.get("ts"):
+            return {"status": "UNKNOWN", "zrodlo": z, "komunikat": "tablet jeszcze się nie połączył"}
+        wiek = self._wiek_tekstu(k["ts"])
+        opis = "%s%s" % (k.get("ip") or "?", (", Apex " + str(k["wersja"])) if k.get("wersja") else "")
+        if wiek is not None and wiek <= self.TABLET_TERAZ_S:
+            return {"status": "OK", "zrodlo": z, "wiek_s": wiek, "dostepna": True, "komunikat": "łączy się teraz (%s; %s)" % (self._ile_temu(wiek), opis)}
+        return {"status": "UNKNOWN", "zrodlo": z, "wiek_s": wiek or 0, "dostepna": None,
+                "komunikat": "ostatni kontakt %s (%s; %s). Tablet bywa wyłączony albo poza domem, więc brak kontaktu nie jest błędem" % (
+                    k["ts"], self._ile_temu(wiek) if wiek is not None else "?", opis)}
+
+    def _d_agent(self):
+        z = "status.json agenta map"
+        try:
+            g = self._agent_get("status.json", 6)
+        except BladApex as e:
+            odp = "nie odpowiada" not in str(e)
+            return {"status": "ERROR", "zrodlo": z, "komunikat": str(e), "blad": str(e), "dostepna": odp}
+        st = g.get("status")
+        if not isinstance(st, str):
+            return {"status": "ERROR", "zrodlo": z, "dostepna": True, "blad": "brak pola status",
+                    "komunikat": "adres odpowiada, ale to nie jest stan agenta map (brak pola status)"}
+        wiek = self._wiek_tekstu(g.get("zmieniono")) if g.get("zmieniono") else None
+        od = (", ostatnia zmiana stanu %s" % self._ile_temu(wiek)) if wiek is not None else ""
+        if st == "blad":
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "wiek_s": wiek or 0, "blad": str(g.get("blad") or "")[:200] or None,
+                    "komunikat": "agent odpowiada; ostatnia operacja zakończyła się błędem: %s" % (str(g.get("blad") or "bez opisu")[:160])}
+        if st in ("buduje", "publikuje") and wiek is not None and wiek > 12 * 3600:
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "wiek_s": wiek,
+                    "komunikat": "agent zgłasza „%s”, ale stan nie zmienił się od %s: sprawdź, czy praca nie stanęła" % (st, self._ile_temu(wiek))}
+        return {"status": "OK", "zrodlo": z, "dostepna": True, "wiek_s": wiek or 0, "komunikat": "odpowiada, stan: %s%s" % (st[:40], od)}
+
+    def _d_katalog(self, wspolne):
+        z = "katalog.json (apex-pobieranie)"
+        try:
+            k = self._katalog()
+        except BladApex as e:
+            wspolne["katalog"] = None
+            return {"status": "ERROR", "zrodlo": z, "komunikat": "katalog pobierania nie odpowiada (internet albo GitHub)", "blad": str(e), "dostepna": False}
+        wspolne["katalog"] = k
+        mapy = [m for m in (k.get("mapy") or []) if isinstance(m, dict)] if isinstance(k.get("mapy"), list) else None
+        if not mapy:
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "komunikat": "katalog odpowiada, ale nie ma w nim żadnej mapy"}
+        pl = next((m for m in mapy if m.get("id") == "polska"), None)
+        return {"status": "OK", "zrodlo": z, "dostepna": True,
+                "komunikat": "map w katalogu: %d%s" % (len(mapy), (", Polska z %s" % pl.get("data")) if pl and pl.get("data") else "")}
+
+    def _d_mapa_stacja(self, wspolne):
+        z = "plik map.zip na Stacji i katalog"
+        o = self.mapa_oferta()
+        pb = dict(self.pobieranie)
+        if pb.get("stan") == "pobieram" and self.blokada_mapy.locked():
+            proc = int(100 * (pb.get("pobrano") or 0) / pb["bytes"]) if pb.get("bytes") else 0
+            return {"status": "OK" if o else "DEGRADED", "zrodlo": z, "dostepna": bool(o),
+                    "komunikat": "trwa pobieranie nowej mapy (%d%%)%s" % (proc, "; dotychczasowa nadal jest podawana" if o else "; tablet nie ma jeszcze czego pobrać")}
+        if not o:
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": False, "blad": pb.get("blad"),
+                    "komunikat": "brak mapy na Stacji: tablet w domu jej stąd nie pobierze%s" % ((". Ostatni błąd: " + str(pb["blad"])) if pb.get("blad") else "")}
+        opis = "%s %s" % (o.get("region") or "", o.get("built") or "")
+        k = wspolne.get("katalog")
+        wpis = next((m for m in (k.get("mapy") or []) if isinstance(m, dict) and m.get("id") == "polska"), None) if isinstance(k, dict) else None
+        if pb.get("stan") == "blad":
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "blad": pb.get("blad"),
+                    "komunikat": "podawana jest mapa %s; ostatnie pobieranie nowej nie powiodło się: %s" % (opis.strip(), pb.get("blad") or "?")}
+        if not wpis:
+            return {"status": "UNKNOWN", "zrodlo": z, "dostepna": True,
+                    "komunikat": "mapa %s jest podawana; nie wiem, czy jest najnowsza (katalog nie odpowiada albo nie ma w nim Polski)" % opis.strip()}
+        if wpis.get("sha256") == o.get("sha256"):
+            return {"status": "OK", "zrodlo": z, "dostepna": True, "komunikat": "%s, zgodna z katalogiem" % opis.strip()}
+        return {"status": "DEGRADED", "zrodlo": z, "dostepna": True,
+                "komunikat": "na Stacji %s, w katalogu jest inna (%s)%s" % (opis.strip(), wpis.get("data") or "?",
+                                                                          "" if self.ust().get("mapaAuto", True) is not False else "; automatyczne pobieranie jest wyłączone")}
+
+    def _d_serwer_map(self):
+        z = "połączenie z portem serwera map"
+        if not SERWER_MAP:
+            return {"status": "DISABLED", "zrodlo": z, "komunikat": "serwer map dla kolegów nie jest uruchomiony"}
+        import socket
+        adres = SERWER_MAP[0] if SERWER_MAP[0] not in ("0.0.0.0", "") else "127.0.0.1"
+        try:
+            with socket.create_connection((adres, SERWER_MAP[1]), timeout=2):
+                pass
+        except OSError as e:
+            return {"status": "ERROR", "zrodlo": z, "dostepna": False, "blad": e.strerror or "brak połączenia",
+                    "komunikat": "port %d nie przyjmuje połączeń: koledzy nie wymienią kodu ani nie pobiorą mapy" % SERWER_MAP[1]}
+        return {"status": "OK", "zrodlo": z, "dostepna": True,
+                "komunikat": "port %d przyjmuje połączenia%s" % (SERWER_MAP[1], "" if self.ust().get("mapyUrlZew") else "; mapy idą z GitHuba, tędy tylko kody")}
+
+    def _d_koledzy(self):
+        z = "koledzy.json"
+        with self.blokada_kolegow:
+            lista = self._koledzy_czytaj()
+        aktywni = sum(1 for k in lista if k.get("hash") and not k.get("odwolany"))
+        czeka = sum(1 for k in lista if k.get("dodatek_odwolanie_oczekuje"))
+        wspolny = sum(1 for k in lista if k.get("hash") and not k.get("odwolany") and not k.get("dodatek") and not k.get("dodatek_odwolany"))
+        if czeka:
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True,
+                    "komunikat": "odwołań kluczy tras, które nie dotarły jeszcze do dodatku: %d (Stacja ponawia co minutę)" % czeka}
+        return {"status": "OK", "zrodlo": z, "dostepna": True,
+                "komunikat": "aktywnych kolegów: %d%s" % (aktywni, (", w tym ze starym wspólnym kluczem tras: %d" % wspolny) if wspolny else "")}
+
+    def _d_ekipa(self):
+        z = "zapytanie do serwisu Ekipy"
+        if self.ust().get("ekipaAdmin"):
+            try:
+                _, t = self.ekipa("/v1/uwagi")
+                n = len(json.loads(t).get("uwagi") or [])
+            except BladApex as e:
+                return {"status": "DEGRADED" if e.kod == 409 else "ERROR", "zrodlo": z, "komunikat": str(e), "blad": str(e), "dostepna": e.kod == 409}
+            except (ValueError, AttributeError):
+                return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "blad": "zła odpowiedź",
+                        "komunikat": "serwis odpowiada, ale lista uwag ma nieoczekiwany kształt"}
+            return {"status": "OK", "zrodlo": z, "dostepna": True, "komunikat": "odpowiada i przyjmuje klucz administratora (uwag: %d)" % n}
+        import socket
+        host = EKIPA_URL.split("//")[-1].split("/")[0]
+        try:
+            with socket.create_connection((host.split(":")[0], int(host.split(":")[1]) if ":" in host else 80), timeout=3):
+                pass
+        except (OSError, ValueError) as e:
+            return {"status": "ERROR", "zrodlo": "połączenie z portem Ekipy", "dostepna": False, "blad": getattr(e, "strerror", None) or "brak połączenia",
+                    "komunikat": "serwis Ekipy nie przyjmuje połączeń"}
+        return {"status": "UNKNOWN", "zrodlo": "połączenie z portem Ekipy", "dostepna": True,
+                "komunikat": "port odpowiada, ale bez klucza administratora (sekcja Klucze) nie sprawdzę, czy serwis działa poprawnie"}
+
+    def _d_dodatek(self):
+        z = "zapytanie do dodatku (apex-para)"
+        u = self.ust()
+        adres, klucz = (u.get("dodatekUrl") or "").rstrip("/"), u.get("dodatekKlucz") or ""
+        if not adres or not klucz:
+            return {"status": "DISABLED", "zrodlo": z, "komunikat": "adres albo klucz dodatku nie są ustawione (trasy online dla kolegów wyłączone)"}
+        r = urllib.request.Request(adres + "/api/nav/apex-para", headers={"X-Klucz": klucz})
+        try:
+            with urllib.request.build_opener(_BezPrzekierowan).open(r, timeout=5) as f:
+                d = json.loads(f.read(65536))
+            if not isinstance(d, dict):
+                raise ValueError
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "blad": "HTTP 401", "komunikat": "dodatek odpowiada, ale odrzuca klucz ekranu"}
+            return {"status": "ERROR", "zrodlo": z, "dostepna": True, "blad": "HTTP %d" % e.code,
+                    "komunikat": "dodatek odpowiada błędem HTTP %d%s" % (e.code, " (za stara wersja?)" if e.code == 404 else "")}
+        except (urllib.error.URLError, OSError):
+            return {"status": "ERROR", "zrodlo": z, "dostepna": False, "blad": "brak odpowiedzi", "komunikat": "dodatek nie odpowiada pod adresem w domu"}
+        except ValueError:
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "blad": "zła odpowiedź", "komunikat": "dodatek odpowiada, ale nie JSON-em"}
+        return {"status": "OK", "zrodlo": z, "dostepna": True, "komunikat": "odpowiada i przyjmuje klucz ekranu"}
+
+    def _d_silnik(self):
+        z = "manifest paczki w silniku map"
+        m = self.mapa()
+        if not m.get("ustawiona"):
+            return {"status": "DISABLED", "zrodlo": z, "komunikat": "adres silnika map nie jest ustawiony"}
+        if m.get("ok"):
+            if not (isinstance(m.get("sha256"), str) and isinstance(m.get("bytes"), int)):
+                return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "komunikat": "silnik odpowiada, ale manifest paczki jest niepełny"}
+            return {"status": "OK", "zrodlo": z, "dostepna": True, "komunikat": "podaje paczkę z %s (%d MB)" % (m.get("built") or "?", m["bytes"] >> 20)}
+        if "HTTP" in str(m.get("blad")):
+            return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "blad": m.get("blad"), "komunikat": "silnik odpowiada, ale %s" % m.get("blad")}
+        return {"status": "ERROR", "zrodlo": z, "dostepna": False, "blad": m.get("blad"), "komunikat": str(m.get("blad"))}
+
+    def _d_klucz(self, pole, co):
+        z = "ustawienia Stacji"
+        if not self.ust().get(pole):
+            return {"status": "DISABLED", "zrodlo": z, "komunikat": "brak klucza: %s wyłączone" % co}
+        return {"status": "UNKNOWN", "zrodlo": z,
+                "komunikat": "klucz jest ustawiony; jego poprawności Stacja nie sprawdza (każde zapytanie zużywa limit dostawcy)"}
+
+    def _d_places(self):
+        z = "ustawienia Stacji i dobowy licznik zapytań"
+        u = self.ust()
+        if not u.get("googlePlacesKey"):
+            return {"status": "DISABLED", "zrodlo": z, "komunikat": "brak klucza Google Places: ceny paliw wyłączone"}
+        n, limit = self.places_licznik(), int(u.get("placesLimitDobowy") or 200)
+        if n >= limit:
+            return {"status": "DEGRADED", "zrodlo": z, "komunikat": "dobowy limit zapytań wyczerpany (%d z %d): ceny paliw wrócą jutro" % (n, limit)}
+        return {"status": "UNKNOWN", "zrodlo": z,
+                "komunikat": "klucz jest ustawiony, dziś %d z %d zapytań; poprawności klucza Stacja nie sprawdza bez zapytania" % (n, limit)}
+
+
     # ---- kontakt tabletu
     def odnotuj_kontakt(self, h, ip):
         m = re.match(r"Apex/(\S+)", h.headers.get("User-Agent") or "")
@@ -1291,7 +1792,16 @@ class Apex:
             _zapisz_json(os.path.join(self.kat, "kontakt.json"), self.kontakt)
 
 
+class _BezPrzekierowan(urllib.request.HTTPRedirectHandler):
+    """Otwieracz, który nie podąża za przekierowaniami (3xx wraca jako HTTPError)."""
+    def redirect_request(self, *a, **k):
+        return None
+
+
 KATALOG_URL = "https://raw.githubusercontent.com/pbnz7nrwm4-hub/apex-pobieranie/main/katalog.json"
+WERSJA_STACJI = None      # ustawia stacja.py (diagnostyka)
+AKTUALIZACJA = None       # funkcja stanu aktualizatora z stacja.py
+SERWER_MAP = None         # (adres, port) serwera map dla kolegów po starcie
 AGENT_DOMYSLNY = "http://192.168.1.31:8091/apex-mapy"      # agent map na Macu Studio (ta sama strona, do której prowadzi przycisk „Budowa map (Mac)”)
 MAPY_REGIONY = ["polska"]
 # (pole formularza agenta, nazwa, grupa, czy agent już je obsługuje). Pola „nowe” to propozycja nazw dla buildera Maca
@@ -1349,14 +1859,36 @@ def otworz(katalog):
 
 # ---------------------------------------------------------------- HTTP
 
+CSP_STRONY = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+              "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'")
+
+
+def naglowki_bezp(h, strona=False):
+    """Nagłówki każdej odpowiedzi: przeglądarka nie zgaduje typu i nie wysyła adresu Stacji dalej; strona panelu nie ładuje niczego spoza Stacji."""
+    h.send_header("X-Content-Type-Options", "nosniff")
+    h.send_header("Referrer-Policy", "no-referrer")
+    if strona:
+        h.send_header("Content-Security-Policy", CSP_STRONY)
+
+
 def _json(h, kod, d):
     t = json.dumps(d, ensure_ascii=False).encode()
     h.send_response(kod)
     h.send_header("Content-Type", "application/json; charset=utf-8")
     h.send_header("Content-Length", str(len(t)))
     h.send_header("Cache-Control", "no-store")
+    naglowki_bezp(h)
     h.end_headers()
     h.wfile.write(t)
+
+
+def obce_pochodzenie(h):
+    """Żądanie zmieniające stan wysłane przez inną stronę WWW otwartą w przeglądarce operatora (CSRF): przeglądarka dopisuje wtedy
+    nagłówek Origin z adresem tamtej strony. Aplikacja na tablecie i narzędzia bez przeglądarki nagłówka Origin nie wysyłają."""
+    o = (h.headers.get("Origin") or "").strip()
+    if not o:
+        return False
+    return o == "null" or urlsplit(o).netloc.lower() != (h.headers.get("Host") or "").strip().lower()
 
 
 def _ip(h):
@@ -1406,7 +1938,11 @@ def _plik(h, sciezka, typ, meta_bajty, nazwa=None):
         h.send_header("Content-Range", "bytes %d-%d/%d" % (od, do, rozm))
     if nazwa:
         h.send_header("Content-Disposition", 'attachment; filename="%s"' % nazwa)
+    naglowki_bezp(h)
     h.end_headers()
+    duzy = A is not None and dl > (32 << 20)     # mapa albo APK: aktualizator nie restartuje Stacji w trakcie wysyłki
+    if duzy:
+        A._transfer(1)
     try:
         with open(sciezka, "rb") as f:
             f.seek(od)
@@ -1419,6 +1955,9 @@ def _plik(h, sciezka, typ, meta_bajty, nazwa=None):
                 zostalo -= len(b)
     except (BrokenPipeError, ConnectionResetError):
         pass
+    finally:
+        if duzy:
+            A._transfer(-1)
 
 
 class _Licznik:
@@ -1457,10 +1996,13 @@ class _MapyH(BaseHTTPRequestHandler):
             return _json(self, 404, {"blad": "nie ma"})
         try:
             n = _dl(self)
-            d = json.loads(self.rfile.read(min(n, 2048)) or b"{}")
+            if n > 2048:
+                self.close_connection = True
+                return _json(self, 413, {"blad": "za duze"})
+            d = json.loads(self.rfile.read(n) or b"{}")
             if not isinstance(d, dict):
                 raise ValueError
-        except (ValueError, OSError, BladApex):
+        except (ValueError, OSError, BladApex, RecursionError):
             return _json(self, 400, {"blad": "zle dane"})
         try:
             return _json(self, 200, dict(A.kolega_wymien_kod(d.get("kod")), ok=True))
@@ -1468,6 +2010,14 @@ class _MapyH(BaseHTTPRequestHandler):
             return _json(self, e.kod, {"ok": False, "blad": str(e)})
 
     def do_GET(self):
+        try:
+            return self._get()
+        except BladApex as e:
+            return _json(self, e.kod if e.kod >= 500 else 503, {"blad": "serwer map chwilowo niedostępny"})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _get(self):
         path = urlsplit(self.path).path
         if A is None or path not in ("/m/manifest.json", "/m/map.zip"):
             return _json(self, 404, {"blad": "nie ma"})
@@ -1501,6 +2051,8 @@ def uruchom_mapy(port=None, adres=None):
     if not port:
         return None
     srv = ThreadingHTTPServer((adres or os.environ.get("STACJA_MAPY_ADRES", "127.0.0.1"), port), _MapyH)
+    global SERWER_MAP
+    SERWER_MAP = srv.server_address[:2]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -1518,13 +2070,38 @@ def obsluz(h, metoda):
     if not _lan(h):
         _json(h, 403, {"blad": "tylko sieć domowa"})
         return True
+    if metoda != "GET" and not app and obce_pochodzenie(h):
+        _json(h, 403, {"ok": False, "blad": "Żądanie z innej strony WWW zostało odrzucone."})
+        return True
     try:
         (_app if app else _gui)(h, metoda, path, parse_qs(u.query))
     except BladApex as e:
-        _json(h, e.kod, {"ok": False, "blad": str(e)})
+        _odpowiedz_bledem(h, e.kod, str(e))
     except (BrokenPipeError, ConnectionResetError):
         pass
+    except Exception as e:      # noqa: BLE001 – nieprzewidziany błąd nie zrywa połączenia i nie pokazuje szczegółów na zewnątrz
+        blad_wewnetrzny(h, e)
     return True
+
+
+def _odpowiedz_bledem(h, kod, tekst):
+    try:
+        _json(h, kod, {"ok": False, "blad": tekst})
+    except (OSError, ValueError):
+        pass
+
+
+def blad_wewnetrzny(h, e):
+    """Do dziennika usługi trafia typ wyjątku i miejsce w kodzie (bez treści wyjątku i bez danych żądania: mogłyby zawierać klucze).
+    Klient dostaje 500 z ogólnym zdaniem; brak miejsca na dysku jest nazwany wprost."""
+    try:
+        gdzie = "".join(traceback.format_tb(e.__traceback__)[-3:])
+        print("Stacja: błąd wewnętrzny %s przy %s %s\n%s" % (type(e).__name__, h.command, urlsplit(h.path).path[:80], gdzie), file=sys.stderr, flush=True)
+    except Exception:      # noqa: BLE001
+        pass
+    if isinstance(e, OSError) and e.errno == 28:
+        return _odpowiedz_bledem(h, 507, "Brak miejsca na dysku Stacji. Operacja nie została wykonana.")
+    _odpowiedz_bledem(h, 500, "Błąd wewnętrzny Stacji. Operacja nie została wykonana (szczegóły w dzienniku usługi stacja).")
 
 
 def _app(h, metoda, path, q):
@@ -1667,11 +2244,31 @@ def _wsp(q):
 
 
 def _cialo(h, limit=65536):
+    """Ciało żądania jako obiekt JSON. Puste = {}. Za duże = 413, urwane, niepoprawny JSON albo nie obiekt = 400
+    (wcześniej zły JSON był po cichu traktowany jak puste żądanie)."""
     n = _dl(h)
-    try:
-        return json.loads(h.rfile.read(min(n, limit)) or b"{}") if n else {}
-    except ValueError:
+    if n > limit:
+        h.close_connection = True
+        raise BladApex("Żądanie jest za duże.", 413)
+    if not n:
         return {}
+    dane = h.rfile.read(n)
+    if len(dane) != n:
+        raise BladApex("Żądanie urwane w trakcie wysyłania.")
+    try:
+        d = json.loads(dane)
+    except (ValueError, RecursionError):
+        raise BladApex("Żądanie nie jest poprawnym JSON-em.")
+    if not isinstance(d, dict):
+        raise BladApex("Żądanie musi być obiektem JSON.")
+    return d
+
+
+def _calkowita(d, klucz):
+    v = d.get(klucz)
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise BladApex("Pole „%s” musi być liczbą całkowitą." % klucz)
+    return v
 
 
 def _gui(h, metoda, path, q):
@@ -1686,6 +2283,9 @@ def _gui(h, metoda, path, q):
         pin = str(_cialo(h).get("pin") or "")
         A.ustaw_pin(pin)
         return _json(h, 200, {"ok": True, "sesja": A.zaloguj(pin, ip)})
+    if metoda == "POST" and r == "/wyloguj":
+        A.wyloguj(h)
+        return _json(h, 200, {"ok": True})
     # podgląd mapy: dane mapy nie są tajne, sieć domowa wystarcza (MapLibre pobiera kafle bez nagłówka sesji)
     if metoda == "GET" and r.startswith("/podglad/"):
         return _podglad(h, r[len("/podglad/"):], q)
@@ -1720,6 +2320,8 @@ def _gui(h, metoda, path, q):
         return _json(h, 200, {"uwagi": A.uwagi()})
     if metoda == "GET" and r == "/uslugi":
         return _json(h, 200, A.stan_uslug())
+    if metoda == "GET" and r == "/diagnostyka":
+        return _json(h, 200, A.diagnostyka(swieza=(q.get("teraz") or [""])[0] == "1"))
     if metoda == "GET" and r == "/ustawienia-app":
         return _json(h, 200, {"ustawienia": A.ustawienia_app()})
     if metoda == "POST" and r == "/ustawienia-app":
@@ -1784,7 +2386,7 @@ def _gui(h, metoda, path, q):
         return _json(h, 200, {"ok": True})
     if metoda == "POST" and r == "/pin":
         d = _cialo(h)
-        A.ustaw_pin(str(d.get("pin") or ""))
+        A.ustaw_pin(str(d.get("pin") or ""), str(d.get("stary") or ""), h.headers.get("X-Sesja"))
         return _json(h, 200, {"ok": True})
     if metoda == "POST" and r == "/wgraj":
         if not A.ust().get("apkAktywne"):
@@ -1794,128 +2396,142 @@ def _gui(h, metoda, path, q):
                 return int(q.get(k, [""])[0])
             except ValueError:
                 return None
-        meta = A.przyjmij(h, liczba("vc"), (q.get("vn", [""])[0] or "").strip()[:40], q.get("wymus", ["0"])[0] == "1")
+        A._transfer(1)
+        try:
+            meta = A.przyjmij(h, liczba("vc"), (q.get("vn", [""])[0] or "").strip()[:40], q.get("wymus", ["0"])[0] == "1")
+        finally:
+            A._transfer(-1)
         return _json(h, 200, {"ok": True, "wersja": meta})
     if metoda == "POST" and r == "/biezaca":
-        A.ustaw_biezaca(int(_cialo(h).get("versionCode", -1)))
+        A.ustaw_biezaca(_calkowita(_cialo(h), "versionCode"))
         return _json(h, 200, {"ok": True})
     if metoda == "POST" and r == "/usun":
         d = _cialo(h)
         if d.get("potwierdz") is not True:
             raise BladApex("Brak potwierdzenia usunięcia.")
-        A.usun(int(d.get("versionCode", -1)), d.get("wymus") is True)
+        A.usun(_calkowita(d, "versionCode"), d.get("wymus") is True)
         return _json(h, 200, {"ok": True})
     if metoda == "POST" and r == "/z-dodatku":
         return _json(h, 200, dict({"ok": True}, **A.z_dodatku()))
     if metoda == "POST" and r == "/ustawienia":
-        d = _cialo(h)
-        u = A.ust()
-        if "tomtomKey" in d:
-            t = str(d["tomtomKey"]).strip()
-            if len(t) > 200 or re.search(r"\s", t):
-                raise BladApex("Klucz TomTom wygląda źle (spacje albo za długi).")
-            u["tomtomKey"] = t
-        if "hereKey" in d:
-            t = str(d["hereKey"]).strip()
-            if len(t) > 200 or re.search(r"\s", t):
-                raise BladApex("Klucz HERE wygląda źle (spacje albo za długi).")
-            u["hereKey"] = t
-        if "kluczApp" in d:
-            k = str(d["kluczApp"]).strip()
-            if k == "generuj":
-                k = secrets.token_urlsafe(24)
-            if len(k) < 12 or len(k) > 200 or re.search(r"\s", k):
-                raise BladApex("Klucz aplikacji: min. 12 znaków, bez spacji.")
-            u["kluczApp"] = k
-        if "ekipaAdmin" in d:
-            e = str(d["ekipaAdmin"]).strip()
-            if len(e) > 200 or re.search(r"\s", e):
-                raise BladApex("Klucz Ekipy wygląda źle (spacje albo za długi).")
-            u["ekipaAdmin"] = e
-        if "googlePlacesKey" in d:
-            g = str(d["googlePlacesKey"]).strip()
-            if len(g) > 200 or re.search(r"\s", g):
-                raise BladApex("Klucz Google Places wygląda źle (spacje albo za długi).")
-            u["googlePlacesKey"] = g
-        if "placesLimitDobowy" in d:
-            try:
-                n = int(d["placesLimitDobowy"])
-            except (TypeError, ValueError):
-                raise BladApex("Limit dobowy: liczba.")
-            if not 1 <= n <= 5000:
-                raise BladApex("Limit dobowy: 1–5000.")
-            u["placesLimitDobowy"] = n
-        if "dodatekUrl" in d:
-            a = str(d["dodatekUrl"]).strip().rstrip("/")
-            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
-                raise BladApex("Adres dodatku HA: http://adres:port (bez ścieżki i hasła).")
-            u["dodatekUrl"] = a
-        # Adresy z internetu (np. tunel Cloudflare) do kodu QR dla jazdy poza domem: tylko https, bez ścieżki.
-        for pole, nazwa in (("dodatekUrlZew", "Adres dodatku z internetu"), ("stacjaUrlZew", "Adres Stacji z internetu"),
-                            ("mapyUrlZew", "Adres map z internetu (Funnel)")):
-            if pole in d:
-                a = str(d[pole]).strip().rstrip("/")
-                if a and not re.fullmatch(r"https://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
-                    raise BladApex(nazwa + ": https://adres (bez ścieżki i hasła).")
-                u[pole] = a
-        if "dodatekKlucz" in d:
-            k = re.sub(r"\s+", "", str(d["dodatekKlucz"]))
-            if len(k) > 200:
-                raise BladApex("Klucz ekranu dodatku jest za długi (limit 200 znaków).")
-            u["dodatekKlucz"] = k
-        if "agentMapUrl" in d:
-            a = str(d["agentMapUrl"]).strip()
-            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):
-                raise BladApex("Adres agenta map: http://adres:port/ścieżka (bez hasła i parametrów).")
-            u["agentMapUrl"] = a
-        if "agentStatusUrl" in d:      # od 1.4.12 jeden adres agenta (agentMapUrl); stary adres statusu jest ignorowany i kasowany
-            u.pop("agentStatusUrl", None)
-        if "apkAktywne" in d:
-            u["apkAktywne"] = d["apkAktywne"] is True
-        if "mapaUrl" in d:
-            a = str(d["mapaUrl"]).strip().rstrip("/")
-            if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
-                raise BladApex("Adres silnika map: http://adres:port (bez ścieżki i hasła).")
-            u["mapaUrl"] = a
-        A.zapisz_ust(u)
-        return _json(h, 200, {"ok": True})
+        with A.blokada_ust:
+            return _zapisz_ustawienia(h, _cialo(h))
     m = re.fullmatch(r"/dziennik/(apex-[\w.\-]+\.(?:txt|zip))", r)
     if metoda == "GET" and m:
-        p = os.path.join(A.dz, m.group(1))
-        if not os.path.isfile(p):
-            return _json(h, 404, {"blad": "nie ma"})
-        if q.get("claude") and p.endswith(".txt"):
-            with open(p, "rb") as f:
-                lin = f.read().decode("utf-8", "replace").splitlines()
-            bledy = [x for x in lin if re.search(r"FATAL|Exception|\bERROR\b|\bE/|crash|ANR", x)]
-            t = "Dziennik Apex %s: %d linii, błędów/wyjątków: %d.\n\nBłędy (pierwsze 25):\n%s\n\nOstatnie linie:\n" % (
-                m.group(1), len(lin), len(bledy), "\n".join(bledy[:25]) or "(brak)")
-            ogon = []
-            zostalo = 9000 - len(t)
-            for x in reversed(lin):
-                zostalo -= len(x) + 1
-                if zostalo < 0:
-                    break
-                ogon.append(x)
-            b = (t + "\n".join(reversed(ogon))).encode()
-            h.send_response(200)
-            h.send_header("Content-Type", "text/plain; charset=utf-8")
-            h.send_header("Content-Length", str(len(b)))
-            h.end_headers()
-            h.wfile.write(b)
-            return
-        if q.get("podglad") and p.endswith(".txt"):
-            with open(p, "rb") as f:
-                dane = f.read()
-            t = dane[-PODGLAD_B:].decode("utf-8", "replace")
-            if len(dane) > PODGLAD_B:
-                t = "… (pokazuję końcówkę, %d KB od końca)\n" % (PODGLAD_B // 1024) + t
-            b = t.encode()
-            h.send_response(200)
-            h.send_header("Content-Type", "text/plain; charset=utf-8")
-            h.send_header("Content-Length", str(len(b)))
-            h.end_headers()
-            h.wfile.write(b)
-            return
-        return _plik(h, p, "application/octet-stream", os.path.getsize(p), m.group(1))
+        return _dziennik(h, m, q)
     return _json(h, 404, {"blad": "nie ma"})
+
+
+def _zapisz_ustawienia(h, d):
+    u = A.ust()
+    if "tomtomKey" in d:
+        t = str(d["tomtomKey"]).strip()
+        if len(t) > 200 or re.search(r"\s", t):
+            raise BladApex("Klucz TomTom wygląda źle (spacje albo za długi).")
+        u["tomtomKey"] = t
+    if "hereKey" in d:
+        t = str(d["hereKey"]).strip()
+        if len(t) > 200 or re.search(r"\s", t):
+            raise BladApex("Klucz HERE wygląda źle (spacje albo za długi).")
+        u["hereKey"] = t
+    if "kluczApp" in d:
+        k = str(d["kluczApp"]).strip()
+        if k == "generuj":
+            k = secrets.token_urlsafe(24)
+        if len(k) < 12 or len(k) > 200 or re.search(r"\s", k):
+            raise BladApex("Klucz aplikacji: min. 12 znaków, bez spacji.")
+        u["kluczApp"] = k
+    if "ekipaAdmin" in d:
+        e = str(d["ekipaAdmin"]).strip()
+        if len(e) > 200 or re.search(r"\s", e):
+            raise BladApex("Klucz Ekipy wygląda źle (spacje albo za długi).")
+        u["ekipaAdmin"] = e
+    if "googlePlacesKey" in d:
+        g = str(d["googlePlacesKey"]).strip()
+        if len(g) > 200 or re.search(r"\s", g):
+            raise BladApex("Klucz Google Places wygląda źle (spacje albo za długi).")
+        u["googlePlacesKey"] = g
+    if "placesLimitDobowy" in d:
+        try:
+            n = int(d["placesLimitDobowy"])
+        except (TypeError, ValueError):
+            raise BladApex("Limit dobowy: liczba.")
+        if not 1 <= n <= 5000:
+            raise BladApex("Limit dobowy: 1–5000.")
+        u["placesLimitDobowy"] = n
+    if "dodatekUrl" in d:
+        a = str(d["dodatekUrl"]).strip().rstrip("/")
+        if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
+            raise BladApex("Adres dodatku HA: http://adres:port (bez ścieżki i hasła).")
+        u["dodatekUrl"] = a
+    # Adresy z internetu (np. tunel Cloudflare) do kodu QR dla jazdy poza domem: tylko https, bez ścieżki.
+    for pole, nazwa in (("dodatekUrlZew", "Adres dodatku z internetu"), ("stacjaUrlZew", "Adres Stacji z internetu"),
+                        ("mapyUrlZew", "Adres map z internetu (Funnel)")):
+        if pole in d:
+            a = str(d[pole]).strip().rstrip("/")
+            if a and not re.fullmatch(r"https://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
+                raise BladApex(nazwa + ": https://adres (bez ścieżki i hasła).")
+            u[pole] = a
+    if "dodatekKlucz" in d:
+        k = re.sub(r"\s+", "", str(d["dodatekKlucz"]))
+        if len(k) > 200:
+            raise BladApex("Klucz ekranu dodatku jest za długi (limit 200 znaków).")
+        u["dodatekKlucz"] = k
+    if "agentMapUrl" in d:
+        a = str(d["agentMapUrl"]).strip()
+        if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9_./\-]*)?", a):
+            raise BladApex("Adres agenta map: http://adres:port/ścieżka (bez hasła i parametrów).")
+        u["agentMapUrl"] = a
+    if "agentStatusUrl" in d:      # od 1.4.12 jeden adres agenta (agentMapUrl); stary adres statusu jest ignorowany i kasowany
+        u.pop("agentStatusUrl", None)
+    if "apkAktywne" in d:
+        u["apkAktywne"] = d["apkAktywne"] is True
+    if "mapaUrl" in d:
+        a = str(d["mapaUrl"]).strip().rstrip("/")
+        if a and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a):
+            raise BladApex("Adres silnika map: http://adres:port (bez ścieżki i hasła).")
+        u["mapaUrl"] = a
+    A.zapisz_ust(u)
+    return _json(h, 200, {"ok": True})
+
+
+def _dziennik(h, m, q):
+    p = os.path.join(A.dz, m.group(1))
+    if not os.path.isfile(p):
+        return _json(h, 404, {"blad": "nie ma"})
+    if q.get("claude") and p.endswith(".txt"):
+        with open(p, "rb") as f:
+            lin = f.read().decode("utf-8", "replace").splitlines()
+        bledy = [x for x in lin if re.search(r"FATAL|Exception|\bERROR\b|\bE/|crash|ANR", x)]
+        t = "Dziennik Apex %s: %d linii, błędów/wyjątków: %d.\n\nBłędy (pierwsze 25):\n%s\n\nOstatnie linie:\n" % (
+            m.group(1), len(lin), len(bledy), "\n".join(bledy[:25]) or "(brak)")
+        ogon = []
+        zostalo = 9000 - len(t)
+        for x in reversed(lin):
+            zostalo -= len(x) + 1
+            if zostalo < 0:
+                break
+            ogon.append(x)
+        b = (t + "\n".join(reversed(ogon))).encode()
+        h.send_response(200)
+        h.send_header("Content-Type", "text/plain; charset=utf-8")
+        h.send_header("Content-Length", str(len(b)))
+        naglowki_bezp(h)
+        h.end_headers()
+        h.wfile.write(b)
+        return
+    if q.get("podglad") and p.endswith(".txt"):
+        with open(p, "rb") as f:
+            dane = f.read()
+        t = dane[-PODGLAD_B:].decode("utf-8", "replace")
+        if len(dane) > PODGLAD_B:
+            t = "… (pokazuję końcówkę, %d KB od końca)\n" % (PODGLAD_B // 1024) + t
+        b = t.encode()
+        h.send_response(200)
+        h.send_header("Content-Type", "text/plain; charset=utf-8")
+        h.send_header("Content-Length", str(len(b)))
+        naglowki_bezp(h)
+        h.end_headers()
+        h.wfile.write(b)
+        return
+    return _plik(h, p, "application/octet-stream", os.path.getsize(p), m.group(1))
