@@ -1,0 +1,89 @@
+--- a/generator/osm_graph2.py
++++ b/generator/osm_graph2.py
+@@ -288,7 +288,7 @@
+         # Rules from unsupported profile are removed if uncertainty found for that profile.
+         return am,dm,rules,potential,why
+     def build_edges(self):
+-        counts=collections.Counter();force=set(self.barriers)
++        counts=self._edge_storage.owner.counter() if self._edge_storage is not None and hasattr(self._edge_storage.owner,"counter") else collections.Counter();force=set(self.barriers)
+         via_nodes={i for mem,_ in self.rels.values() for typ,i,role in mem if typ=='node' and role=='via'}
+         for wid,(refs,t) in self.ways.items():
+             if graph_class(t):counts.update(refs)
+@@ -630,7 +630,7 @@
+                 return {'kind':('VIA_SOURCE_ROLE_CLOSED' if known else 'ALL_VIA_'+side.upper()+'_CLOSED'),'side':side,'role':role,'via':n,'ways':ws,'source_ways':{str(w):{'refs':self.ways[w][0],'tags':self.ways[w][1]} for w in ws},'edge_labels':sorted(e['label'] for e in es),'changed_edges':0}
+         return None
+     def build_relations(self):
+-        for rid,(mem,t) in sorted(self.rels.items()):
++        for rid,(mem,t) in (self.rels.sorted_int_items() if hasattr(self.rels,"sorted_int_items") else sorted(self.rels.items())):
+             groups=[];statuses=[];fail=[]
+             normalized=redundant_unroled_no_members(mem,t,self.ways)
+             effective=normalized if normalized is not None else mem
+@@ -683,15 +683,15 @@
+         return {'nodes':[{'id':i,'coord_e6':self.nodes[i]} for i in sorted(ids)],'edges':self.edges,'groups':self.groups,'conditions':self.c.rows,'access_rules':self.access,'shortcuts':self.shortcuts(),'source':source,'condition_coverage_utc':[self.c.start,self.c.end]}
+ 
+ def write_json(path,x):Path(path).write_text(json.dumps(x,ensure_ascii=False,sort_keys=True,indent=2)+'\n')
+-def run(xml,out,source,start,end,tz,dispositions=None,require_zero_blockers=False,source_resolution=False,sr_limits=None,ledger_only=False,tzif_sha256=None):
+-    out=Path(out);out.mkdir(parents=True,exist_ok=False);versions={} if source_resolution else None;nodes,ways,rels,barriers=read_xml(xml,versions);print(f'OSM graph2 input: {len(nodes)} nodes {len(ways)} ways {len(rels)} restrictions',flush=True)
++def run(xml,out,source,start,end,tz,dispositions=None,require_zero_blockers=False,source_resolution=False,sr_limits=None,ledger_only=False,tzif_sha256=None, *, storage=None):
++    out=Path(out);out.mkdir(parents=True,exist_ok=False);versions=(storage.mapping() if storage else {}) if source_resolution else None;nodes,ways,rels,barriers=read_xml(xml,versions,storage=storage);print(f'OSM graph2 input: {len(nodes)} nodes {len(ways)} ways {len(rels)} restrictions',flush=True)
+     missing=[]
+-    for rid,(members,t) in sorted(rels.items()):
++    for rid,(members,t) in (rels.sorted_int_items() if hasattr(rels,"sorted_int_items") else sorted(rels.items())):
+         for typ,i,role in members:
+             if typ=='way' and i not in ways or typ=='node' and i not in nodes or typ=='relation' and i not in rels:
+                 missing.append({'relation_id':rid,'type':typ,'id':i,'role':role})
+     write_json(out/'source-closure.json',{'missing_members':missing,'unique_missing':len({(r['type'],r['id']) for r in missing}),'status':'BLOCK_SOURCE_REFERENCES' if missing else 'PASS','recovery':'same pinned parent only; never from later snapshot'})
+-    c=Compiler(nodes,ways,rels,barriers,Conditions(start,end,tz));c.build_edges();c.build_relations()
++    c=Compiler(nodes,ways,rels,barriers,Conditions(start,end,tz),edge_storage=storage.compiler_edges() if storage else None);c.build_edges();c.build_relations()
+     sr_report=None
+     if source_resolution:
+         # SR-01..SR-12: narrowing only, keyed by version/PBF/context; rejected clusters stay blockers.
+@@ -699,11 +699,8 @@
+         sr_report=SR.resolve(c,versions,source.get('pbf_sha256'),sr_limits,context_ids={'tzif_sha256':tzif_sha256} if tzif_sha256 else None)
+         write_json(out/'source-resolution.json',sr_report)
+         # MAP-SR-004: full regional IR for the independent IR evaluator (runs before any binary build).
+-        import gzip,io
+-        with io.TextIOWrapper(gzip.GzipFile(out/'ir-graph.json.gz','wb',mtime=0),encoding='utf-8') as f:
+-            json.dump({'schema':'apex-sr-ir/1','source':source,'coverage':[c.c.start,c.c.end],'tz':getattr(c.c.tz,'key',None),
+-                       'edges':[{k:e[k] for k in ('label','way','i0','i1','from','to','length_m','access_mask','destination_mask')} for e in c.edges],
+-                       'access_rules':c.access,'conditions':c.c.rows,'groups':c.groups},f,ensure_ascii=False,sort_keys=True,separators=(',',':'))
++        from storage import ir_json
++        ir_json(out/'ir-graph.json.gz',{'schema':'apex-sr-ir/1','source':source,'coverage':[c.c.start,c.c.end],'tz':getattr(c.c.tz,'key',None),'access_rules':c.access,'conditions':c.c.rows,'groups':c.groups}, {'edges':({k:e[k] for k in ('label','way','i0','i1','from','to','length_m','access_mask','destination_mask')} for e in c.edges)})
+         write_ir_full(out,source,c)
+         print(f'Source resolution: {json.dumps(sr_report["counts"],sort_keys=True)}',flush=True)
+     # Match the 464 receipts before emission, so missing original identities cannot be ignored.
+@@ -763,12 +760,9 @@
+     # D-MPF-20261211-01 P3: diagnostic full IR sidecar (versioned, separate from ir-graph.json.gz whose fields,
+     # order and meaning are unchanged). Every unchanged attribute of the actual Compiler.edges after source
+     # resolution, 1:1 keyed by the directed occurrence (way,i0,i1,from,to; label way:i0:i1). No emit, no binary.
+-    import gzip,io
+-    ids={e['from'] for e in c.edges}|{e['to'] for e in c.edges}
+-    with io.TextIOWrapper(gzip.GzipFile(out/'ir-full.json.gz','wb',mtime=0),encoding='utf-8') as f:
+-        json.dump({'schema':IR_FULL_SCHEMA,'key':['way','i0','i1','from','to'],'source':source,'coverage':[c.c.start,c.c.end],'tz':getattr(c.c.tz,'key',None),
+-                   'edges':[dict(e) for e in c.edges],'nodes':[{'id':i,'coord_e6':c.nodes[i]} for i in sorted(ids)],
+-                   'access_rules':c.access,'conditions':c.c.rows,'groups':c.groups},f,ensure_ascii=False,sort_keys=True,separators=(',',':'))
++    from storage import ir_json
++    ids=c.edges.graph_nodes() if hasattr(c.edges,'graph_nodes') else sorted({e['from'] for e in c.edges}|{e['to'] for e in c.edges})
++    ir_json(out/'ir-full.json.gz',{'schema':IR_FULL_SCHEMA,'key':['way','i0','i1','from','to'],'source':source,'coverage':[c.c.start,c.c.end],'tz':getattr(c.c.tz,'key',None),'access_rules':c.access,'conditions':c.c.rows,'groups':c.groups}, {'edges':(dict(e) for e in c.edges),'nodes':({'id':i,'coord_e6':c.nodes[i]} for i in ids)})
+ def write_ir_manifest(out,source,c,tzif_sha256,mode):
+     # IR manifest (never graph/manifest.json): hashes of every IR-stage file, policy, coverage and source identity.
+     def fsha(p):
+--- a/generator/source_resolution.py
++++ b/generator/source_resolution.py
+@@ -884,7 +884,7 @@
+ 
+ 
+ def _prep(comp):
+-    comp._sr_by_label = {e['label']: e for e in comp.edges}
++    comp._sr_by_label = comp.edges.labels if hasattr(comp.edges,'labels') else {e['label']: e for e in comp.edges}
+     rules = collections.defaultdict(list)
+     for r in comp.access:
+         rules[r['edge']].append((r['mask'], r['condition'], r['effect']))
+@@ -905,6 +905,7 @@
+ def _set_edge(comp, label, masks, rules):
+     e = comp._sr_by_label[label]
+     e['access_mask'], e['destination_mask'] = masks
++    if hasattr(comp.edges,'update_edge'): comp.edges.update_edge(e)
+     comp._sr_dirty.add(label)
+     comp._sr_rules[label] = sorted(rules)
+     pot = masks[0]

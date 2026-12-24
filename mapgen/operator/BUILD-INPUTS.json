@@ -1,0 +1,50 @@
+{
+  "schema": "apex-map-lab-build-inputs/1",
+  "scope": "POLAND_COUNTRY_LAB",
+  "publication_authorized": false,
+  "not_for_navigation": true,
+  "pbf_path": "/var/tmp/apex-map-fresh-rc1-hw5sio9m/sources/poland.osm.pbf",
+  "poland": {
+    "bytes": 2127605129,
+    "country": "poland",
+    "header": {
+      "boxes": [
+        [
+          13.990216,
+          48.986421,
+          24.161023,
+          55.228256
+        ]
+      ],
+      "option": {
+        "generator": "osmium/1.16.0",
+        "osmosis_replication_base_url": "https://download.geofabrik.de/europe/poland/updates",
+        "osmosis_replication_sequence_number": "4992",
+        "osmosis_replication_timestamp": "2026-12-07T21:21:35Z",
+        "pbf_dense_nodes": "true",
+        "pbf_optional_feature_0": "Sort.Type_then_ID",
+        "sorting": "Type_then_ID",
+        "timestamp": "2026-12-07T21:21:35Z"
+      },
+      "with_history": false
+    },
+    "md5": "79687981704ce67fbac46ffcf0af5e0c",
+    "replication_timestamp": "2026-12-07T21:21:35+00:00",
+    "sha256": "72f5df5c490d2dae1d44e49970bce434f0c22f33a011d70da6cf8b6be5066ab9",
+    "url": "https://download.geofabrik.de/europe/poland-latest.osm.pbf"
+  },
+  "osm_release": "geofabrik-2026-12-07T21:21:35+00:00",
+  "snapshot_date": "2026-12-07",
+  "overture_release": "2026-11-18.0",
+  "overture_bbox": [
+    13.9,
+    48.9,
+    24.3,
+    55.3
+  ],
+  "coverage": [
+    1796601600,
+    1828137600
+  ],
+  "tzif_sha256": "4e22c33db79517472480b54491a49e0da299f3072d7490ce97f1c4fd6779acab"
+}

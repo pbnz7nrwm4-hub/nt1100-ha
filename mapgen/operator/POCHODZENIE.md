@@ -1,0 +1,32 @@
+# mapgen/operator: skąd jest ten kod (17.12.2026)
+
+Kod operatora GRAPH2 skopiowany do repozytorium, żeby budowa na Macu nie zależała od plików z CT100 ani z ~/apex-ir-mac.
+Sumy: `SHA256SUMS` (format `shasum -a 256`, ścieżki względne). Etapy mapgen niczego tu nie zapisują (bez bajtkodu).
+
+## Warstwy zmian
+- **R4 (zip operatora, 14.12)**: graph/ (zamrożony graph/code + durable: compile_disk, emit_disk, storage), legacy/, legacy-durable/,
+  assets/sprite, assemble.py, prepare_styles.py, patch_prep_vector.py (parkingi znaczące), build_inputs.py, BUILD-INPUTS.json (pin
+  snapshotu 7.12 – tylko wzór schematu, budowa pisze własny build-inputs.json), prg/ (PRG-PROVENANCE.json, admin-index.json, prepare_prg.py).
+- **R4.1 (14.12)**: reguła check-refs = 1 przyjmowana tylko, gdy bramka IR rozlicza pominiętych członków (była w BUILD-CT100.sh;
+  teraz w mapgen/etapy/graf_ir.py).
+- **R4.2 (14.12)**: emit_disk.py czyta APEX_SQLITE_CACHE_MIB (tylko pamięć SQLite, wynik bez zmian).
+- **R4.3 (14.12)**: legacy-durable/poi_engine.py: kolizja identyfikatorów u32 nie przerywa budowy. Ten plik celowo różni się od
+  SHA256SUMS zipu R4 (jedyna różnica względem zipu poza zmianą niżej).
+
+## Zmiana mapgen 2 (jedyna w kodzie operatora)
+- build_inputs.py: oprócz `/var/tmp|/mnt` (CT100) przyjmuje PBF z katalogu jawnie podanego w `APEX_PBF_ROOT` (mapgen: `BASE/zasoby/osm`),
+  te same dozwolone znaki, bez `..`. Tożsamość (sha256, bajty, nagłówek, znacznik czasu, okno czasu, TZIF) bez zmian. Potrzebne, bo
+  emit_disk.py wywołuje read_spec, a na Macu PBF nie leży w /var/tmp ani /mnt.
+
+## Dodane w mapgen 2
+- `bin-pomocnicze/`: 7 pomocników z silnik-tras (apex-prep-vector, apex-ne-prep, apex-dodatki, ciekawe_kuracja, miejsca, znacznik, dem)
+  dokładnie w wersjach przypiętych przez operator (suma blob git, commit 2c21b42; `PINY.json`). 17.12 bieżąca gałąź = te same bloby.
+- `patch_prep_vector_snapshot.py`: dawny mapgen/kafle/patch_prep_vector.py (17.12): warstwa poi w kaflach wg poi-snapshot
+  (bez wykluczonych, marki stacji z Overture). Nakładany po patch_prep_vector.py przy składaniu bin/.
+- `assets/sprite-1.0.5/`: sprite z tarczami numerów dróg, policzony raz z assets/sprite kodem dawnego mapgen/style/STYLE-1.0.5.py
+  (Pillow 13); reszta stylu 1.0.5 w etapie kafle (bajt w bajt ten sam wynik co STYLE-1.0.5.py, sprawdzone 17.12).
+- `ZASOBY.json`: sumy zasobu PRG `BASE/zasoby/prg/prg-lines.geojsonseq.gz` (57 MB, poza repozytorium).
+
+## Celowo pominięte
+BUILD-CT100.sh, PREFLIGHT-READONLY.sh (CT100), stage_store.py (pamięć etapów CT100; mapgen ma własne zasoby), evidence/ (29 MB
+dowodów regionalnych), prg/prg-lines.geojsonseq.gz (zasób), START-HERE.md i CHECKPOINT.md (opis stanu z 13.12).

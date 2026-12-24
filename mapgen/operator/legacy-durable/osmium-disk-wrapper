@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+: "${APEX_OSMIUM_REAL:?missing pinned osmium executable}" "${TMPDIR:?missing private scratch}"
+if [ "${1:-}" != export ]; then exec "$APEX_OSMIUM_REAL" "$@"; fi
+for a in "$@"; do case "$a" in -i|--index-type|--index-type=*|-i*) exec "$APEX_OSMIUM_REAL" "$@";; esac; done
+D=$(mktemp -d "$TMPDIR/osmium-export.XXXXXXXX")
+trap 'rm -rf -- "$D"' EXIT
+# Existing generator already uses this osmium disk index for terrain. Use it
+# for all other exports, without changing filters or output formats.
+"$APEX_OSMIUM_REAL" export -i "sparse_file_array,$D/nodes.idx" "${@:2}"

@@ -1,3 +1,8 @@
+## Zmiany w 1.8.5 – odcinkowy pomiar w kierunku jazdy
+
+- Trasy liczone przez dodatek biorą odcinek pomiaru prędkości tylko wtedy, gdy początek, a po nim koniec tej samej pary
+  leżą na trasie. Wcześniej odcinek przeciwnego kierunku mógł zostać na trasie i pomiar liczył się do jej końca.
+
 ## Zapisane trasy v2 – R8.2 / 1.8.4 (kandydat, domyślnie wyłączone)
 
 SavedRoute to świadomy zapis nazwy wskazującej DOKŁADNĄ, niezmienną rewizję artefaktu

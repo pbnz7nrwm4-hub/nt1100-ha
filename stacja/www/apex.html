@@ -110,6 +110,9 @@ tr:last-child td{border-bottom:0}
 .steps li:last-child{border-bottom:0}
 .steps .ic{width:20px;text-align:center;font-weight:700}
 .steps .t{margin-left:auto;color:var(--mut);font-size:13px;text-align:right}
+.axis .e{background:var(--badbg);color:var(--bad)}.axis .s{opacity:.6;outline:1px dashed var(--line)}
+.steps li.err,.steps li.err .ic{color:var(--bad)}.steps li.skip{color:var(--mut)}.steps .nm{min-width:0;overflow-wrap:anywhere}.steps .nm .note{display:block}
+pre.lg{margin:8px 0 0;padding:8px 10px;background:var(--card2);border:1px solid var(--line2);border-radius:8px;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;max-height:calc(16*1.35em + 16px);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .steps li.now{font-weight:700}.steps li.now .ic{color:var(--acc)}.steps li.done{color:var(--mut)}.steps li.done .ic{color:var(--ok)}
 /* parametry i warstwy */
 .prm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:12px 0;border-bottom:1px solid var(--line2);align-items:center}
@@ -278,7 +281,7 @@ async function ladujBudowe(){if(BMBUSY)return;BMBUSY=true;let n;try{n=await api(
  if(naStronie()&&!pisze())render()}
 const KROKI={przygotowanie:"Przygotowanie",dane:"Dane z OpenStreetMap",core:"Mapa i graf tras","mapa i graf tras":"Mapa i graf tras",kafle:"Kafle i paczka","kafle i paczka":"Kafle i paczka",kontrola:"Kontrola paczki","podział na części":"Podział na części"};
 const min=s=>Math.max(0,Math.round((s||0)/60));
-const BMSTAN={bezczynny:"bezczynny",buduje:"buduje",gotowa_do_publikacji:"gotowa do publikacji",publikuje:"publikuje",wstrzymany:"wstrzymany",blad:"błąd"};
+const BMSTAN={bezczynny:"bezczynny",buduje:"buduje",gotowa_do_publikacji:"gotowa do publikacji",publikuje:"publikuje",wstrzymany:"wstrzymany",blad:"błąd",czeka_na_podpis:"czeka na podpis",zatrzymana:"zatrzymana",zatrzymywanie:"zatrzymuje się"};
 // Stany kontroli: tylko to, co poda agent map. Nieznany albo brakujący stan nigdy nie staje się zielony.
 const ST={ok:["zaliczone","ok"],pass:["zaliczone","ok"],ostrzezenie:["ostrzeżenie","w"],blad:["błąd","bad"],fail:["błąd","bad"],zablokowane:["zablokowane","bad"],w_toku:["w toku","run"],oczekuje:["oczekuje",""],nie_wykonano:["nie wykonano",""],nieznane:["nieznane",""],odebrane:["odebrane","ok"],dopuszczone:["dopuszczone","ok"]};
 const stan=x=>{const s=ST[String(x||"").toLowerCase()];return s?tg(s[1],s[0]):tg("",x?String(x):"brak danych")};
@@ -291,7 +294,45 @@ function postepHtml(po,pelny){let h=`<div><div class="ch"><b class="val">${esc(p
  h+='<div class="axis" aria-hidden="true">'+(po.kroki||[]).map(k=>`<div class="${k.stan==="trwa"?"n":k.stan==="zrobiony"?"d":""}" title="${esc(KROKI[k.krok]||k.krok)}">${esc(KROKI[k.krok]||k.krok)}</div>`).join("")+'</div>';
  if(pelny)h+='<ol class="steps">'+(po.kroki||[]).map(k=>{const n=KROKI[k.krok]||k.krok;return `<li class="${k.stan==="trwa"?"now":k.stan==="zrobiony"?"done":""}"><span class="ic">${k.stan==="zrobiony"?"✓":k.stan==="trwa"?"●":"○"}</span><span>${esc(n)}</span><span class="t">${k.stan==="trwa"?min(k.s)+" z ok. "+min(k.oczekiwane_s)+" min":k.stan==="zrobiony"?"gotowe":"ok. "+min(k.oczekiwane_s)+" min"}</span></li>`}).join("")+"</ol>";
  if(po.uwaga)h+=`<p class="note">${esc(po.uwaga)}</p>`;return h}
-function pigulka(g){const b=g.status==="buduje"||g.status==="publikuje";return `<span class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}"><i></i>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region==="polska"?"Polska":g.region):""}</span>`}
+// mapgen 2 (kontrakt: mapgen/KONTRAKT.md §3, §4): 12 etapów, nazwy podaje agent (k.nazwa); to jest zapas, gdy ich brak.
+const KROKI_MG={kontrola_wstepna:"Kontrola wstępna",osm:"Pobranie OSM (Geofabrik)",overture:"Pobranie Overture",poi_snapshot:"Snapshot POI",graf_ir:"Graf: IR i bramka",graf_emisja:"Graf: emisja i kontrola",dem_wikipedia:"Wysokości i Wikipedia",kafle:"Kafle, granice, style",rdzen:"Rdzeń: adresy, POI, wysokości",ciekawe:"Ciekawe miejsca",skladanie:"Składanie paczki",walidacja:"Walidacja końcowej paczki",silnik:"Silnik budowy (mapgen)",agent:"Przygotowanie budowy (agent map na Macu)"};
+const MGST={oczekuje:"oczekuje",trwa:"trwa",zrobiony:"zrobiony",pominiety:"bez zmian, pominięty",blad:"błąd"};
+const nazwaKr=k=>{k=(k&&typeof k==="object")?k:{};return String(k.nazwa||KROKI_MG[k.krok]||KROKI[k.krok]||k.krok||"?")};
+const czasS=s=>{s=Math.round(+s);if(!isFinite(s)||s<0)return "—";if(s<60)return s+" s";const m=Math.round(s/60);return m<60?m+" min":Math.floor(m/60)+" h "+(m%60)+" min"};
+let BMLOG={open:false,dolu:true,top:0};
+function krokiMg(po){return Array.isArray(po&&po.kroki)?po.kroki.filter(k=>k&&typeof k==="object"):[]}
+function postepMg(po,g){const kr=krokiMg(po),bud=g.status==="buduje";
+ let h=`<div><div class="ch"><b class="val">${esc(po.procent)}%</b><span class="note">krok ${esc(po.nr_kroku||"?")} z ${esc(po["kroków"]||kr.length||12)}${bud?" · pozostało ok. "+min(po.pozostalo_s)+" min · koniec ok. <b>"+esc(po.koniec||"?")+"</b>":""}</span></div><div class="bar" role="progressbar" aria-valuenow="${esc(po.procent)}" aria-valuemin="0" aria-valuemax="100" style="margin-top:8px"><i style="width:${Math.min(100,+po.procent||0)}%"></i></div></div>`;
+ const AX={trwa:"n",zrobiony:"d",blad:"e",pominiety:"s"},LI={trwa:"now",zrobiony:"done",blad:"err",pominiety:"skip"},IC={trwa:"●",zrobiony:"✓",blad:"✕",pominiety:"–"};
+ h+='<div class="axis" role="img" aria-label="Etapy budowy">'+kr.map((k,i)=>`<div class="${AX[k.stan]||""}" title="${esc((i+1)+". "+nazwaKr(k)+" – "+(MGST[k.stan]||"brak danych"))}">${i+1}</div>`).join("")+"</div>";
+ h+='<ol class="steps">'+kr.map(k=>{const st=k.stan,ocz=k.oczekiwane_s?"ok. "+czasS(k.oczekiwane_s):"";
+  const t=st==="trwa"?czasS(k.s)+(ocz?" z "+ocz:""):st==="zrobiony"?(k.s!=null?czasS(k.s):"zrobiony"):st==="pominiety"?"bez zmian, pominięty":st==="blad"?"błąd"+(k.s!=null?" po "+czasS(k.s):""):st==="oczekuje"?ocz:"brak danych";
+  return `<li class="${LI[st]||""}"><span class="ic">${IC[st]||"○"}</span><span class="nm"><span>${esc(nazwaKr(k))}</span>${k.szczegol?`<span class="note">${esc(k.szczegol)}</span>`:""}</span><span class="t">${esc(t)}</span></li>`}).join("")+"</ol>";
+ if(po.uwaga)h+=`<p class="note">${esc(po.uwaga)}</p>`;return h}
+function naglowekMg(g){const b=(g.budowa&&typeof g.budowa==="object")?g.budowa:null,z=Array.isArray(g.zrodla)?g.zrodla.filter(x=>x&&typeof x==="object"):[];if(!b&&!z.length)return "";
+ let h='<div class="kv">';
+ if(b)h+=`<span>Budowa</span><span class="mono">${esc(b.id||"brak danych")}</span><span>Start</span><span>${b.start?esc(NASTEPNE(b.start)):"brak danych"}</span><span>Kod budowy</span><span class="mono">${b.kod_commit?esc(String(b.kod_commit).slice(0,7)):"brak danych"}</span>`;
+ if(z.length)h+=`<span>Źródła</span><span>${z.map(x=>esc(x.nazwa||"?")+" · "+esc(x.wersja||"brak daty")+" "+stan(x.stan)).join("<br>")}</span>`;
+ return h+"</div>"}
+function bladMg(g){const d=g.blad_szczegoly;if(!d||typeof d!=="object")return g.blad?`<p class="msg bad">${esc(g.blad)}</p>`:"";
+ const k=krokiMg(g.postep).find(x=>x.krok===d.etap),og=Array.isArray(d.ogon)?d.ogon:[];
+ return `<div class="msg bad"><b>Błąd w etapie: ${esc(d.etap?(k?nazwaKr(k):nazwaKr({krok:d.etap})):"nieznany")}</b>${d.komunikat?"<br>"+esc(d.komunikat).replace(/[:;] \((\d+)\) /g,(m,n)=>(m[0]===":"?":":"")+"<br>("+n+") "):""}</div>${og.length?`<pre class="lg" tabindex="0" aria-label="Ostatnie wiersze dziennika etapu">${esc(og.map(String).join("\n"))}</pre>`:""}`}
+function dziennikMg(g){const d=Array.isArray(g.dziennik_ogon)?g.dziennik_ogon:[];if(!d.length)return "";
+ return `<details class="more" id="bmlog"${BMLOG.open?" open":""}><summary>Dziennik (ostatnie wiersze)</summary><pre class="lg" id="bmlogpre" tabindex="0">${esc(d.map(String).join("\n"))}</pre></details>`}
+function podpisMg(g){const p=g.podpis;if(!p||typeof p!=="object"||!p.stan||p.stan==="brak")return "";const pk=g.paczka||{},kom=p.komunikat?" "+esc(p.komunikat):"",cz=p.czas?` <span class="note">${esc(NASTEPNE(p.czas))}</span>`:"";
+ if(p.stan==="czeka_na_haslo")return `<p class="msg"><b>Na Macu czeka okienko z hasłem.</b>${kom}${cz}</p>`;
+ if(p.stan==="podpisano"){const f=typeof pk.files_sha256==="string"&&pk.files_sha256?pk.files_sha256:"";
+  return `<p class="msg ok"><b>Paczka podpisana.</b>${kom}${cz}</p><div class="kv"><span>Suma plików (SHA-256)</span><span>${f?`<b class="mono" style="font-size:18px">${esc(f.slice(0,8))}</b><br><span class="mono">${esc(f)}</span>`:tg("","brak danych")}</span><span>Graph generation</span><span class="mono">${pk.graph_generation_id?esc(pk.graph_generation_id):"brak danych"}</span></div>`}
+ if(p.stan==="anulowano")return `<p class="msg">Podpisywanie anulowane.${kom}${cz}</p>`;
+ if(p.stan==="blad")return `<p class="msg bad"><b>Podpisanie nie powiodło się.</b>${kom}${cz}</p>`;
+ return `<p class="msg">Podpis: ${esc(p.stan)}${kom}</p>`}
+const MGOPIS={bezczynny:"Nic się teraz nie buduje.",czeka_na_podpis:"Paczka jest zbudowana i sprawdzona. Czeka na podpis kluczem wydawcy.",zatrzymana:"Budowa jest zatrzymana. Możesz ją wznowić od przerwanego etapu.",zatrzymywanie:"Agent zatrzymuje budowę: bieżący etap kończy się za chwilę.",gotowa_do_publikacji:"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (ekran Wydania).",wstrzymany:"Agent jest wstrzymany. Wznów go przyciskiem niżej."};
+function panelMg(g){const po=g.postep;let h=naglowekMg(g);
+ if(MGOPIS[g.status])h+=`<p>${esc(MGOPIS[g.status])}</p>`;
+ if(g.status==="blad"||g.blad_szczegoly)h+=bladMg(g);
+ if(po&&krokiMg(po).length&&g.status!=="bezczynny")h+=postepMg(po,g);
+ return h+podpisMg(g)+dziennikMg(g)}
+function pigulka(g){const b=g.status==="buduje"||g.status==="publikuje"||g.status==="zatrzymywanie"||g.status==="czeka_na_podpis";return `<span class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}"><i></i>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region==="polska"?"Polska":g.region):""}</span>`}
 const BR_DOM=[["generator","Generator"],["dataset","Dane i graf (GRAPH2)"],["poi","POI i Overture"],["binaria","Binaria paczki"],["konsument","Zgodność z aplikacją Apex"],["odbior","Odbiór i zgoda na wydanie"]];
 const BRAMKA=g=>{const b=g&&g.bramka_publikacji;return b&&typeof b==="object"?b:null};
 const TRYB={integracja:"integracja (paczka tylko do sprawdzenia, nie do publikacji)",publikacja:"publikacja"};
@@ -332,7 +373,7 @@ function budowaCo(c){if(c.blad)return `<span>Co budowane</span><span>${esc(c.bla
   <span>Dodatki (${(c.dodatki||[]).length})</span><span>${l(c.dodatki)}<br><span class="note">Wyłączone (${(c.dodatki_wylaczone||[]).length}): ${l(c.dodatki_wylaczone)}</span></span>`}
 function budowaKarta(){const b=BM;if(b===null)return ladowanieMap();if(!b.warstwy)return `<p class="msg bad">${esc(b.blad||"Brak danych")}</p>`;
  const g=b.agent||{};
- const st=b.agent_blad?"":(g.budowa?`<details><summary class="note" style="cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--acc);font-weight:600">Co zawiera trwająca budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`:"");
+ const st=b.agent_blad?"":(g.budowa&&g.generator!=="mapgen"?`<details><summary class="note" style="cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--acc);font-weight:600">Co zawiera trwająca budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`:"");
  const reg=b.regiony.length>1?`<div class="fld"><span class="lab">Region</span><div class="seg">${b.regiony.map(r=>`<button type="button" class="${r===BMR?"on":""}" data-bmr="${r}">${r==="polska"?"Polska":esc(r)}</button>`).join("")}</div></div>`:"";
  const bud=`<div class="fld"><span class="lab">Budynki</span><div class="seg" role="radiogroup" aria-label="Budynki">${[["wyl","bez"],["uproszczone","uproszczone"],["pelne","pełne"]].map(([v,t])=>`<button type="button" role="radio" aria-checked="${BMW.budynki===v}" class="${BMW.budynki===v?"on":""}" data-bmb="${v}">${t}</button>`).join("")}</div></div>`;
  const grupy=[];for(const w of b.warstwy){let x=grupy.find(y=>y[0]===w[2]);if(!x){x=[w[2],[]];grupy.push(x)}x[1].push(w)}
@@ -351,21 +392,26 @@ function zrodlaKarta(){const b=BM;if(b===null)return ladowanieMap();const g=b.ag
  const inne=dane.filter(x=>x&&!ZR_DOM.some(z=>z[0]===x.nazwa)).map(x=>`<tr><td><b>${esc(x.nazwa)}</b><div class="note">${esc(x.rola||"")}</div></td><td>${stan(x.stan)}</td><td class="s2">${esc(x.wersja||"—")}</td><td class="s2">${esc(x.sprawdzono||"—")}</td></tr>`).join("");
  const fmt=pk.format_grafu||pk.graph_contract||mapa.graph_contract||mapa.format_grafu,bd=g.budowa||{};
  return agentBlad()+`<section class="card"><div class="ch"><h2>Z czego zbudowano mapę</h2>${dane.length?"":tg("","agent nie podaje źródeł")}</div>
- <div class="kv"><span>Format grafu w paczce</span><span>${fmt?esc(fmt):tg("","brak w manifeście")}</span><span>Generator (skrypty budowy)</span><span>${bd.skrypty_commit?'<span class="mono">'+esc(bd.skrypty_commit)+"</span> ("+esc(bd.skrypty_ref||"")+")":tg("","brak danych")}</span></div>
+ <div class="kv"><span>Format grafu w paczce</span><span>${fmt?esc(fmt):tg("","brak w manifeście")}</span><span>Generator (skrypty budowy)</span><span>${bd.skrypty_commit?'<span class="mono">'+esc(bd.skrypty_commit)+"</span> ("+esc(bd.skrypty_ref||"")+")":bd.kod_commit?'<span class="mono">'+esc(String(bd.kod_commit).slice(0,7))+"</span>":tg("","brak danych")}</span></div>
  <div class="tbl"><table class="rw"><thead><tr><th>Źródło</th><th>Stan</th><th>Wersja</th><th>Sprawdzono</th></tr></thead><tbody>${w}${inne}</tbody></table></div>
  <p class="note">„Brak danych” znaczy, że agent map jeszcze nie przekazuje tej informacji. To nie jest ani potwierdzenie, ani błąd.</p></section>`}
 const CIST={bezczynne:"nic się nie liczy",liczy:"liczy się teraz",czeka_na_decyzje:"czeka na Twoją decyzję",zatwierdzona:"zatwierdzona, czeka na publikację",odrzucona:"odrzucona",blad:"błąd"};
 const NASTEPNE=iso=>{if(!iso)return "—";try{return new Date(iso).toLocaleString("pl-PL",{dateStyle:"medium",timeStyle:"short"})}catch(e){return iso}};
 function mapyPanel(){const b=BM;if(b===null)return ladowanieMap();
  if(!b.agent)return `<section class="card"><h2>Budowa mapy</h2><p class="msg bad">${esc(b.agent_blad||b.blad||"Agent map nie odpowiada.")}</p><p class="note">Agent map działa na Macu. Adres: Ustawienia → Połączenia.</p></section>`;
- const g=b.agent,po=g.postep,pk=g.paczka||{},buduje=g.status==="buduje"||g.status==="publikuje";
+ const g=b.agent,po=g.postep,pk=g.paczka||{},mg=g.generator==="mapgen",buduje=g.status==="buduje"||g.status==="publikuje"||(mg&&g.status==="zatrzymywanie");
  let h=`<section class="card"><div class="ch"><h2>Budowa mapy</h2>${pigulka(g)}</div>`;
- if(g.status==="blad"&&g.blad)h+=`<p class="msg bad">${esc(g.blad)}</p>`;
+ if(mg)h+=panelMg(g);
+ else{if(g.status==="blad"&&g.blad)h+=`<p class="msg bad">${esc(g.blad)}</p>`;
  if(buduje&&po)h+=postepHtml(po,true);
- else if(!buduje)h+=`<p>${g.status==="gotowa_do_publikacji"?"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (ekran Wydania).":g.status==="wstrzymany"?"Agent jest wstrzymany. Wznów go przyciskiem niżej.":"Nic się teraz nie buduje."}</p>`;
+ else if(!buduje)h+=`<p>${g.status==="gotowa_do_publikacji"?"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (ekran Wydania).":g.status==="wstrzymany"?"Agent jest wstrzymany. Wznów go przyciskiem niżej.":"Nic się teraz nie buduje."}</p>`}
  if(typeof g.decyzja==="string"&&g.decyzja)h+=`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`;
- if(g.budowa)h+=`<details class="more"><summary>Co zawiera ta budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`;
- h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Generuj mapę Polski</button><button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów agenta":"Wstrzymaj agenta"}</button><button type="button" class="b-link" id="bmods">Odśwież stan</button></div>
+ if(g.budowa&&!mg)h+=`<details class="more"><summary>Co zawiera ta budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`;
+ const wst=`<button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów agenta":"Wstrzymaj agenta"}</button><button type="button" class="b-link" id="bmods">Odśwież stan</button>`;
+ if(mg){const pd=g.podpis||{},czeka=!!(pk.files_sha256&&pk.podpisana!==true),mozePodpisac=g.status==="czeka_na_podpis"||((pd.stan==="blad"||pd.stan==="anulowano")&&czeka&&!buduje);
+  h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Zbuduj mapę od zera</button>${(g.status==="zatrzymana"||g.status==="blad")&&g.budowa?'<button type="button" class="b-out" id="bmwznow">Wznów</button>':""}${g.status==="buduje"?'<button type="button" class="b-out" id="bmstop">Zatrzymaj</button>':g.status==="zatrzymywanie"?'<button type="button" class="b-out" id="bmstop" disabled>Zatrzymuje się…</button>':""}${mozePodpisac?'<button type="button" class="b-main" id="bmpodpis">Podpisz paczkę</button>':""}${wst}</div>
+ <p class="note">Budowa od zera pobiera świeże dane OSM i Overture, trwa ok. 4–5 godzin, obciąża Maca i niczego nie publikuje.${mozePodpisac?" Hasło klucza wydawcy wpisujesz tylko w okienku na Macu; Stacja go nie widzi. Podpis nie publikuje mapy.":""}</p>`}
+ else h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Zbuduj Polskę teraz</button>${wst}</div>
  <p class="note">Ręczna budowa trwa kilka godzin, obciąża Maca i pomija okno nocne. Budowa niczego nie publikuje.</p>`;
  return h+"</section>"}
 function harmonogramKarta(b){const g=(b||{}).agent||{},hz=((b||{}).harmonogram||{}).zadania;if(!hz||!hz.length)return "";const cm=g.ciekawe_miesiac||{},st=cm.status||"bezczynne",l=cm.liczby||{};
@@ -403,7 +449,7 @@ function parametryKarta(b){const L=(((b||{}).parametry)||{}).grupy,hist=(((b||{}
  return h}
 function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budowa||{},pk=g.paczka||{},cm=g.ciekawe_miesiac||{},hm=((g.harmonogramy||{}).ciekawe_miesiecznie)||{},wyd=najnowsze(b);
  return `<section class="card"><h2>Co jest wdrożone</h2><div class="kv">
- <span>Skrypty budowy</span><span>${bd.skrypty_commit?esc(bd.skrypty_commit)+" ("+esc(bd.skrypty_ref||"")+")":"jeszcze nie ustalone"}</span>
+ <span>Skrypty budowy</span><span>${bd.skrypty_commit?esc(bd.skrypty_commit)+" ("+esc(bd.skrypty_ref||"")+")":bd.kod_commit?esc(String(bd.kod_commit).slice(0,7)):"jeszcze nie ustalone"}</span>
  <span>Ostatnia budowa mapy</span><span>${pk.data?esc(pk.data)+" · "+rozm(pk.bytes||0):"brak"}</span>
  <span>Opublikowana u kolegów</span><span>${wyd?esc(wyd.data)+" · "+rozm(wyd.bytes):"brak"}</span>
  <span>Samodzielne budowanie</span><span>${(((((b||{}).parametry||{}).grupy||[]).flatMap(x=>x.parametry).find(p=>p.id==="auto")||{}).wartosc)?"włączone (w oknie nocnym)":"wyłączone (tylko ręcznie)"}</span>
@@ -585,8 +631,10 @@ function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  $$("[data-pg]").forEach(d=>d.addEventListener("toggle",()=>{if(PQ||PZM)return;d.open?PGO.add(d.dataset.pg):PGO.delete(d.dataset.pg)}));
  const zrob=async(p,b,ok)=>{try{const j=await api(p,b);msg((ok?ok+" ":"")+(j.odp||""),true)}catch(e){msg("NIE wykonano: "+e.message)}BMP=false;render();ladujBudowe();
   [3000,10000,30000].forEach(t=>setTimeout(ladujBudowe,t))};
+ const dl=$("#bmlog"),lp=$("#bmlogpre");if(dl&&lp){const przewin=()=>{lp.scrollTop=BMLOG.dolu?lp.scrollHeight:BMLOG.top};przewin();lp.onscroll=()=>{BMLOG.top=lp.scrollTop;BMLOG.dolu=lp.scrollHeight-lp.scrollTop-lp.clientHeight<24};dl.addEventListener("toggle",()=>{BMLOG.open=dl.open;if(dl.open)przewin()})}
  on("#bmzap",async()=>{try{const j=await api("/api/apex/mapy-profil",{region:BMR,budynki:BMW.budynki,pola:[...BMW.pola]});BMW0=odcisk();msg("Zawartość zapisana. "+(j.odp||""),true)}catch(e){msg("NIE zapisano: "+e.message)}render();ladujBudowe()});
- on("#bmbud",()=>{if(!confirm("Wygenerować mapę Polski teraz? Generowanie trwa kilka godzin, obciąża Maca i pomija okno nocne (01:00–06:00)."))return;zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR})});
+ on("#bmpodpis",()=>{if(!confirm("Na Macu pojawi się okienko z hasłem klucza wydawcy. Podpisać zbudowaną paczkę (bez publikacji)?"))return;zrob("/api/apex/mapy-polecenie",{op:"podpisz"})});on("#bmwznow",()=>{if(!confirm("Wznowić przerwaną budowę od ostatniego zrobionego etapu? Mac będzie znów liczył."))return;zrob("/api/apex/mapy-polecenie",{op:"budowa_wznow"})});on("#bmstop",()=>{if(!confirm("Zatrzymać budowę? Bieżący etap zostanie przerwany; później można ją wznowić."))return;zrob("/api/apex/mapy-polecenie",{op:"budowa_zatrzymaj"})});
+ on("#bmbud",()=>{if((BM.agent||{}).generator==="mapgen"){if(!confirm("Zbudować mapę od zera? Budowa pobiera świeże dane OSM i Overture, trwa ok. 4–5 godzin, obciąża Maca i niczego nie publikuje."))return}else if(!confirm("Zbudować "+"Polskę"+" teraz? Budowa trwa kilka godzin, obciąża Maca i pomija okno nocne (01:00–06:00)."))return;zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR})});
  on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
  on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{ladujBudowe()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
  on("#bpodpisz",async()=>{const el=$("#bhaslo");if(!el||!el.value){msg("Wpisz hasło klucza wydawcy.");return}const haslo=el.value;el.value="";const bt=$("#bpodpisz");bt.disabled=true;PODPIS="";
@@ -669,7 +717,7 @@ async function odswiez(wymus){clearTimeout(timer);
   const wolno=wymus===true||(!document.querySelector(".veil")&&!(document.querySelector("#plik")&&document.querySelector("#plik").files.length)&&!pisze());
   if(wolno)render()}
  catch(e){if(D&&D.zalogowany&&!/PIN|Sesja/.test(e.message)){OFF=e.message;if(!pisze())render()}else if(D&&SES===null){D={zalogowany:false,pin_ustawiony:true};msg(e.message);render()}else $("#app").innerHTML=`<div class="login"><p class="msg bad">Stacja nie odpowiada: ${esc(e.message)}</p></div>`}
- const g=BM&&BM.agent;if(D&&D.zalogowany&&g&&(g.status==="buduje"||g.status==="publikuje")&&MAPOWE.includes(TAB)&&!document.hidden&&Date.now()-BMTS>60000){BMTS=Date.now();ladujBudowe()}
+ const g=BM&&BM.agent;if(D&&D.zalogowany&&g&&(g.status==="buduje"||g.status==="publikuje"||g.status==="zatrzymywanie")&&MAPOWE.includes(TAB)&&!document.hidden&&Date.now()-BMTS>60000){BMTS=Date.now();ladujBudowe()}
  timer=setTimeout(odswiez,20000)}
 // Wersja Stacji i „Zaktualizuj teraz”
 async function aktZadaj(){if(!confirm("Zaktualizować Stację teraz? Jeśli jest nowa wersja, Stacja się zrestartuje na kilka sekund. Trwające pobieranie mapy zostanie przerwane (pobierze się od nowa), a nagrywanie w Studiach też nie powinno trwać."))return;$$(".bakt").forEach(b=>b.disabled=true);try{await fetch("/api/aktualizuj",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})}catch(e){}AKT="Sprawdzam aktualizację. Jeśli jest nowa wersja, strona odświeży się za chwilę.";$$(".akt").forEach(e=>e.textContent=AKT);setTimeout(aktStan,15000)}

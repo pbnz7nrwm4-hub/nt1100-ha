@@ -1,0 +1,43 @@
+def shortcuts(out, restr, ws, entry, exits):
+    """Dijkstra z wjazdu po drogach głównych w środku kwadratu: {wyjazd: (koszt, cechy dróg na drodze)}.
+    ws[u] = wagi krawędzi out[u] w tym typie trasy (None = zakazana). Zakazy skrętu jak na ekranie
+    (droga, którą się przyjechało do węzła); na samym wjeździe drogi przyjazdu nie znamy."""
+    best = {entry: 0.0}
+    way_in = {entry: None}
+    feat = {entry: 0}
+    done = set()
+    res = {}
+    left = len(exits)
+    q = [(0.0, entry)]
+    while q:
+        g, u = heapq.heappop(q)
+        if u in done:
+            continue
+        done.add(u)
+        if u in exits:
+            res[u] = (g, feat[u])
+            left -= 1
+            if left == 0:
+                break
+        eu = out[u]
+        if not eu:
+            continue
+        wi = way_in[u]
+        wu = ws[u]
+        for k in range(len(eu)):
+            e = eu[k]
+            if e[0] or e[1]:
+                continue
+            w = wu[k]
+            if w is None:
+                continue
+            if restr and wi is not None and not allowed(restr, u, wi, e[10]):
+                continue
+            v = e[2]
+            ng = g + w
+            if ng < best.get(v, 1e30):
+                best[v] = ng
+                way_in[v] = e[10]
+                feat[v] = feat[u] | feature(e)
+                heapq.heappush(q, (ng, v))
+    return res

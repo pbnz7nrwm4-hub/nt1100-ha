@@ -12,6 +12,7 @@ Kontrakt aplikacji (nagłówek X-Klucz = klucz aplikacji, brak/zły = 401):
 GUI (strona /apex, za PIN-em; sesja w nagłówku X-Sesja): /api/apex/...  Dostęp tylko z sieci prywatnej (LAN).
 Klucze (TomTom, aplikacji) i PIN leżą tylko w katalogu danych Stacji (plik 0600), nigdy w repo ani w logach.
 """
+from html import unescape as html_unescape
 import hashlib
 import hmac
 import ipaddress
@@ -1135,7 +1136,15 @@ class Apex:
                 return "Zlecono (agent map odpowiedział HTTP %d). Stan poniżej odświeży się za chwilę." % e.code
             if e.code == 403:
                 raise BladApex("Agent map nie wpuszcza Stacji (HTTP 403): Mac musi dopisać adres Stacji do listy dozwolonych.", 502)
-            raise BladApex("Agent map: HTTP %d" % e.code, 502)
+            # 18.12: agent podaje powód odmowy w treści strony (<p><b>…</b></p>); bez tego Stacja pokazywała samo „HTTP 409”.
+            powod = ""
+            try:
+                m = re.search(r"<b>(.*?)</b>", e.read(32 << 10).decode("utf-8", "replace"), flags=re.S)
+                if m:
+                    powod = re.sub(r"\s+", " ", html_unescape(re.sub(r"<[^>]+>", " ", m.group(1)))).strip()[:240]
+            except (OSError, ValueError):
+                pass
+            raise BladApex("Agent map odmówił: %s" % powod if powod else "Agent map: HTTP %d" % e.code, 502)
         except (urllib.error.URLError, OSError) as e:
             raise BladApex("Agent map nie odpowiada (%s)." % str(getattr(e, "reason", e))[:80], 502)
         t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
@@ -1149,7 +1158,7 @@ class Apex:
         out = {"wybor": self.mapy_wybor(), "regiony": MAPY_REGIONY, "warstwy": MAPY_WARSTWY, "stacja_mapa": self.mapa_na_stacji()}
         try:
             adres = self._agent_baza() + "/status.json"
-            with urllib.request.urlopen(adres, timeout=6) as f:
+            with urllib.request.urlopen(adres, timeout=15) as f:
                 out["agent"] = json.loads(f.read(256 << 10))
             if not isinstance(out["agent"], dict) or "status" not in out["agent"]:
                 out.pop("agent")
@@ -1266,7 +1275,7 @@ class Apex:
             return "niezaliczone kontrole: " + ", ".join(zle)
         return ""
 
-    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij")
+    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij", "podpisz", "budowa_zatrzymaj", "budowa_wznow")
 
     def mapy_polecenie(self, op, pola):
         """Polecenia nowego API agenta map (harmonogram, zadania, parametry z historią). Walidację zakresów i opisy robi agent; Stacja sprawdza tylko kształt."""

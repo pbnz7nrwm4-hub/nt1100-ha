@@ -71,6 +71,156 @@ class Wyglad(unittest.TestCase):
         self.assertNotIn("__WARSTWY__", d)
 
 
+class BudowaMapgen2(unittest.TestCase):
+    """mapgen 2 (mapgen/KONTRAKT.md §3, §4, §7): ekran Budowa pokazuje 12 etapów, błąd z ogonem, dziennik, podpis; nowe polecenia."""
+    KLUCZE = "kontrola_wstepna osm overture poi_snapshot graf_ir graf_emisja dem_wikipedia kafle rdzen ciekawe skladanie walidacja".split()
+
+    def test_nowe_polecenia_na_liscie_serwera(self):
+        import apex
+        for op in ("budowa_zatrzymaj", "budowa_wznow", "podpisz"):
+            self.assertIn(op, apex.Apex.POLECENIA_AGENTA, op)
+            self.assertIn(op, HTML, op)
+
+    def test_polecenia_trafiaja_do_agenta(self):
+        import tempfile, apex
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg-"))
+        wyslane = []
+        a._agent_post = lambda sciezka, pola: wyslane.append(dict(pola)) or "ok"
+        a.mapy_polecenie("budowa_zatrzymaj", {})
+        a.mapy_polecenie("budowa_wznow", {})
+        self.assertEqual(["budowa_zatrzymaj", "budowa_wznow"], [w["op"] for w in wyslane])
+        with self.assertRaises(apex.BladApex):
+            a.mapy_polecenie("budowa_usun", {})
+
+    def test_status_agenta_przechodzi_w_calosci(self):
+        import json, tempfile, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import apex
+        st = {"status": "blad", "generator": "mapgen", "budowa": {"id": "x"}, "blad_szczegoly": {"etap": "graf_ir", "komunikat": "k", "ogon": ["a", "b"]},
+              "dziennik_ogon": ["1", "2"], "podpis": {"stan": "czeka_na_haslo", "komunikat": "", "czas": "t"}}
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(h):
+                c = json.dumps(st if h.path == "/apex-mapy/status.json" else {}).encode()
+                h.send_response(200 if h.path == "/apex-mapy/status.json" else 404); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg-"))
+        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
+        ag = a.mapy_stan()["agent"]
+        for k in ("budowa", "blad_szczegoly", "dziennik_ogon", "podpis"):
+            self.assertEqual(st[k], ag[k], k)
+
+    def test_odmowa_agenta_pokazuje_powod(self):
+        """18.12: przy HTTP 409 Stacja pokazuje zdanie agenta, nie sam kod."""
+        import tempfile, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import apex
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(h):
+                h.rfile.read(int(h.headers.get("Content-Length", "0")))
+                c = "<meta charset=utf-8><h1>Mapy</h1><p><b>Nie ma zwalidowanej paczki do podpisania (najpierw zbuduj map&#281;).</b></p><p>reszta</p>".encode()
+                h.send_response(409); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg-"))
+        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
+        with self.assertRaises(apex.BladApex) as cm:
+            a.mapy_polecenie("podpisz", {})
+        self.assertIn("Nie ma zwalidowanej paczki do podpisania (najpierw zbuduj mapę).", str(cm.exception))
+        self.assertNotIn("<", str(cm.exception))
+
+    def test_dwanascie_etapow_w_nazwach(self):
+        i = HTML.index("const KROKI_MG=")
+        blok = HTML[i:HTML.index("};", i)]
+        for k in self.KLUCZE:
+            self.assertIn(k + ":", blok, k)
+        for k in ("silnik", "agent"):   # błąd poza etapami też ma nazwę po polsku
+            self.assertIn(k + ':"', blok, k)
+        self.assertIn("const KROKI=", HTML)
+        # kilka braków z kontroli wstępnej: każdy w osobnym wierszu, po zabezpieczeniu tekstu
+        self.assertIn('esc(d.komunikat).replace(/[:;] \\((\\d+)\\) /g', HTML)
+
+    def test_przyciski_i_statusy(self):
+        for f in ('id="bmbud"', 'id="bmwznow"', 'id="bmstop"', 'id="bmpodpis"', "Zbuduj mapę od zera", "Podpisz paczkę", "Zatrzymaj",
+                  'czeka_na_podpis:"czeka na podpis"', 'zatrzymana:"zatrzymana"', 'zatrzymywanie:"zatrzymuje się"', "Na Macu czeka okienko z hasłem",
+                  "bez zmian, pominięty", "Dziennik (ostatnie wiersze)", "ok. 4–5 godzin", 'op:"budowa_zatrzymaj"', 'op:"budowa_wznow"',
+                  "files_sha256", "graph_generation_id"):
+            self.assertIn(f, HTML, f)
+        i = HTML.index('id="bmstop"')
+        self.assertIn('g.status==="buduje"', HTML[i - 300:i + 200])             # Zatrzymaj tylko podczas budowy
+        i = HTML.index('id="bmpodpis"')
+        self.assertIn("mozePodpisac", HTML[i - 120:i])                           # Podpisz tylko gdy paczka czeka
+        # tylko podpisano jest zielone; brak pola podpis nic nie rysuje
+        self.assertEqual(1, HTML.count('class="msg ok"><b>Paczka podpisana.'))
+        self.assertIn('if(!p||typeof p!=="object"||!p.stan||p.stan==="brak")return ""', HTML)
+
+    def test_potwierdzenia(self):
+        for op in ("budowa_zatrzymaj", "budowa_wznow", "podpisz"):
+            i = HTML.index('op:"%s"' % op)
+            self.assertIn("confirm(", HTML[i - 260:i], op)
+        i = HTML.index('on("#bmbud"')
+        self.assertIn("pobiera świeże dane OSM i Overture, trwa ok. 4–5 godzin", HTML[i:i + 700])
+
+    def test_tekst_z_agenta_przez_esc(self):
+        for nazwa in ("function bladMg", "function dziennikMg", "function podpisMg", "function postepMg", "function naglowekMg"):
+            i = HTML.index(nazwa)
+            j = HTML.find("\nfunction ", i + 10)
+            self.assertNotRegex(HTML[i:j if j > 0 else i + 3000], r"innerHTML\s*=")
+        i = HTML.index("function bladMg")
+        blok = HTML[i:HTML.index("function dziennikMg")]
+        self.assertIn("esc(d.komunikat)", blok)
+        self.assertIn('esc(og.map(String).join("\\n"))', blok)
+        self.assertIn("Array.isArray(d.ogon)", blok)
+        blok = HTML[HTML.index("function dziennikMg"):HTML.index("function podpisMg")]
+        self.assertIn('esc(d.map(String).join("\\n"))', blok)
+        self.assertIn("Array.isArray(g.dziennik_ogon)", blok)
+        blok = HTML[HTML.index("function podpisMg"):HTML.index("const MGOPIS")]
+        for f in ("esc(p.komunikat)", "esc(f.slice(0,8))", "esc(f)", "esc(pk.graph_generation_id)", "esc(NASTEPNE(p.czas))"):
+            self.assertIn(f, blok, f)
+        blok = HTML[HTML.index("function postepMg"):HTML.index("function naglowekMg")]
+        for f in ("esc(k.szczegol)", "esc(nazwaKr(k))", "esc(t)"):
+            self.assertIn(f, blok, f)
+        self.assertIn("Array.isArray(po&&po.kroki)", HTML)
+
+    def test_skladnia_skryptu(self):
+        import shutil, subprocess, tempfile
+        if not shutil.which("node"):
+            self.skipTest("brak node")
+        import build_demo
+        d = build_demo.zbuduj()
+        for i, sk in enumerate(re.findall(r"<script>(.*?)</script>", d, re.S)):
+            f = os.path.join(tempfile.mkdtemp(prefix="apex-js-"), "s%d.js" % i)
+            open(f, "w", encoding="utf-8").write(sk)
+            r = subprocess.run(["node", "--check", f], capture_output=True, text=True)
+            self.assertEqual(0, r.returncode, r.stderr[:400])
+
+    def test_scenariusze_makiety(self):
+        import build_demo
+        fx = open(os.path.join(HERE, "stacja_demo", "fixtures.js"), encoding="utf-8").read()
+        for sc in ("mg_buduje", "mg_blad", "mg_zatrzymana", "mg_czeka_podpis", "mg_haslo", "mg_podpisano"):
+            self.assertIn(sc + ":", fx, sc)
+            self.assertIn('value="%s"' % sc, fx, sc)
+        self.assertNotIn("</script>", fx.replace("<\\/script>", ""))             # makieta jest wstawiana w <script>
+
+    def test_przegladarka(self):
+        import shutil, subprocess, tempfile
+        if not shutil.which("node"):
+            self.skipTest("brak node")
+        if subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode != 0:
+            self.skipTest("brak Playwright")
+        import build_demo
+        f = os.path.join(tempfile.mkdtemp(prefix="apex-demo-"), "makieta.html")
+        open(f, "w", encoding="utf-8").write(build_demo.zbuduj())
+        r = subprocess.run(["node", os.path.join(HERE, "stacja_demo", "sprawdz_przegladarka.js"), f], capture_output=True, text=True, timeout=300)
+        if "browserType.launch" in r.stderr or "Executable doesn't exist" in r.stderr:
+            self.skipTest("brak Chromium")
+        self.assertEqual(0, r.returncode, r.stdout[-1500:] + r.stderr[-500:])
+
+
 class BramkaPublikacjiNaSerwerze(unittest.TestCase):
     """Stacja 1.6: bramkę wydania z status.json agenta egzekwuje serwer, nie tylko przycisk w przeglądarce."""
 
