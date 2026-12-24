@@ -76,9 +76,20 @@ Stacja odpowiada 409 z powodem i nic nie wysyła do agenta. Nie ma przełącznik
 
 **Zmiana względem 1.6:** agent bez pola `bramka_publikacji` wcześniej publikował; teraz dostaje odmowę.
 
-Propozycje do kontraktu po stronie agenta (wątek map, nie ta zmiana): agent powinien sam sprawdzać bramkę i porównywać otrzymane
-`sha256` z paczką; `status.json` powinien mieć znacznik czasu wygenerowania (dziś `zmieniono` to czas ostatniej zmiany stanu, więc
-nie da się odróżnić „nic się nie dzieje” od „agent stoi”); agent nie powinien zwracać `bezczynny`, gdy nie może odczytać własnego stanu.
+### Strona agenta (lokalne-ai, `studio/bin/apex_mapy_bramka.py`, 24.12)
+
+Agent ma własną bramkę, niezależną od Stacji, i obowiązuje ona każdego zlecającego (Stacja, strona panelu, Terminal):
+
+- `status.json` przy stanie `gotowa_do_publikacji` (stary generator) zawiera `bramka_publikacji` = `{tryb: "publikacja", dozwolone,
+  powody[], sha256, zakres: "szybka", sprawdzono}` i `bramki[]` (kontrole: `budowa`, `wpis`, `pliki`). Kontrola szybka sprawdza
+  znaczniki kroków, wpis paczki oraz obecność i rozmiary plików wydania. W innych stanach pola nie ma.
+- `POST /akcja` z `op=publikuj` wymaga pola `sha256` równego sumie gotowej paczki i zgody bramki; inaczej HTTP 409 z powodem.
+- Proces agenta przed wysłaniem czegokolwiek na GitHub robi kontrolę pełną (sumy SHA-256 każdego pliku i całości).
+- Nieudane wysłanie nie kasuje gotowej paczki: stan wraca do `gotowa_do_publikacji` z opisem w polu `blad`.
+- `status.json` ma `wygenerowano` (czas tej odpowiedzi; `zmieniono` to czas ostatniej zmiany stanu). Nieczytelny plik stanu daje
+  `status: "blad"` i `stan_pliku: "nieczytelny"` zamiast `bezczynny`.
+
+Paczek generatora mapgen (GRAPH2) agent nadal nie publikuje; ich bramka pochodzi ze `stan.json` generatora.
 
 ## 4. Diagnostyka (`GET /api/apex/diagnostyka`, `?teraz=1` wymusza świeże sprawdzenie)
 
@@ -152,14 +163,14 @@ Wycofanie: `git revert` commita scalającego w `main`; dane nie wymagają cofani
 
 ## 9. Znane ograniczenia
 
-1. Publikacja ze Stacji jest zablokowana, dopóki agent map nie podaje `bramka_publikacji` dla danej paczki (dziś: stary generator
-   nie podaje, a paczek mapgen agent sam nie publikuje). To skutek zasady z p. 3, nie błąd.
+1. Publikacja ze Stacji wymaga agenta map z bramką (lokalne-ai, zmiana z 24.12). Ze starszym agentem Stacja 1.7 odmawia publikacji,
+   więc obie zmiany wdraża się razem, agent pierwszy. Paczek mapgen agent sam nie publikuje.
 2. Pierwszy PIN może ustawić każdy w sieci domowej, zanim zrobi to właściciel (tylko świeża instalacja).
 3. Ruch w sieci domowej jest po HTTP, nie HTTPS.
 4. Brak listy dozwolonych nazw hosta (atak „DNS rebinding” ograniczają: sesja w nagłówku i kontrola `Origin`).
 5. Podgląd mapy (`podglad.html`) ładuje bibliotekę MapLibre z zewnętrznego CDN i nie ma CSP.
 6. Publiczny `/m/join` ma jeden wspólny limit prób: obcy może czasowo zablokować dołączanie kolegów.
 7. Ważności kluczy TomTom, HERE i Google Stacja nie sprawdza (stan UNKNOWN).
-8. Agent map nie podaje czasu wygenerowania stanu; Stacja ostrzega tylko, gdy stan „w toku” nie zmienia się od wielu godzin.
+8. Stacja nie używa jeszcze pola `wygenerowano` agenta; ostrzega tylko, gdy stan „w toku” nie zmienia się od wielu godzin.
 9. Wymiana kodu kolegi trzyma blokadę listy na czas wywołania dodatku (do 10 s).
 10. Nie sprawdzone na: działającym LXC 140, prawdziwym agencie, tablecie T797, Safari iOS i panelu HA.
