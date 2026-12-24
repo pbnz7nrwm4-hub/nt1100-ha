@@ -138,3 +138,94 @@ Błąd etapu = `raise BladEtapu("komunikat po polsku, co się stało i co zrobi�
    Jeśli po składaniu trzeba powtórzyć etap 5–10, mapgen mówi wprost: „Zbuduj mapę od zera”.
 8. Etap 3 kopiuje `build-inputs.json` → `evidence/BUILD-INPUTS.json` i `graph/PINS.json` → `evidence/COUNTRY-PINS.json`
    (jak `BUILD-CT100.sh`).
+9. (18.12, etap 2, doprecyzowania p. 9) `send`: adb najpierw z `params.adb` (gdy wpisany), potem PATH, `/opt/homebrew/bin`,
+   `/usr/local/bin`, `~/Library/Android/sdk/platform-tools`. Kod 6 także dla tabletu `unauthorized`/`offline` i gdy widać więcej
+   niż jedno urządzenie W DOWOLNYM stanie bez numeru (paczka nie może trafić na telefon). Wolne miejsce: `df -k`, zapasowo
+   `stat -f`; nieodczytane = błąd 2 (nie wysyłamy w ciemno); potrzeba = paczka + 1 GiB − rozmiar istniejącego `.part`. Przerwane
+   albo stojące > 5 min kopiowanie i niezgodna suma = `.part` usunięty, kod 2. `wysylka.json` ma też `tablet` i `bytes`
+   (pole `tablet` w `stan.json` też je przenosi); `stan: trwa` bez żywej blokady `.wysylka.lock` jest pokazywane jako `blad`
+   („wysyłka przerwana”).
+10. `list`: `stan` bez zmian znaczenia (wartość z `budowa.json`, np. `zwalidowana`), `rozmiar` = `bytes`; obok pola z p. 9.2,
+    a stan w słowniku p. 9.2 jako `stan_stacji`. Bez limitu 10.
+11. `clean`: plik towarzyszący przerwanego pobrania `*.part.json` traktowany jak `*.part`. Wyjście ma dodatkowe pole `uwagi`
+    (pominięte dowiązania, wątpliwości). Budowa, której odwołań do PBF/Overture nie da się odczytać (nieczytelny JSON, etap
+    zrobiony bez zapisanego pliku/wydania, katalog budowy bez `budowa.json`), wstrzymuje sprzątanie tego rodzaju zasobów.
+    Odmowa (trwa budowa) = jedno zdanie na wyjściu, kod 2. `clean` i `remove` trzymają przez chwilę `BASE/.budowa.lock`
+    (opis blokady bez `id`), żeby w tym czasie nie wystartowała budowa.
+12. `remove`: katalog najpierw dostaje nazwę `BASE/budowy/.usuwane-<ID>-<pid>`, potem jest kasowany bez śledzenia dowiązań;
+    za budowy uchodzą tylko katalogi o nazwie `RRRRMMDD-GGMMSS`. Nieczytelny `biezaca.json` albo blokada budowy bez `id` = odmowa.
+    Wyjście: jedno zdanie (kod 0 albo 2).
+13. `stan.json`: `dysk.policzono` (czas ostatniego liczenia rozmiarów); pola bez danych = `null`, nie 0. Po podpisie paczki
+    `integration_only` `decyzja` zaczyna się od „paczka podpisana, gotowa do wysłania na tablet; nie jest przeznaczona do
+    publikacji dla kolegów” i dopisuje stan wysyłki na tablet.
+14. (18.12, przegląd niezależny etapu 2) `send`: numer urządzenia po Wi-Fi zaczynający się od `adb-` jest zwykłym urządzeniem;
+    plik docelowy tej budowy o zgodnym rozmiarze, ale złej sumie, jest usuwany przed nowym kopiowaniem (nie zostaje pod końcową
+    nazwą, gdy kopiowanie się nie uda); limit kopiowania 3 h (krócej niż 4 h limitu agenta). Blokady `.budowa.lock` i
+    `.wysylka.lock`: zajęcie ponawiane przez ok. 0,3 s, bo samo sprawdzanie stanu trzyma je przez chwilę. `remove`: odmowa także,
+    gdy `biezaca.json` nie ma czytelnego `id` albo jego `paczka` leży w usuwanym katalogu. Katalog `.usuwane-<ID>-<pid>` po
+    przerwanym `remove` (proces już nie żyje) kasuje następne `remove` i `clean`; `clean --na-sucho` go wlicza. `clean`:
+    `BASE/budowy` istniejące, ale niedostępne (dowiązanie do odłączonego dysku) wstrzymuje sprzątanie PBF i Overture; katalog
+    w `BASE/budowy` o innej nazwie z `budowa.json` (ręczna kopia) też chroni swoje zasoby. Agent: polecenie, którego nie zna
+    wersja kodu paczki, wykonuje najnowsza rozpakowana wersja, a gdy żadna go nie zna – jasny komunikat; `uwagi` z `clean`
+    trafiają do tekstu dla Stacji; strona agenta oznacza zdanie wyniku `<p id=komunikat>` i Stacja czyta je stamtąd.
+
+## 9. Etap 2 (18.12.2026): tablet, historia budów, sprzątanie, powiadomienia
+
+Zasada bez zmian: nic nie dzieje się samo. Każda z tych czynności to osobny przycisk w Stacji z potwierdzeniem.
+
+### 9.1 Nowe polecenia `mapgen.py`
+
+| Polecenie | Działanie | Kod wyjścia |
+| --- | --- | --- |
+| `send [--serial S]` | kopiuje PODPISANĄ bieżącą paczkę (`biezaca.json`, podpis sprawdzony `sprawdz_podpisana`) na tablet przez `adb` | 0 = wysłano i suma zgodna; 2 = błąd; 4 = wysyłka już trwa; 6 = brak tabletu / więcej niż jeden bez `--serial` i bez `params.tablet_serial` |
+| `remove ID` | usuwa katalog `BASE/budowy/<ID>` | 0; 2 = odmowa |
+| `clean` | sprząta `BASE/zasoby` (reguły niżej) | 0; 2 |
+| `list` | jak dotąd + pola z 9.3 | 0 |
+
+`send`: `adb` szukany w PATH, `/opt/homebrew/bin`, `~/Library/Android/sdk/platform-tools`, `params.adb`. Cel na tablecie:
+`/sdcard/Download/APEX-MAP-POLAND-GRAPH2-RC-<ID>.zip` (najpierw `….zip.part`, po zgodności rozmiaru i SHA-256 liczonych NA
+TABLECIE (`adb shell sha256sum`, zapasowo `toybox sha256sum`) zmiana nazwy `mv`). Przed wysyłką kontrola wolnego miejsca na
+tablecie (rozmiar paczki + 1 GB). Na tablecie mapgen dotyka wyłącznie własnego pliku `.part` i pliku docelowego tej budowy;
+niczego nie instaluje, nie uruchamia aplikacji, nie kasuje innych plików. Plik o tej samej nazwie i zgodnej sumie = „już jest”
+(kod 0, bez kopiowania). Postęp i wynik: `BASE/wysylka.json` (zapis atomowy)
+`{"stan": "trwa|wyslano|blad", "budowa": ID, "plik": "/sdcard/Download/…", "procent": 0-100, "bytes": N, "komunikat": "…", "czas": "…Z", "tablet": "model/serial skrócony"}`;
+blokada `BASE/.wysylka.lock`. Wysyłka nie wymaga blokady budowy (może biec w czasie nowej budowy).
+
+`remove ID`: ID musi pasować do `^\d{8}-\d{6}$` i istnieć w `BASE/budowy`. Odmowa, gdy: to budowa z `biezaca.json`,
+budowa właśnie trwa (blokada), albo trwa jej wysyłka. Usuwa tylko ten katalog (ścieżka sprawdzona `realpath` wewnątrz
+`BASE/budowy`, dowiązań nie śledzi).
+
+`clean`: usuwa w `BASE/zasoby/osm` pliki PBF (i ich pliki towarzyszące), do których nie odwołuje się żadna istniejąca budowa
+ani `biezaca.json`, z wyjątkiem najnowszego; w `BASE/zasoby/overture/` wydania nieużywane przez żadną istniejącą budowę,
+z wyjątkiem najnowszego; katalogi i pliki `*.part` oraz `.niezgodny-*` starsze niż 24 h. Nie rusza `prg`, `glyphs`, `dem`, `wiki`.
+Odmowa, gdy trwa budowa. Wypisuje JSON `{"usuniete": [{"sciezka", "bytes"}], "zwolniono_bytes": N}`; opcja `--na-sucho`
+tylko liczy (to samo wyjście, nic nie kasuje).
+
+### 9.2 `stan.json`: nowe pola
+
+```json
+"tablet": {"stan": "brak|trwa|wyslano|blad", "budowa": "…", "plik": "…", "procent": 40, "komunikat": "…", "czas": "…Z"},
+"budowy": [{"id": "20261218-093153", "stan": "zrobiona|blad|zatrzymana|trwa", "start": "…Z", "koniec": "…Z", "bytes": 61234567890,
+            "biezaca": true, "podpisana": true, "zrodla": {"osm": "2026-12-17", "overture": "2026-12-16.0"},
+            "files_sha256": "9ed262b5…", "graph_generation_id": "e7eb9576…"}],
+"dysk": {"wolne_bytes": 0, "budowy_bytes": 0, "zasoby_bytes": 0, "do_zwolnienia_bytes": 0}
+```
+`budowy` najnowsze pierwsze, najwyżej 10. Rozmiary liczone najwyżej raz na 10 min (pamięć podręczna w `BASE/.rozmiary.json`),
+żeby zapis stanu co 30 s nie chodził po dysku. `tablet` pochodzi z `wysylka.json` i dotyczy tylko bieżącej paczki.
+Status po podpisie: gdy paczka jest `integration_only`, `decyzja` mówi wprost „podpisana, gotowa do wysłania na tablet;
+nie jest przeznaczona do publikacji dla kolegów”.
+
+### 9.3 Agent map i Stacja
+
+- Nowe polecenia agenta (`/api/apex/mapy-polecenie`): `tablet_wyslij` (w tle, 202; 409 gdy trwa), `budowa_usun`
+  (pole `id` = ID budowy, wymaga `potwierdzam=tak`), `zasoby_sprzataj` (wymaga `potwierdzam=tak`; bez potwierdzenia agent
+  zwraca wynik `clean --na-sucho` jako tekst „do zwolnienia X GB”). Stacja dla `budowa_usun` dopuszcza `id` w formacie `^\d{8}-\d{6}$`.
+- `status.json` agenta przekazuje dodatkowo `tablet`, `budowy`, `dysk`. Dla regionu z generatorem mapgen agent NIE przekazuje
+  pól starego generatora `raport` i `czas_budowy_s` (myliły: opisywały mapę starego generatora).
+- Powiadomienia: agent po zakończeniu budowy (zwalidowana / błąd z nazwą etapu / zatrzymana), po podpisie i po wysyłce na tablet
+  wysyła jedno krótkie zdanie istniejącym mechanizmem Maca (`~/studio/powiadom_url.txt`, jak `przeglad_rejestru.py`). Brak pliku =
+  brak powiadomień, bez błędu. Żadnych adresów ani tokenów w repozytorium i w dzienniku.
+- Stacja, ekran Budowa (mapgen): przycisk „Wyślij na tablet” (widoczny, gdy paczka podpisana; potwierdzenie; pasek postępu i wynik
+  z `tablet`), sekcja „Budowy” (tabela z `budowy`: data, stan, źródła, rozmiar, bieżąca/podpisana, przycisk „Usuń” tylko dla
+  niebieżących, z potwierdzeniem zawierającym ID), wiersz „Dysk” z przyciskiem „Posprzątaj zasoby” (najpierw pokazuje, ile zwolni).
+  Etykieta statusu dla podpisanej paczki `integration_only`: „podpisana, tylko na tablet” zamiast „gotowa do publikacji”.

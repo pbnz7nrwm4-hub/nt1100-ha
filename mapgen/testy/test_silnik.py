@@ -402,7 +402,7 @@ class TestCalosc(Baza):
         # operator-atrapa w miejscu kodu: silnik bierze ctx.operator = <kod>/operator, więc kod mapgen kopiujemy do katalogu testu
         kod = os.path.join(self.t, 'kod', 'abc1234', 'mapgen')
         os.makedirs(kod)
-        for fn in ('mapgen.py', 'silnik.py', 'pakiet.py'):
+        for fn in ('mapgen.py', 'silnik.py', 'pakiet.py', 'tablet.py', 'porzadki.py'):
             shutil.copy(os.path.join(MAPGEN, fn), kod)
         shutil.copytree(os.path.join(MAPGEN, 'etapy'), os.path.join(kod, 'etapy'))
         pomoc.operator_atrapa(os.path.join(kod, 'operator'))
@@ -597,7 +597,14 @@ class TestKontrolaWstepna(unittest.TestCase):
         self.ctx.params['overture_python'] = sys.executable      # interpreter bez SDK
         os.remove(os.path.join(self.bin, 'tippecanoe'))
         stary = os.environ['PATH']
-        os.environ['PATH'] = self.bin + os.pathsep + '/usr/bin' + os.pathsep + '/bin'
+        # katalogi systemowe bez tippecanoe: komputer testowy może mieć je zainstalowane w /usr/bin
+        system = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, system, True)
+        for kat in ('/usr/bin', '/bin'):
+            for n in os.listdir(kat):
+                if not n.startswith('tippecanoe') and not os.path.lexists(os.path.join(system, n)):
+                    os.symlink(os.path.join(kat, n), os.path.join(system, n))
+        os.environ['PATH'] = self.bin + os.pathsep + system
         try:
             with self.assertRaises(BladEtapu) as e:
                 self.kw.wykonaj(self.ctx)

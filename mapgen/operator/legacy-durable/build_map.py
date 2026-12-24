@@ -1567,7 +1567,11 @@ APEX_NAZWA_Z_TYPU_DODATKOWE = {P_VIEWPOINT: "Punkt widokowy", P_PASS: "Przełęc
 
 APEX_MARKA = os.environ.get("MAPA_APEX_MARKA", "1") != "0"                # marka stacji (profil: paliwo_marka)
 APEX_OPLATA = os.environ.get("MAPA_APEX_PARKING_OPLATA", "1") != "0"      # płatny/bezpłatny parking (profil: parkingi_platne)
-POI_PRIORYTET = {P_FUEL: 0, P_RESTAURANT: 1, P_CAFE: 1, P_PASS: 1, P_VIEWPOINT: 1, P_PARKING: 2, P_PICNIC: 2}     # przy przekroczeniu limitu zostają pierwsze: stacje, jedzenie, parkingi, reszta
+# Kolejność zostawania przy przekroczeniu limitu poi.json (24.12: szpitale, apteki, toalety i woda przed noclegami, bankomatami i parkingami).
+POI_PRIORYTET = {P_FUEL: 0, P_HOSPITAL: 0, P_PHARMACY: 0, P_TOILET: 1, P_WATER: 1, P_CHARGING: 1, P_MOTO_SHOP: 1, P_CAMP: 1, P_PASS: 1,
+                 P_VIEWPOINT: 1, P_RESTAURANT: 2, P_CAFE: 2, P_HOTEL: 3, P_PICNIC: 3, P_ATM: 4, P_PARKING: 5}
+# Pola skracane, zanim wypadnie choć jeden wpis (rodzaj, pole): adres bankomatu, parkingu i toalety mówi mniej niż położenie na mapie.
+POI_SKRACANE = ((P_PARKING, "addr"), (P_ATM, "addr"), (P_TOILET, "addr"), (P_PICNIC, "addr"))
 
 
 def poi_extra(tags, kind=None):
@@ -1605,20 +1609,36 @@ def poi_extra(tags, kind=None):
 
 def write_poi_extras(extras, path):
     """poi.json: tablica rekordów {latE6, lonE6, addr?, sub?, brand?, fee?, name? (rodzaje 11–14, 18, 19 i 20–25), k?}, klucz = współrzędne punktu jak w mapie (×1e6).
-    Limity aplikacji (MAPA_APEX_POI_MAKS wpisów, MAPA_APEX_POI_MAKS_MB): przy przekroczeniu zostają najważniejsze (stacje, jedzenie,
-    parkingi, reszta; w grupie z adresem przed bez), a liczby trafiają do <path>.raport.json (nie ma cichego ucięcia)."""
+    Limity aplikacji: MAPA_APEX_POI_MAKS wpisów i MAPA_APEX_POI_MAKS_MB (aplikacja pomija CAŁY plik > 24 MiB, stąd zapas). Przy przekroczeniu
+    najpierw znikają pola z POI_SKRACANE, potem wpisy od końca POI_PRIORYTET, równomiernie po kraju (do 24.12 wypadała północ, bo o kolejności
+    decydowała szerokość geograficzna). Liczby trafiają do <path>.raport.json (nie ma cichego ucięcia)."""
     maks = int(os.environ.get("MAPA_APEX_POI_MAKS", "300000"))
-    maks_b = int(float(os.environ.get("MAPA_APEX_POI_MAKS_MB", "24")) * 1e6)
+    maks_b = int(float(os.environ.get("MAPA_APEX_POI_MAKS_MB", "25")) * 1e6)
     rows = [dict(latE6=k[0], lonE6=k[1], **v) for k, v in sorted(extras.items())]
     liczby = {}
     for r in rows:
         liczby[str(r.get("k", "?"))] = liczby.get(str(r.get("k", "?")), 0) + 1
     razem = len(rows)
-    zostaje, bajty, ucieto = [], 2, 0
-    for r in sorted(rows, key=lambda r: (POI_PRIORYTET.get(r.get("k"), 3), 0 if r.get("addr") else 1, r["latE6"], r["lonE6"])):
-        b = len(json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) + 1
+
+    def dl(r):
+        return len(json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) + 1
+
+    suma, skrocone = 2 + sum(dl(r) for r in rows), {}
+    for rodzaj, pole in POI_SKRACANE:
+        if suma <= maks_b:
+            break
+        for r in rows:
+            if r.get("k") == rodzaj and pole in r:
+                suma -= dl(r)
+                del r[pole]
+                suma += dl(r)
+                skrocone["%s.%s" % (rodzaj, pole)] = skrocone.get("%s.%s" % (rodzaj, pole), 0) + 1
+    zostaje, bajty, ucieto, uciete_rodzaje = [], 2, 0, {}
+    for r in sorted(rows, key=lambda r: (POI_PRIORYTET.get(r.get("k"), 3), binascii.crc32(b"%d,%d" % (r["latE6"], r["lonE6"])), r["latE6"], r["lonE6"])):
+        b = dl(r)
         if len(zostaje) >= maks or bajty + b > maks_b:
             ucieto += 1
+            uciete_rodzaje[str(r.get("k", "?"))] = uciete_rodzaje.get(str(r.get("k", "?")), 0) + 1
             continue
         zostaje.append(r)
         bajty += b
@@ -1628,6 +1648,7 @@ def write_poi_extras(extras, path):
     os.replace(path + ".tmp", path)
     with open(path + ".raport.json", "w", encoding="utf-8") as f:
         json.dump({"wpisow": len(zostaje), "bajty": bajty, "wedlug_rodzaju": liczby, "znalezionych": razem, "ucietych": ucieto,
+                   "uciete_wedlug_rodzaju": uciete_rodzaje, "skrocone_pola": skrocone,
                    "limit_wpisow": maks, "limit_bajtow": maks_b,
                    "ostrzezenie": ("poi.json przekroczył limit aplikacji: ucięto %d z %d wpisów (zostały najważniejsze)" % (ucieto, razem)) if ucieto else ""},
                   f, ensure_ascii=False)

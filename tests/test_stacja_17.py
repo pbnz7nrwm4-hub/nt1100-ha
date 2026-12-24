@@ -822,7 +822,7 @@ class Diagnostyka(Podstawa):
 
     def test_kontrola_ktora_wisi_daje_nieznany_a_nie_blokuje_strony(self):
         self.A.DIAG_LIMIT_S = 1
-        self.A._d_koledzy = lambda: time.sleep(5)
+        self.A._d_koledzy = lambda: time.sleep(5) or {"status": "OK", "komunikat": "za późno"}
         self.A._d_ekipa = lambda: 1 / 0
         t0 = time.time()
         d, _ = self.d()

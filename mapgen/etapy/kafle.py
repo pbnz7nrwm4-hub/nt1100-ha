@@ -28,8 +28,10 @@ def wejscia(ctx):
     z = W.czytaj_json(os.path.join(W.operator(ctx), "ZASOBY.json"), {})
     return W.wejscia_wspolne(ctx, zalezy_od=("osm", "poi_snapshot"),
                              kod=("legacy", "legacy-durable", "bin-pomocnicze", "patch_prep_vector.py", "patch_prep_vector_snapshot.py",
+                                  "patch_prep_vector_znaki.py",
                                   "prepare_styles.py", "assets", "ZASOBY.json"),
                              prg=z.get("prg/prg-lines.geojsonseq.gz", {}).get("sha256", "brak"), glify=W.sumy_glifow(ctx),
+                             drzewa_las_mb=str(W.drzewa_las_mb(ctx)),
                              apex_paralel=str(W.params(ctx).get("apex_paralel", W.APEX_PARALEL)))
 
 
@@ -117,12 +119,29 @@ def patch_styl(d, log, variant=""):
                 log.append(i + ": bez give_way")
             if i == "dod-znaki-ikona":
                 ly = l["layout"]
+                ly["icon-allow-overlap"] = False        # U8: znaki nie rysują się jeden na drugim (jak w aplikacji od 1.0.15)
+                ly["icon-ignore-placement"] = False
                 ly["icon-size"] = scale_icon(ly["icon-size"], ICON_SCALE)
                 log.append(i + ": ikony x%s" % ICON_SCALE)
         elif i in ("signals", "dod-znaki-ikona"):
             ly = l["layout"]
             ly["icon-size"] = scale_icon(ly["icon-size"], ICON_SCALE)
             log.append(i + ": ikony x%s" % ICON_SCALE)
+
+
+def dodaj_trasy_e(d, log):
+    """Zielona tabliczka trasy europejskiej (eref z int_ref) obok numeru krajowego: osobna warstwa nad tarczami dróg głównych."""
+    ids = [l["id"] for l in d["layers"]]
+    if "road-ref-e" in ids or "road-ref-trunk" not in ids:
+        return
+    wzor = d["layers"][ids.index("road-ref-trunk")]
+    ly = dict(wzor["layout"])
+    ly.update({"icon-image": "shield-green", "text-field": ["get", "eref"], "symbol-spacing": 900, "text-size": 13})
+    d["layers"].insert(ids.index("road-ref-trunk") + 1, {
+        "id": "road-ref-e", "type": "symbol", "source": wzor["source"], "source-layer": "roads", "minzoom": 7,
+        "filter": ["all", ["has", "eref"], ["in", ["get", "highway"], ["literal", ["motorway", "trunk", "primary"]]]],
+        "layout": ly, "paint": {"text-color": "#ffffff", "text-halo-width": 0}})
+    log.append("road-ref-e: tabliczki tras E")
 
 
 def styl_105(katalog, op):
@@ -142,6 +161,7 @@ def styl_105(katalog, op):
             d = json.load(f)
         log = []
         patch_styl(d, log, v)
+        dodaj_trasy_e(d, log)
         ids = [l["id"] for l in d["layers"]]
         if len(ids) != len(set(ids)):
             raise W.blad("styl %s: zduplikowane id warstw" % v)
@@ -169,7 +189,7 @@ def wykonaj(ctx):
     binp = W.przygotuj_bin(ctx)
     glify = W.przygotuj_glify(ctx)
     env = W.srodowisko(ctx, APEX_RAPORT_KAFLE=W.p(ctx, "evidence", "vector-layers.json"))
-    for n in ("osmium", "tippecanoe"):
+    for n in ("osmium", "tippecanoe", "tile-join"):
         W.wymagaj(n, env)
     ctx.szczegol("PRG: sprawdzenie i rozpakowanie")
     przygotuj_prg(ctx)

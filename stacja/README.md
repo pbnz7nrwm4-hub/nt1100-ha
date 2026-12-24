@@ -136,6 +136,12 @@ rysuje je tylko dla `generator == "mapgen"` (stary generator wygląda jak dotąd
 - Nowe polecenia `POST /api/apex/mapy-polecenie`: `budowa_zatrzymaj`, `budowa_wznow` (obok `podpisz`). Stacja sprawdza tylko ich obecność na liście `POLECENIA_AGENTA`.
 - Przyciski: „Zbuduj mapę od zera” (`buduj_wymus`), „Wznów” (status `zatrzymana`/`blad` i istnieje `budowa`), „Zatrzymaj” (tylko `buduje`),
   „Podpisz paczkę” (tylko `czeka_na_podpis` albo `podpis.stan` = `blad`/`anulowano`, gdy paczka czeka). Zielone jest wyłącznie `podpis.stan == "podpisano"`.
+- Etap 2 (§9.3): polecenia `tablet_wyslij`, `budowa_usun` (wymaga `id` zgodnego z `^\d{8}-\d{6}$` i `potwierdzam: true`; pole `id` przyjmowane
+  tylko dla tego polecenia), `zasoby_sprzataj` (bez `potwierdzam` = na sucho, z odpowiedzi agenta Stacja wyciąga zdanie „Do zwolnienia …”).
+  Na stronie: „Wyślij na tablet” (tylko `paczka.podpisana === true`, postęp i wynik z `tablet`), tabela „Budowy” z „Usuń” (potwierdzenie z ID;
+  bez przycisku dla bieżącej/trwającej), wiersz „Dysk” z dwustopniowym „Posprzątaj zasoby”. Paczka z `integration_only` ma etykietę
+  „podpisana, tylko na tablet” i nie trafia do „Wydania”; serwer odmawia publikacji przy `tryb == "integracja"`.
+  Bez danych (`null`) nic nie jest zielone. Scenariusze: `mg_tablet`, `mg_tablet_trwa`, `mg_tablet_wyslano`, `mg_tablet_blad`.
 - Cały tekst z agenta przechodzi przez `esc()`. Makieta ma scenariusze `mg_*`; test w przeglądarce: `node tests/stacja_demo/sprawdz_przegladarka.js makieta.html` (Playwright; uruchamia go też `tests/test_stacja_wyglad.py`, jeśli jest dostępny).
 
 ## 1.7.0: utwardzenie operacyjne

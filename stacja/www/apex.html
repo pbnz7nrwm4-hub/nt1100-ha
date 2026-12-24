@@ -229,14 +229,15 @@ function render(){const d=D;
  if(TAB==="koledzy"){V.innerHTML=widokKoledzow();wiaz();wiazKoledzy();return}
  V.innerHTML=(WIDOK[TAB]||WIDOK.stan)();wiaz();wiazStrone()}
 function pigulkaAgenta(){const g=BM&&BM.agent;if(!g)return "";const po=g.postep,b=g.status==="buduje"||g.status==="publikuje";
- return `<a href="#budowa" data-tab="budowa" class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}" style="text-decoration:none"><i></i>Mapa: ${esc(BMSTAN[g.status]||g.status||"?")}${b&&po?" "+esc(po.procent)+"%":""}</a>`}
+ return `<a href="#budowa" data-tab="budowa" class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}" style="text-decoration:none"><i></i>Mapa: ${esc(etykieta(g))}${b&&po?" "+esc(po.procent)+"%":""}</a>`}
 // ---------------------------------------------------------------- STAN
 function vStan(){const d=D,u=USL||{},b=BM,g=b&&b.agent,k=d.kontakt,U=[];
  const att=(t,leaf,btn)=>U.push(`<div class="att"><span>${t}</span>${leaf?`<a href="#${leaf}" data-tab="${leaf}" class="b-link" style="display:inline-flex;align-items:center;text-decoration:none">${btn||"Otwórz"} →</a>`:""}</div>`);
  if(!d.klucz_app_ustawiony)att("<b>Brak klucza aplikacji.</b> Tablet dostaje odmowę (401).","polaczenia","Ustaw klucz");
  if(b&&!g)att("<b>Agent map nie odpowiada.</b> "+esc(b.agent_blad||b.blad||""),"polaczenia","Sprawdź adres");
  if(g&&g.status==="blad")att("<b>Budowa mapy zakończyła się błędem.</b> "+esc(g.blad||""),"budowa","Zobacz");
- if(g&&g.status==="gotowa_do_publikacji")att("<b>Zbudowana mapa czeka na Twoją decyzję o publikacji.</b>","wydania","Zobacz");
+ if(g&&tylkoTablet(g)){if(((g.tablet||{}).stan)!=="wyslano")att("<b>Podpisana paczka czeka na wysłanie na tablet.</b> Jest tylko na tablet, nie do publikacji dla kolegów.","budowa","Zobacz")}
+ else if(g&&g.status==="gotowa_do_publikacji")att("<b>Zbudowana mapa czeka na Twoją decyzję o publikacji.</b>","wydania","Zobacz");
  if(g&&(g.ciekawe_miesiac||{}).status==="czeka_na_decyzje")att("<b>Odświeżone ciekawe miejsca czekają na decyzję.</b>","budowa","Zobacz");
  for(const x of (DIAG&&Array.isArray(DIAG.uslugi)?DIAG.uslugi:[])){if(x.status!=="ERROR"&&x.status!=="DEGRADED")continue;if(x.id==="agent_map"&&((b&&!g)||(g&&g.status==="blad")))continue;
   att(`<b>${esc(x.nazwa)}: ${x.status==="ERROR"?"błąd":"problem"}.</b> ${esc(x.komunikat)}`,x.id==="stacja"||x.id==="aktualizator"?"system":x.id.startsWith("mapa")||x.id==="katalog"?"wydania":x.id==="koledzy"||x.id==="mapy_koledzy"?"koledzy":"polaczenia","Sprawdź")}
@@ -247,7 +248,7 @@ function vStan(){const d=D,u=USL||{},b=BM,g=b&&b.agent,k=d.kontakt,U=[];
  const wyd=b&&(b.opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)))[0];
  return `<section class="card"><div class="ch"><h2>Wymaga uwagi</h2>${U.length?tg("w",String(U.length)):tg("ok","nic")}</div>${U.length?`<div>${U.join("")}</div>`:'<p class="note">Nic nie czeka na Twoją decyzję.</p>'}</section>
  <div class="cols">
- ${kaf("Budowa mapy",g?esc(BMSTAN[g.status]||g.status||"?")+(bud&&po?" · "+esc(po.procent)+"%":""):b?"brak danych":"sprawdzam…",bud&&po?"krok "+esc(po.nr_kroku||"?")+" z "+esc(po["kroków"]||"?")+" · koniec ok. "+esc(po.koniec||"?"):g&&g.region?"region: "+esc(g.region==="polska"?"Polska":g.region):"",b===null?tg("","sprawdzam"):g?tg(g.status==="blad"?"bad":bud?"run":"ok",g.status==="blad"?"błąd":bud?"w toku":"agent działa"):tg("bad","agent nie odpowiada"))}
+ ${kaf("Budowa mapy",g?esc(etykieta(g))+(bud&&po?" · "+esc(po.procent)+"%":""):b?"brak danych":"sprawdzam…",bud&&po?"krok "+esc(po.nr_kroku||"?")+" z "+esc(po["kroków"]||"?")+" · koniec ok. "+esc(po.koniec||"?"):g&&g.region?"region: "+esc(g.region==="polska"?"Polska":g.region):"",b===null?tg("","sprawdzam"):g?tg(g.status==="blad"?"bad":bud?"run":"ok",g.status==="blad"?"błąd":bud?"w toku":"agent działa"):tg("bad","agent nie odpowiada"))}
  ${kaf("Mapa u kolegów",wyd?esc((wyd.nazwa||wyd.id||"")+" "+(wyd.data||"")):"brak danych",wyd&&wyd.bytes?rozm(wyd.bytes):b&&b.katalog_blad?esc(b.katalog_blad):"",wyd?tg("ok","opublikowana"):tg("","nieznane"))}
  ${kaf("Mapa na Stacji",ms&&ms.mapa?esc(REG(ms.mapa.region)+" "+(ms.mapa.built||"")):b?"brak":"sprawdzam…",ms&&ms.mapa&&ms.mapa.bytes?rozm(ms.mapa.bytes)+" · podawana tabletowi w domu":"",b===null?tg("","sprawdzam"):ms&&ms.mapa?tg("ok","jest"):tg("","brak"))}
  ${kaf("Tablet",k?esc(k.ts):"brak kontaktu",k?esc(k.ip)+(k.wersja?" · Apex "+esc(k.wersja):""):"tablet jeszcze się nie połączył",d.klucz_app_ustawiony?(dt?tg(dt.status==="OK"?"ok":"",dt.status==="OK"?"połączony teraz":k?"był, teraz brak kontaktu":"czeka"):tg("",k?"łączył się":"czeka")):tg("bad","brak klucza"))}
@@ -349,13 +350,43 @@ function podpisMg(g){const p=g.podpis;if(!p||typeof p!=="object"||!p.stan||p.sta
  if(p.stan==="anulowano")return `<p class="msg">Podpisywanie anulowane.${kom}${cz}</p>`;
  if(p.stan==="blad")return `<p class="msg bad"><b>Podpisanie nie powiodło się.</b>${kom}${cz}</p>`;
  return `<p class="msg">Podpis: ${esc(p.stan)}${kom}</p>`}
+// mapgen 2, etap 2 (KONTRAKT.md §9.2–9.3): tablet, historia budów, dysk. Tekst z agenta zawsze przez esc(); bez danych nic nie jest zielone.
+const tylkoTablet=g=>!!g&&g.generator==="mapgen"&&g.status==="gotowa_do_publikacji"&&!!g.paczka&&typeof g.paczka==="object"&&g.paczka.podpisana===true&&g.paczka.integration_only!==false;
+const etykieta=g=>tylkoTablet(g)?"podpisana, tylko na tablet":(BMSTAN[g.status]||g.status||"?");
+const OPIS_TABLET="Paczka jest podpisana. Ma znacznik „tylko integracja”: jest do sprawdzenia na Twoim tablecie, nie do publikacji dla kolegów.";
+const gbT=b=>{if(b===null||b===undefined||b==="")return "brak danych";const n=+b;return isFinite(n)&&n>=0?(n/1e9).toLocaleString("pl-PL",{minimumFractionDigits:1,maximumFractionDigits:1})+" GB":"brak danych"};
+const ID_BUD=/^[0-9]{8}-[0-9]{6}$/;
+let BMSPRZ=null;      // „Posprzątaj zasoby”: tekst agenta po pierwszym kroku (ile zwolni); null = przed pierwszym krokiem
+function tabletMg(g){const t=(g.tablet&&typeof g.tablet==="object")?g.tablet:null,pk=(g.paczka&&typeof g.paczka==="object")?g.paczka:{};
+ if(!t||!t.stan||t.stan==="brak")return pk.podpisana===true?'<p class="note">Tej paczki jeszcze nie wysłano na tablet.</p>':"";
+ if(t.budowa&&pk.budowa&&t.budowa!==pk.budowa)return "";
+ const kom=t.komunikat?esc(t.komunikat):"",cz=t.czas?` <span class="note">${esc(NASTEPNE(t.czas))}</span>`:"",kto=t.tablet?`<span class="note">${esc(t.tablet)}</span>`:"";
+ if(t.stan==="trwa"){const p=Math.max(0,Math.min(100,Math.round(+t.procent)||0));
+  return `<div><div class="ch"><b>Wysyłka na tablet: ${esc(p)}%</b>${kto}</div><div class="bar" role="progressbar" aria-label="Wysyłka na tablet" aria-valuenow="${esc(p)}" aria-valuemin="0" aria-valuemax="100" style="margin-top:8px"><i style="width:${p}%"></i></div>${kom?`<p class="note">${kom}</p>`:""}</div>`}
+ if(t.stan==="wyslano")return `<p class="msg ok"><b>Paczka jest na tablecie.</b> ${kom}${cz}</p>${t.plik?`<div class="kv"><span>Plik na tablecie</span><span class="mono">${esc(t.plik)}</span></div>`:""}`;
+ if(t.stan==="blad")return `<p class="msg bad"><b>Wysyłka na tablet nie powiodła się.</b> ${kom}${cz}</p>`;
+ return `<p class="msg">Tablet: ${esc(t.stan)} ${kom}</p>`}
+const BST={zrobiona:["zrobiona","ok"],blad:["błąd","bad"],zatrzymana:["zatrzymana",""],trwa:["trwa","run"]};
+function budowyMg(g){if(!Array.isArray(g.budowy))return "";const L=g.budowy.filter(x=>x&&typeof x==="object");
+ if(!L.length)return '<p class="note">Brak zapisanych budów.</p>';
+ return `<div class="tbl"><table class="rw"><thead><tr><th>Budowa</th><th>Stan</th><th>Źródła</th><th>Rozmiar</th><th></th></tr></thead><tbody>`+L.map(x=>{const st=BST[x.stan],id=String(x.id??""),zr=(x.zrodla&&typeof x.zrodla==="object")?x.zrodla:{};
+  const zn=(x.biezaca===true?" "+tg("ok","bieżąca"):"")+(x.podpisana===true?" "+tg("ok","podpisana"):"");
+  const us=x.biezaca===false&&x.stan!=="trwa"&&ID_BUD.test(id)?`<button type="button" class="b-link" data-bmusun="${esc(id)}" style="color:var(--bad)">Usuń</button>`:"";
+  return `<tr><td><b>${x.start?esc(NASTEPNE(x.start)):"brak daty"}</b><div class="note mono">${esc(id||"brak id")}</div></td><td>${st?tg(st[1],st[0]):tg("",x.stan?String(x.stan):"brak danych")}${zn}</td><td class="s2">OSM ${esc(zr.osm||"—")} · Overture ${esc(zr.overture||"—")}</td><td class="s2">${esc(gbT(x.bytes))}</td><td class="s2">${us}</td></tr>`}).join("")+"</tbody></table></div>"}
+function dyskMg(g){const d=(g.dysk&&typeof g.dysk==="object")?g.dysk:null;if(!d)return "";const zajety=g.status==="buduje"||g.status==="zatrzymywanie";
+ let h=`<div class="kv"><span>Dysk</span><span>wolne ${esc(gbT(d.wolne_bytes))} · budowy ${esc(gbT(d.budowy_bytes))} · zasoby ${esc(gbT(d.zasoby_bytes))} · do zwolnienia ${esc(gbT(d.do_zwolnienia_bytes))}</span></div>`;
+ if(BMSPRZ!==null)h+=`<p class="msg">Agent map: ${esc(BMSPRZ)} Usunąć te zasoby?</p><div class="row2"><button type="button" class="b-rec" id="bmsprztak">Tak, usuń zasoby</button><button type="button" class="b-out" id="bmsprznie">Anuluj</button></div>`;
+ else h+=`<div class="row2"><button type="button" class="b-out" id="bmsprzataj"${zajety?" disabled":""}>Posprzątaj zasoby</button></div><p class="note">Najpierw pokażę, ile miejsca zwolni sprzątanie; nic nie zniknie bez drugiego potwierdzenia. Usuwa stare pliki OSM i wydania Overture, których nie używa żadna budowa (najnowsze zostają), oraz niedokończone pobrania. Nie rusza budów, granic, glifów, wysokości ani Wikipedii.</p>`;
+ return h}
+function budowyKarta(g){if(!g||g.generator!=="mapgen")return "";const t=budowyMg(g),d=dyskMg(g);if(!t&&!d)return "";
+ return `<section class="card"><div class="ch"><h2>Budowy</h2>${Array.isArray(g.budowy)?'<span class="note">najnowsze pierwsze</span>':tg("","agent nie podaje historii")}</div>${t}${d}</section>`}
 const MGOPIS={bezczynny:"Nic się teraz nie buduje.",czeka_na_podpis:"Paczka jest zbudowana i sprawdzona. Czeka na podpis kluczem wydawcy.",zatrzymana:"Budowa jest zatrzymana. Możesz ją wznowić od przerwanego etapu.",zatrzymywanie:"Agent zatrzymuje budowę: bieżący etap kończy się za chwilę.",gotowa_do_publikacji:"Paczka jest zbudowana i sprawdzona. Zostaje decyzja o publikacji (ekran Wydania).",wstrzymany:"Agent jest wstrzymany. Wznów go przyciskiem niżej."};
 function panelMg(g){const po=g.postep;let h=naglowekMg(g);
- if(MGOPIS[g.status])h+=`<p>${esc(MGOPIS[g.status])}</p>`;
+ if(tylkoTablet(g))h+=`<p>${esc(OPIS_TABLET)}</p>`;else if(MGOPIS[g.status])h+=`<p>${esc(MGOPIS[g.status])}</p>`;
  if(g.status==="blad"||g.blad_szczegoly)h+=bladMg(g);
  if(po&&krokiMg(po).length&&g.status!=="bezczynny")h+=postepMg(po,g);
- return h+podpisMg(g)+dziennikMg(g)}
-function pigulka(g){const b=g.status==="buduje"||g.status==="publikuje"||g.status==="zatrzymywanie"||g.status==="czeka_na_podpis";return `<span class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}"><i></i>${esc(BMSTAN[g.status]||g.status||"?")}${g.region?" · "+esc(g.region==="polska"?"Polska":g.region):""}</span>`}
+ return h+podpisMg(g)+tabletMg(g)+dziennikMg(g)}
+function pigulka(g){const b=g.status==="buduje"||g.status==="publikuje"||g.status==="zatrzymywanie"||g.status==="czeka_na_podpis";return `<span class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}"><i></i>${esc(etykieta(g))}${g.region?" · "+esc(g.region==="polska"?"Polska":g.region):""}</span>`}
 const BR_DOM=[["generator","Generator"],["dataset","Dane i graf (GRAPH2)"],["poi","POI i Overture"],["binaria","Binaria paczki"],["konsument","Zgodność z aplikacją Apex"],["odbior","Odbiór i zgoda na wydanie"]];
 const BRAMKA=g=>{const b=g&&g.bramka_publikacji;return b&&typeof b==="object"?b:null};
 const TRYB={integracja:"integracja (paczka tylko do sprawdzenia, nie do publikacji)",publikacja:"publikacja"};
@@ -374,6 +405,7 @@ function vMapy(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent,pk
  let krok="",akcja="";
  if(!g){krok="Agent map nie odpowiada, więc nie widać stanu budowy."}
  else if(g.status==="buduje"||g.status==="publikuje"){krok="Budowa trwa. Nic nie trzeba robić.";akcja='<a href="#budowa" data-tab="budowa" class="b-link">Szczegóły budowy →</a>'}
+ else if(tylkoTablet(g)){krok="Paczka jest podpisana, tylko na tablet (nie do publikacji dla kolegów).";akcja='<button type="button" class="b-main" data-tab="budowa">Wyślij na tablet</button>'}
  else if(g.status==="gotowa_do_publikacji"){krok="Paczka jest zbudowana i czeka na Twoją decyzję.";akcja='<button type="button" class="b-main" data-tab="wydania">Przejdź do publikacji</button>'}
  else if(g.status==="blad"){krok="Ostatnia budowa zakończyła się błędem.";akcja='<button type="button" class="b-main" data-tab="budowa">Zobacz błąd</button>'}
  else if(g.status==="wstrzymany"){krok="Agent map jest wstrzymany.";akcja='<button type="button" class="b-main" data-tab="budowa">Przejdź do budowy</button>'}
@@ -383,7 +415,7 @@ function vMapy(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent,pk
  ${g&&(g.status==="buduje"||g.status==="publikuje")&&g.postep?postepHtml(g.postep,false):""}
  <div class="ch"><p>${krok}</p>${akcja}</div>${g&&typeof g.decyzja==="string"&&g.decyzja?`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`:""}</section>
  <div class="cols">${artefakt("Opublikowana u kolegów",publ,publ?tg("ok","opublikowana"):tg("",b.katalog_blad?"katalog niedostępny":"brak"),b.katalog_blad?`<p class="note">${esc(b.katalog_blad)}</p>`:"")}
- ${artefakt("Ostatnio zbudowana",kand,g?(g.status==="gotowa_do_publikacji"?tg("w","czeka na decyzję"):g.status==="buduje"?tg("run","nowa w budowie"):tg("","zbudowana")):"")}
+ ${artefakt("Ostatnio zbudowana",kand,g?(tylkoTablet(g)?tg("ok","podpisana, tylko na tablet"):g.status==="gotowa_do_publikacji"?tg("w","czeka na decyzję"):g.status==="buduje"?tg("run","nowa w budowie"):tg("","zbudowana")):"")}
  ${artefakt("Na Stacji (w domu)",dom,dom?tg("ok","podawana tabletowi"):tg("","brak"))}</div>
  ${roz?`<p class="note">${roz}</p>`:""}
  ${bramkiKarta()}
@@ -431,12 +463,12 @@ function mapyPanel(){const b=BM;if(b===null)return ladowanieMap();
  if(typeof g.decyzja==="string"&&g.decyzja)h+=`<p class="note">Decyzja agenta: ${esc(g.decyzja)}</p>`;
  if(g.budowa&&!mg)h+=`<details class="more"><summary>Co zawiera ta budowa</summary><div class="kv" style="margin-top:8px">${budowaCo(g.budowa)}</div></details>`;
  const wst=`<button type="button" class="b-out" id="bmwst">${g.status==="wstrzymany"?"Wznów agenta":"Wstrzymaj agenta"}</button><button type="button" class="b-link" id="bmods">Odśwież stan</button>`;
- if(mg){const pd=g.podpis||{},czeka=!!(pk.files_sha256&&pk.podpisana!==true),mozePodpisac=g.status==="czeka_na_podpis"||((pd.stan==="blad"||pd.stan==="anulowano")&&czeka&&!buduje);
-  h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Zbuduj mapę od zera</button>${(g.status==="zatrzymana"||g.status==="blad")&&g.budowa?'<button type="button" class="b-out" id="bmwznow">Wznów</button>':""}${g.status==="buduje"?'<button type="button" class="b-out" id="bmstop">Zatrzymaj</button>':g.status==="zatrzymywanie"?'<button type="button" class="b-out" id="bmstop" disabled>Zatrzymuje się…</button>':""}${mozePodpisac?'<button type="button" class="b-main" id="bmpodpis">Podpisz paczkę</button>':""}${wst}</div>
- <p class="note">Budowa od zera pobiera świeże dane OSM i Overture, trwa ok. 4–5 godzin, obciąża Maca i niczego nie publikuje.${mozePodpisac?" Hasło klucza wydawcy wpisujesz tylko w okienku na Macu; Stacja go nie widzi. Podpis nie publikuje mapy.":""}</p>`}
+ if(mg){const wysyla=((g.tablet&&typeof g.tablet==="object")?g.tablet:{}).stan==="trwa",pd=g.podpis||{},czeka=!!(pk.files_sha256&&pk.podpisana!==true),mozePodpisac=g.status==="czeka_na_podpis"||((pd.stan==="blad"||pd.stan==="anulowano")&&czeka&&!buduje);
+  h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Zbuduj mapę od zera</button>${(g.status==="zatrzymana"||g.status==="blad")&&g.budowa?'<button type="button" class="b-out" id="bmwznow">Wznów</button>':""}${g.status==="buduje"?'<button type="button" class="b-out" id="bmstop">Zatrzymaj</button>':g.status==="zatrzymywanie"?'<button type="button" class="b-out" id="bmstop" disabled>Zatrzymuje się…</button>':""}${mozePodpisac?'<button type="button" class="b-main" id="bmpodpis">Podpisz paczkę</button>':""}${pk.podpisana===true?'<button type="button" class="b-main" id="bmtablet"'+(wysyla?" disabled":"")+">"+(wysyla?"Wysyłam na tablet…":"Wyślij na tablet")+"</button>":""}${wst}</div>
+ <p class="note">Budowa od zera pobiera świeże dane OSM i Overture, trwa ok. 4–5 godzin, obciąża Maca i niczego nie publikuje.${mozePodpisac?" Hasło klucza wydawcy wpisujesz tylko w okienku na Macu; Stacja go nie widzi. Podpis nie publikuje mapy.":""}${pk.podpisana===true?" „Wyślij na tablet” kopiuje podpisaną paczkę przez kabel USB (albo adb po Wi-Fi) do katalogu Download na tablecie i sprawdza jej sumę; niczego nie instaluje.":""}</p>`}
  else h+=`<div class="row2"><button type="button" class="b-main" id="bmbud"${buduje?" disabled":""}>Zbuduj Polskę teraz</button>${wst}</div>
  <p class="note">Ręczna budowa trwa kilka godzin, obciąża Maca i pomija okno nocne. Budowa niczego nie publikuje.</p>`;
- return h+"</section>"}
+ return h+"</section>"+(mg?budowyKarta(g):"")}
 function harmonogramKarta(b){const g=(b||{}).agent||{},hz=((b||{}).harmonogram||{}).zadania;if(!hz||!hz.length)return "";const cm=g.ciekawe_miesiac||{},st=cm.status||"bezczynne",l=cm.liczby||{};
  const zajety=g.status==="buduje"||g.status==="publikuje"||st==="liczy";
  let h=`<section class="card"><h2>Harmonogram</h2><p class="note">Co agent robi sam i kiedy. Zadania cykliczne niczego nie publikują.</p><div>`;
@@ -480,7 +512,7 @@ function wdrozoneKarta(b){const g=(b||{}).agent;if(!g)return "";const bd=g.budow
  <p class="note">Wersja dodatku w HA i stan grafu silnika tras nie są tu jeszcze widoczne.</p></section>`}
 function vBudowa(){const b=BM;if(b===null)return ladowanieMap();return mapyPanel()+`<div class="cols2"><div class="stack">${harmonogramKarta(b)}</div><div class="stack">${wdrozoneKarta(b)}</div></div>`+parametryKarta(b)}
 function vWydania(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent||{},pk=g.paczka||{},wyd=najnowsze(b),ms=b.stacja_mapa||{},mo=ms.mapa,pb=ms.pobieranie||{};
- const bp=BRAMKA(g),pub=g.status==="gotowa_do_publikacji"&&g.region===BMR,br=Array.isArray(g.bramki)?g.bramki:[],zle=br.filter(x=>x&&["blad","fail","zablokowane"].includes(String(x.stan).toLowerCase())),zablok=zle.length>0||!bp||bp.dozwolone!==true||!pk.sha256;
+ const bp=BRAMKA(g),pub=g.status==="gotowa_do_publikacji"&&g.region===BMR&&!tylkoTablet(g),br=Array.isArray(g.bramki)?g.bramki:[],zle=br.filter(x=>x&&["blad","fail","zablokowane"].includes(String(x.stan).toLowerCase())),zablok=zle.length>0||!bp||bp.dozwolone!==true||!pk.sha256;
  let p=`<section class="card"><div class="ch"><h2>Publikacja dla kolegów</h2>${pub?tg("w","czeka na decyzję"):g.status==="publikuje"?tg("run","publikuje"):tg("","nic do publikacji")}</div>`;
  if(pub){p+=`<div class="kv"><span>Co zostanie opublikowane</span><span>${esc((pk.nazwa||pk.id||BMR)+" "+(pk.data||""))}${pk.bytes?" · "+rozm(pk.bytes)+' <span class="note">'+bajty(pk.bytes)+"</span>":""}</span><span>SHA-256</span><span class="mono">${pk.sha256?esc(pk.sha256):"brak danych"}</span><span>Format grafu</span><span>${pk.format_grafu?esc(pk.format_grafu):tg("","brak w manifeście")}</span><span>Podpis paczki</span><span>${pk.podpisana===true?tg("ok","podpisana"):pk.podpisana===false?tg("bad","niepodpisana"):tg("","brak danych")}${pk.release_approval_id?' <span class="mono">'+esc(pk.release_approval_id)+"</span>":""}${pk.integration_only?" "+tg("w","tylko integracja"):""}</span>${pk.graph_generation_id?'<span>Identyfikator grafu</span><span class="mono">'+esc(pk.graph_generation_id)+"</span>":""}<span>Gdzie</span><span>GitHub i katalog pobierania (wszyscy koledzy)</span><span>Zastąpi</span><span>${wyd?esc((wyd.nazwa||wyd.id||"")+" "+wyd.data)+" · "+rozm(wyd.bytes):"brak poprzedniej"}</span><span>Bramki</span><span>${bp?(bp.dozwolone===true?tg("ok","publikacja dozwolona"):tg("bad","publikacja zablokowana")):br.length?(zle.length?tg("bad","niezaliczone: "+zle.length):tg("ok","brak błędów w "+br.length+" kontrolach")):tg("","agent nie podaje wyników")}</span></div>`;
   if(bp&&bp.dozwolone!==true)p+=`<p class="msg bad">Publikacja jest zablokowana przez bramkę wydania${bp.tryb?" (tryb: "+esc(TRYB[bp.tryb]||bp.tryb)+")":""}.${(bp.powody||[]).length?" Powody: "+esc(bp.powody.join("; "))+".":""} Serwer Stacji odrzuci publikację.</p>`;
@@ -488,6 +520,7 @@ function vWydania(){const b=BM;if(b===null)return ladowanieMap();const g=b.agent
   else if(!bp)p+=`<p class="msg bad">Publikacja jest zablokowana: agent map nie podaje wyniku bramki wydania (pole bramka_publikacji), więc Stacja nie ma potwierdzenia, że paczka jest gotowa. Serwer Stacji odrzuci publikację do czasu aktualizacji agenta map.</p>`;
   else if(!pk.sha256)p+=`<p class="msg bad">Publikacja jest zablokowana: agent nie podaje sumy SHA-256 paczki, więc nie wiadomo, co miałoby zostać opublikowane.</p>`;
   p+=BMP?`<p class="msg">Opublikować ${esc(pk.nazwa||BMR)} dla wszystkich (GitHub + katalog)? Tego nie cofa się jednym kliknięciem.</p><div class="row2"><button type="button" class="b-rec" id="bmpubtak">Tak, opublikuj</button><button type="button" class="b-out" id="bmpubnie">Anuluj</button></div>`:`<div><button type="button" class="b-main" id="bmpub"${zablok?" disabled":""}>Opublikuj…</button></div>`}
+ else if(tylkoTablet(g))p+=`<p class="note">Podpisana paczka ma znacznik „tylko integracja”: jest do sprawdzenia na Twoim tablecie, nie do publikacji dla kolegów (ekran Budowa → „Wyślij na tablet”).</p>`;
  else p+=`<p class="note">Publikacja będzie możliwa, gdy paczka regionu zostanie zbudowana i sprawdzona. Nic nie publikuje się samo.</p>`;
  p+="</section>";
  const hist=(b.opublikowane||[]).slice().sort((x,y)=>String(y.data).localeCompare(String(x.data)));
@@ -647,6 +680,11 @@ function wiazBudowe(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#bmpodpis",()=>{if(!confirm("Na Macu pojawi się okienko z hasłem klucza wydawcy. Podpisać zbudowaną paczkę (bez publikacji)?"))return;zrob("/api/apex/mapy-polecenie",{op:"podpisz"})});on("#bmwznow",()=>{if(!confirm("Wznowić przerwaną budowę od ostatniego zrobionego etapu? Mac będzie znów liczył."))return;zrob("/api/apex/mapy-polecenie",{op:"budowa_wznow"})});on("#bmstop",()=>{if(!confirm("Zatrzymać budowę? Bieżący etap zostanie przerwany; później można ją wznowić."))return;zrob("/api/apex/mapy-polecenie",{op:"budowa_zatrzymaj"})});
  on("#bmbud",()=>{if((BM.agent||{}).generator==="mapgen"){if(!confirm("Zbudować mapę od zera? Budowa pobiera świeże dane OSM i Overture, trwa ok. 4–5 godzin, obciąża Maca i niczego nie publikuje."))return}else if(!confirm("Zbudować "+"Polskę"+" teraz? Budowa trwa kilka godzin, obciąża Maca i pomija okno nocne (01:00–06:00)."))return;zrob("/api/apex/mapy-akcja",{op:"buduj_wymus",region:BMR})});
  on("#bmwst",()=>zrob("/api/apex/mapy-akcja",{op:(BM.agent||{}).status==="wstrzymany"?"wznow":"wstrzymaj"}));
+ on("#bmtablet",()=>{if(!confirm("Wysłać podpisaną paczkę na tablet? Tablet musi być podłączony kablem USB (albo adb po Wi-Fi) z włączonym debugowaniem USB. Mac skopiuje jeden plik do katalogu Download i sprawdzi jego sumę; niczego nie instaluje ani nie kasuje."))return;zrob("/api/apex/mapy-polecenie",{op:"tablet_wyslij"})});
+ $$("[data-bmusun]").forEach(bt=>bt.onclick=()=>{const id=bt.dataset.bmusun;if(!ID_BUD.test(id))return;if(!confirm("Usunąć budowę "+id+" z Maca? Zniknie jej katalog (dane robocze i paczka tej budowy). Bieżącej paczki to nie dotyczy. Tego nie da się cofnąć."))return;zrob("/api/apex/mapy-polecenie",{op:"budowa_usun",id,potwierdzam:true})});
+ on("#bmsprzataj",async()=>{const bt=$("#bmsprzataj");if(bt)bt.disabled=true;try{const j=await api("/api/apex/mapy-polecenie",{op:"zasoby_sprzataj"});BMSPRZ=String(j.odp||"nie podał, ile miejsca zwolni.")}catch(e){msg("NIE sprawdzono, ile zwolni sprzątanie: "+e.message)}render()});
+ on("#bmsprznie",()=>{BMSPRZ=null;render()});
+ on("#bmsprztak",()=>{BMSPRZ=null;zrob("/api/apex/mapy-polecenie",{op:"zasoby_sprzataj",potwierdzam:true})});
  on("#bmmapa",()=>zrob("/api/apex/mapa-pobierz",{region:BMR}));on("#bmods",()=>{ladujBudowe()});on("#bmpub",()=>{BMP=true;render()});on("#bmpubnie",()=>{BMP=false;render()});
  on("#bmpubtak",()=>zrob("/api/apex/mapy-akcja",{op:"publikuj",region:BMR,potwierdzam:true}));
  on("#hmtak",()=>{if(!confirm("Zatwierdzić próbną paczkę jako gotową do publikacji? Nie opublikuje jej jeszcze."))return;zrob("/api/apex/mapy-akcja",{op:"ciekawe_zatwierdz"})});

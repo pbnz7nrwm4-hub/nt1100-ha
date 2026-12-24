@@ -48,14 +48,14 @@ operacja albo region = 400. Ścieżki plików są dopasowywane wzorcem (bez `..`
 Odczyt: `GET <agent>/status.json` (i inne pliki JSON). Stacja nie podąża za przekierowaniami, wymaga obiektu JSON z polem `status`,
 ogranicza rozmiar i czas. Każdy inny wynik to opisany błąd („nie odpowiada”, „HTTP n”, „zły JSON”).
 
-Polecenia: `POST <agent>/akcja` i `/profil` (formularz). Agent odpowiada stroną HTML; **potwierdzeniem jest wyłącznie HTTP 200 z
-komunikatem w pierwszym `<p><b>…</b></p>`**:
+Polecenia: `POST <agent>/akcja` i `/profil` (formularz). Agent odpowiada stroną HTML; **potwierdzeniem jest wyłącznie HTTP 200 (albo 202 dla pracy
+w tle) z komunikatem w `<p id=komunikat><b>…</b></p>` (starszy agent: `<p><b>…</b></p>`)**:
 
 | Rodzaj | Wymagany komunikat | Przykład odmowy (też HTTP 200) |
 |---|---|---|
 | operacje budowy i publikacji | zaczyna się od „Zlecono” | „Nieznana operacja.”, „Publikacja wymaga zaznaczenia potwierdzenia.” |
 | profil regionu | „Profil … zapisany” | „Profil niezapisany: …” |
-| harmonogram, parametry, podpis, zatrzymaj, wznów | dowolny komunikat przy 200; 400/403/404/409 = odmowa z powodem | |
+| harmonogram, parametry, podpis, zatrzymaj, wznów, wysyłka na tablet, usuwanie budów, sprzątanie | dowolny komunikat przy 200; 400/403/404/409 = odmowa z powodem | |
 
 Przekierowanie (3xx), strona bez komunikatu, błąd HTTP i brak odpowiedzi to zawsze błąd pokazany operatorowi. Profil jest zapisywany
 w Stacji dopiero po przyjęciu przez agenta. „Zlecono” oznacza przyjęcie zlecenia, nie wykonanie: wynik widać w `status.json`.
@@ -66,7 +66,7 @@ w Stacji dopiero po przyjęciu przez agenta. „Zlecono” oznacza przyjęcie zl
 
 1. `status == "gotowa_do_publikacji"`,
 2. `region` równy regionowi z żądania,
-3. `bramka_publikacji.dozwolone === true` (dokładnie logiczne `true`),
+3. `bramka_publikacji.dozwolone === true` (dokładnie logiczne `true`) i `bramka_publikacji.tryb` inny niż `integracja`,
 4. żaden wpis `bramki[]` nie ma stanu `blad` / `fail` / `zablokowane` i każdy wpis jest obiektem,
 5. `paczka.sha256` to 64 znaki szesnastkowe.
 

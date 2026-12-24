@@ -30,3 +30,12 @@ Sumy: `SHA256SUMS` (format `shasum -a 256`, ścieżki względne). Etapy mapgen n
 ## Celowo pominięte
 BUILD-CT100.sh, PREFLIGHT-READONLY.sh (CT100), stage_store.py (pamięć etapów CT100; mapgen ma własne zasoby), evidence/ (29 MB
 dowodów regionalnych), prg/prg-lines.geojsonseq.gz (zasób), START-HERE.md i CHECKPOINT.md (opis stanu z 13.12).
+
+## Zmiany 24.12 (audyt mapy, Adrian: „popraw wszystko”; testy/test_poi_stacje.py)
+- `legacy-durable/poi_engine.py`: jeden plac = jedna stacja (`fuel_sites`, powód wykluczenia `fuel_same_site`), marka z głosowania źródeł, wycofane
+  szyldy (Bliska, LOTOS, Statoil…) przegrywają z obecnymi; zastępuje regułę „Bliska ≤ 80 m” z 18.12. Dwa miejsca w jednym punkcie dostają
+  sąsiednie współrzędne E6 (dawniej oba wypadały z poi.json).
+- `legacy-durable/build_map.py`: tylko `write_poi_extras` i `POI_PRIORYTET` (limit poi.json: najpierw krótsze pola, potem równomiernie po kraju).
+- `patch_prep_vector_znaki.py`: podwójny STOP i przejazd = jeden znak; `eref` = numer trasy europejskiej.
+- `legacy/apex-build-prg.sh` + `legacy/kafle_punkty.py`: punkty (miejscowości, stacje, światła, znaki) nie są rozrzedzane, drzewa w osobnym
+  przebiegu z15 i `tile-join`. Przyczyna: tippecanoe rozrzedza punkty z własnym minzoom także na największym zoomie.

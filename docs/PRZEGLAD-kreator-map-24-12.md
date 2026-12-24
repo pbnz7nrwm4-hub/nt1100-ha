@@ -1,0 +1,35 @@
+# Audyt i poprawki kreatora map (24.12.2026)
+
+Zlecenie Adriana 24.12 15:37: „przejrzyj to dokładnie, czy już wyeliminowano takie błędy jak bliska w Bieruniu na Oświęcimskiej podczas gdy jest tam Orlen, uruchom porządny audyt ale również popraw wszystko”.
+Kod: nt1100-ha, gałąź `claude/project-thread-mwutea` (zawiera też mapgen etap 2 z `claude/project-thread-w19qac`). NIESCALONE, NIEZBUDOWANE, bez T797. Zastępuje pierwszą wersję raportu z tego samego dnia.
+
+## Wniosek
+Błąd „Bliska” NIE był usunięty: poprawka z 18.12 (6bb5375) leżała na niescalonej gałęzi, a na danych z grudnia i tak by nie wystarczyła. Zrobiona od nowa dla całej Polski. Na tablecie zmieni się dopiero po scaleniu, nowej budowie mapy i jej wgraniu.
+
+## Znalezione i poprawione
+| # | FAKT | Poprawka |
+|---|---|---|
+| 1 | Oświęcimska 422, Bieruń: w Overture 16.12 są cztery wpisy (ORLEN 0321, „Stacja Paliw ORLEN”, „Bliska”, ORLEN Paczka) | jedna stacja na placu; wygrywa obecna marka; punkt kontrolny w każdej budowie (`evidence/stacje-kontrola.json`, UWAGA w Stacji) |
+| 2 | Cała Polska: 12 408 wpisów stacji, ok. 7030 po scaleniu; m.in. Bliska→ORLEN 135, LOTOS→MOL 100, LOTOS→ORLEN 76 | dawny szyld (Bliska, Lotos, Statoil…) nigdy nie jest nazwą; 42 samotne = „Stacja paliw” |
+| 3 | 15 461 miejsc miało wspólny punkt z innym i oba znikały z poi.json (10 686 bankomatów, 961 aptek, 103 szpitale) | przesunięcie o 1e-6 stopnia; kolizji 0 |
+| 4 | Przy limicie poi.json ucinana była północ kraju; aplikacja pomija cały plik > 24 MiB | limit z zapasem, najpierw krótsze pola, potem równomiernie w kraju; raport `uciete_wedlug_rodzaju` |
+| 5 | tippecanoe 2.49 gubi punkty z własnym `minzoom` także na z15: STOP 138 z 266, światła i stacje 110 z 290, drzewa 93 z 224 856 (próba, okolice Bierunia) | filtr `-j` po `$zoom` + `-r1` (`kafle_punkty.py`); drzewa w osobnym przebiegu i `tile-join` |
+| 6 | Warstwa drzew nie była budowana, choć aplikacja ma przełącznik | włączona, budżet 150 MB (`drzewa_las_mb` w params.json) |
+| 7 | U8 podwójny STOP: 44 z 279 znaków ma sąsiada bliżej niż 15 m | scalanie STOP/ustąp 15 m, przejazdy 20 m |
+| 8 | Numery E są w OSM w `int_ref`, więc nie było ich w kaflach | pole `eref` i zielona tabliczka obok numeru krajowego |
+
+## Sprostowania pierwszej wersji
+- Urzędy, poczty, banki i policja (26–30) idą tylko do `a_poi.nta`; limit poi.json ich nie dotyczy.
+- Kolory tarcz: nowsza decyzja z 16.12 (A, S i krajowe czerwone, wojewódzkie żółte, E zielone) zgadza się z kodem; pytanie zbędne.
+
+## Sprawdzone
+- Testy mapgen 149 OK (w tym 18 stacji i miejsc), testy Stacji i dodatku 108 OK (test_apex 50, apex_paczka 22, stacja 36).
+- `poi_engine` na prawdziwych danych Overture 2026-12-16, prawdziwy skrypt kafli i style na próbce: przechodzi, 4 style poprawne.
+
+## Niesprawdzone
+- Pełna budowa Polski; łączenie stacji z pełnym OSM (Geofabrik niedostępny z kontenera, wpis OSM był sztuczny).
+- HIPOTEZA: gubienie punktów (5) dotyczy też wersji tippecanoe na Macu i obecnej mapy. Poprawka działa niezależnie.
+- HIPOTEZA: drzewa wydłużą budowę o 10–15 min. Nic nie sprawdzono na T797.
+- Zostaje świadomie 355 par stacji bliżej niż 100 m (różne adresy, stacje po dwóch stronach drogi).
+- Ten sam zapis `minzoom` jest w starej ścieżce CT100 `silnik-tras/apex-build.sh`; nie ruszana.
+- Aplikacja nie ma znaku marki MOL (ok. 370 stacji), AVIA i kilku mniejszych; to zmiana w aplikacji, nie w mapie.

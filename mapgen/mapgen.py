@@ -7,12 +7,16 @@ Kontrakt: KONTRAKT.md (obok). Python 3.9+, tylko biblioteka standardowa + osmium
   stop                         prosi trwającą budowę o zatrzymanie (STOP + SIGTERM do grupy procesów etapu)
   sign [--passin-stdin]        podpis paczki z biezaca.json (nic nie podmienia); 5 = złe hasło
   status                       wypisuje stan.json
-  list                         lista budów (JSON)
+  list                         lista budów (JSON): id, stan, rozmiar, źródła, bieżąca, podpisana
+  send [--serial S]            podpisana bieżąca paczka na tablet przez adb: 0 = wysłano (suma zgodna), 2 = błąd, 4 = wysyłka trwa,
+                               6 = brak tabletu albo kilka urządzeń bez numeru
+  remove ID                    usuwa katalog budowy (nie bieżącej, nie trwającej, nie wysyłanej): 0, 2 = odmowa
+  clean [--na-sucho]           sprząta BASE/zasoby (stare PBF, wydania Overture, *.part); JSON {usuniete, zwolniono_bytes}
   publish-check [--tryb integracja|publikacja]   0 = wolno, 3 = nie wolno
   attest ID STAN [--note T] [--raport R]       ręczne potwierdzenie bramki binaria/konsument/odbior
 
 Miejsca: BASE = ~/apex-map-mac (zmienna MAPGEN_BASE). Konfiguracja: BASE/mapgen/params.json.
-Nic nie publikuje, nie instaluje na tablecie, nie rusza CT100. Hasło klucza: tylko stdin (--passin-stdin) albo pytanie openssl."""
+Nic nie publikuje, nic nie instaluje na tablecie (send kopiuje jeden plik do Download), nie rusza CT100. Hasło klucza: tylko stdin (--passin-stdin) albo pytanie openssl."""
 import sys
 
 sys.dont_write_bytecode = True  # kod nie pisze do własnego katalogu
@@ -27,18 +31,9 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import pakiet  # noqa: E402
+import porzadki  # noqa: E402
 import silnik  # noqa: E402
-
-
-def _rozmiar(p):
-    tot = 0
-    for root, dirs, files in os.walk(p):
-        for fn in files:
-            try:
-                tot += os.lstat(os.path.join(root, fn)).st_size
-            except OSError:
-                pass
-    return tot
+import tablet  # noqa: E402
 
 
 def _odswiez_stan(base):
@@ -69,17 +64,46 @@ def cmd_status(a, base):
 
 
 def cmd_list(a, base):
-    bz = silnik.biezaca(base) or {}
+    rozm = porzadki.rozmiary(base)
     out = []
-    for b in silnik.lista_budow(base):
-        kat = os.path.join(silnik.katalog_budow(base), b)
-        bj = silnik.jl(os.path.join(kat, 'budowa.json'), {}) or {}
-        rel = silnik.jl(os.path.join(kat, 'paczka', pakiet.RAPORT_PODPISU))
-        out.append({'id': b, 'stan': bj.get('stan'), 'start': bj.get('start'), 'koniec': bj.get('koniec'), 'kod_commit': bj.get('kod_commit'),
-                    'rozmiar': _rozmiar(kat), 'biezaca': b == bz.get('id'), 'podpisana': bool(rel and rel.get('signature_verified')),
-                    'katalog': kat})
+    for b in porzadki.opisy_budow(base, rozm, maks=None):
+        # pola sprzed etapu 2 bez zmiany znaczenia (kontrakt p. 2): rozmiar, stan = stan z budowa.json; stan jak w stan.json obok
+        b['rozmiar'] = b.get('bytes')
+        b['stan_stacji'] = b['stan']
+        b['stan'] = (silnik.jl(os.path.join(b['katalog'], 'budowa.json'), {}) or {}).get('stan')
+        out.append(b)
     print(json.dumps(out, ensure_ascii=False, indent=1))
     return 0
+
+
+def cmd_send(a, base):
+    def odswiez():
+        if silnik.kto_buduje(base) is None:
+            silnik.zapisz_stan(base, None, trwa=False)
+    kod = tablet.wyslij(base, serial=a.serial or None, log=lambda t: print(t, flush=True), odswiez_stan=odswiez)
+    try:
+        _odswiez_stan(base)
+    except Exception as e:  # noqa: BLE001 - wynik wysyłki jest już w wysylka.json
+        print('stan.json: %s: %s' % (type(e).__name__, e))
+    return kod
+
+
+def cmd_remove(a, base):
+    kod, kom, _ = porzadki.usun_budowe(base, a.id)
+    print(kom)
+    _odswiez_stan(base)
+    return kod
+
+
+def cmd_clean(a, base):
+    kod, w = porzadki.sprzataj(base, na_sucho=a.na_sucho)
+    if w.get('blad'):
+        print(w['blad'])
+        return kod
+    print(porzadki.wynik_json(w))
+    if not a.na_sucho:
+        _odswiez_stan(base)
+    return kod
 
 
 def cmd_sign(a, base):
@@ -159,6 +183,12 @@ def parser():
     sg.add_argument('--passin-stdin', action='store_true', help='hasło klucza z pierwszej linii stdin (nigdzie nie zapisywane)')
     s.add_parser('status', help='wypisz stan.json')
     s.add_parser('list', help='lista budów (JSON)')
+    se = s.add_parser('send', help='wyślij podpisaną bieżącą paczkę na tablet (adb)')
+    se.add_argument('--serial', help='numer urządzenia z „adb devices” (gdy podłączonych jest kilka)')
+    r = s.add_parser('remove', help='usuń katalog budowy (nie bieżącej, nie trwającej)')
+    r.add_argument('id', metavar='ID')
+    c = s.add_parser('clean', help='posprzątaj BASE/zasoby (stare PBF, wydania Overture, *.part)')
+    c.add_argument('--na-sucho', action='store_true', help='tylko policz, nic nie usuwaj')
     q = s.add_parser('publish-check', help='bramka publikacji: 0 = wolno, 3 = nie wolno')
     q.add_argument('--tryb', default='integracja', choices=['integracja', 'publikacja'])
     t = s.add_parser('attest', help='ręczne potwierdzenie bramki')
@@ -185,6 +215,12 @@ def main(argv=None, etapy_pakiet='etapy'):
         return cmd_list(a, base)
     if a.c == 'publish-check':
         return cmd_publish_check(a, base)
+    if a.c == 'send':
+        return cmd_send(a, base)
+    if a.c == 'remove':
+        return cmd_remove(a, base)
+    if a.c == 'clean':
+        return cmd_clean(a, base)
     return cmd_attest(a, base)
 
 

@@ -15,6 +15,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -47,6 +48,8 @@ DOMYSLNE_PARAMS = {
 }
 
 KOD_OK, KOD_BLAD, KOD_ZATRZYMANA, KOD_ZAJETE, KOD_HASLO = 0, 2, 3, 4, 5
+ID_BUDOWY_RE = re.compile(r'[0-9]{8}-[0-9]{6}')
+DECYZJA_TYLKO_TABLET = 'podpisana, gotowa do wysłania na tablet; nie jest przeznaczona do publikacji dla kolegów'
 
 
 class BladEtapu(Exception):
@@ -133,7 +136,8 @@ def lista_budow(base):
     d = katalog_budow(base)
     if not os.path.isdir(d):
         return []
-    return sorted(n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n, 'budowa.json')))
+    # tylko nazwy RRRRMMDD-GGMMSS: katalog `.usuwane-<ID>-<pid>` (remove w toku) nie jest budową do wznowienia
+    return sorted(n for n in os.listdir(d) if ID_BUDOWY_RE.fullmatch(n) and os.path.isfile(os.path.join(d, n, 'budowa.json')))
 
 
 def biezaca(base):
@@ -173,6 +177,9 @@ def uzupelnij_path():
 
 
 # ---------- blokada ----------
+BLOKADA_PROBY, BLOKADA_CO_S = 6, 0.05
+
+
 class Blokada:
     def __init__(self, path):
         self.path = path
@@ -181,13 +188,20 @@ class Blokada:
     def zajmij(self, info=None):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as e:
-            os.close(fd)
-            if e.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
-                raise Zajete()
-            raise
+        # kilka prób: kto_buduje() (stan.json przy wysyłce na tablet, `status`, `list`) zajmuje plik na ułamek sekundy, żeby
+        # sprawdzić, czy budowa trwa; bez ponowienia budowa, `remove` albo `clean` dostawałyby wtedy fałszywe „budowa już trwa”
+        for proba in range(BLOKADA_PROBY):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as e:
+                if e.errno not in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                    os.close(fd)
+                    raise
+                if proba == BLOKADA_PROBY - 1:
+                    os.close(fd)
+                    raise Zajete()
+                time.sleep(BLOKADA_CO_S)
         self.fd = fd
         if info is not None:
             self.opisz(info)
@@ -221,7 +235,8 @@ def kto_buduje(base):
             fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except OSError:
             try:
-                return json.loads(open(p).read() or '{}')
+                with open(p) as f:
+                    return json.loads(f.read() or '{}')
             except Exception:
                 return {}
         fcntl.flock(fd, fcntl.LOCK_UN)
@@ -333,8 +348,9 @@ def oczekiwane_z_historii(base, moduly_oczek):
     return o
 
 
-def renderuj_stan(base, dyn=None, trwa=None):
-    """Składa stan.json z plików na dysku (+ bieżący etap z pamięci silnika, gdy dyn podany)."""
+def renderuj_stan(base, dyn=None, trwa=None, w_tle=False):
+    """Składa stan.json z plików na dysku (+ bieżący etap z pamięci silnika, gdy dyn podany). w_tle: rozmiary na dysku
+    przeliczane w osobnym wątku (wątek stanu trwającej budowy), inaczej najwyżej raz na 10 min w tym wywołaniu."""
     budowy = lista_budow(base)
     bid = (dyn or {}).get('id') or (budowy[-1] if budowy else None)
     kat = os.path.join(katalog_budow(base), bid) if bid else None
@@ -417,6 +433,22 @@ def renderuj_stan(base, dyn=None, trwa=None):
     praca = os.path.join(kat, 'praca') if kat else None
     if (not praca or not os.path.isdir(praca)) and bz:
         praca = os.path.join(katalog_budow(base), bz.get('id') or '', 'praca')
+    # etap 2 kontraktu (p. 9.2): tablet, historia budów, dysk; błąd tu nie może zepsuć stan.json (pola wtedy bez danych)
+    import porzadki   # noqa: E402 - tu, bo porzadki i tablet importują silnik
+    import tablet     # noqa: E402
+    try:
+        tab = tablet.stan_tabletu(base, bz)
+    except Exception:   # noqa: BLE001
+        tab = {'stan': 'brak', 'budowa': (bz or {}).get('id'), 'plik': None, 'procent': None, 'komunikat': None, 'czas': None}
+    try:
+        rozm = porzadki.rozmiary(base, w_tle=w_tle)
+    except Exception:   # noqa: BLE001
+        rozm = {}
+    try:
+        historia = porzadki.opisy_budow(base, rozm)
+    except Exception:   # noqa: BLE001
+        historia = []
+    dysk = porzadki.dysk(base, rozm)
     d = {
         'status': status, 'generator': 'mapgen', 'wersja_kontraktu': WERSJA_KONTRAKTU, 'region': 'polska', 'aktualizacja': iso(),
         'miernik': 'etapy x oczekiwany czas (z ostatniej udanej budowy, gdy jest); to szacunek',
@@ -431,7 +463,10 @@ def renderuj_stan(base, dyn=None, trwa=None):
         'blad': bj.get('blad') if status == 'blad' else None,
         'blad_szczegoly': bj.get('blad_szczegoly') if status == 'blad' else None,
         'dziennik_ogon': ogon_pliku(os.path.join(kat, 'dziennik.log'), OGON_DZIENNIKA) if kat else [],
-        'decyzja': _decyzja(status, bj, bramka, przebieg),
+        'decyzja': _decyzja(status, bj, bramka, przebieg, paczka, tab),
+        'tablet': tab,
+        'budowy': historia,
+        'dysk': dysk,
     }
     stary = jl(os.path.join(base, 'stan.json'), {}) or {}
     if isinstance(stary, dict) and 'podpis' in stary:
@@ -439,7 +474,7 @@ def renderuj_stan(base, dyn=None, trwa=None):
     return d
 
 
-def _decyzja(status, bj, bramka, przebieg):
+def _decyzja(status, bj, bramka, przebieg, paczka=None, tab=None):
     if status == 'buduje':
         return 'trwa budowa; nic nie trzeba robić'
     if status == 'zatrzymywanie':
@@ -453,14 +488,26 @@ def _decyzja(status, bj, bramka, przebieg):
     if status == 'czeka_na_podpis':
         return 'paczka zwalidowana, czeka na podpis („Podpisz paczkę”)'
     if status == 'gotowa_do_publikacji':
+        pk = paczka or {}
+        if pk.get('podpisana') and pk.get('integration_only') is not False:
+            # KONTRAKT.md p. 9.2: paczka integration_only po podpisie jest tylko na tablet Adriana
+            d = 'paczka ' + DECYZJA_TYLKO_TABLET
+            t = tab or {}
+            if t.get('stan') == 'wyslano':
+                d += '; jest już na tablecie (%s)' % (t.get('plik') or '')
+            elif t.get('stan') == 'trwa':
+                d += '; trwa wysyłka na tablet (%s%%)' % (t.get('procent') or 0)
+            elif t.get('stan') == 'blad':
+                d += '; ostatnia wysyłka na tablet nieudana: %s' % (t.get('komunikat') or '')
+            return d
         return 'paczka podpisana; bramka (%s) pozwala' % bramka.get('tryb')
     if bj.get('stan') == 'zwalidowana' and bramka and not bramka.get('dozwolone'):
         return 'paczka podpisana, ale bramka nie pozwala: ' + '; '.join(bramka.get('powody') or [])
     return 'brak trwającej budowy; „Zbuduj mapę od zera” zaczyna nową'
 
 
-def zapisz_stan(base, dyn=None, trwa=None):
-    d = renderuj_stan(base, dyn, trwa)
+def zapisz_stan(base, dyn=None, trwa=None, w_tle=False):
+    d = renderuj_stan(base, dyn, trwa, w_tle=w_tle)
     jw(os.path.join(base, 'stan.json'), d)
     return d
 
@@ -550,7 +597,7 @@ class Silnik:
 
     def zapisz_stan(self):
         try:
-            zapisz_stan(self.base, self._dyn_kopia(), trwa=True)
+            zapisz_stan(self.base, self._dyn_kopia(), trwa=True, w_tle=True)
         except Exception as e:  # stan.json nie może zatrzymać budowy; zostaje poprzedni (atomowy) plik
             self.log('nie udało się zapisać stan.json: %s: %s' % (type(e).__name__, e))
 

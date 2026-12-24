@@ -765,8 +765,7 @@ class CoBudowane(unittest.TestCase):
         fn = self.HTML[a:self.HTML.index("function budowaKarta(){")]
         for fragment in ("skrypty_commit", "skrypty_ref", "drzewa_las_mb", "dodatki_wylaczone", "profil_zamrozony", "ciekawe", "c.poi", "c.budynki"):
             self.assertIn(fragment, fn, fragment)
-        # kontrakt od mapgen 2 (main ad59697): karta „co jest budowane” tylko dla starego generatora; mapgen ma własny ekran Budowa
-        self.assertIn('g.budowa&&g.generator!=="mapgen"?`<details>', self.HTML); self.assertIn("budowaCo(g.budowa)", self.HTML)            # tylko gdy agent podaje pole (budowa w toku)
+        self.assertIn("if(g.budowa&&!mg)h+=`<details", self.HTML); self.assertIn("budowaCo(g.budowa)", self.HTML)   # tylko gdy agent podaje pole (budowa w toku); od mapgen 2 (6f587eb) nie dla generatora mapgen
 
     def test_stan_agenta_przechodzi_w_calosci(self):
         # mapy_stan przekazuje status.json agenta bez wycinania pól, więc „budowa” z agenta dociera do karty

@@ -108,6 +108,7 @@ class Baza(unittest.TestCase):
         self.bin = os.path.join(self.tmp, "atrapy")
         shim(self.bin, "osmium", ATRAPA_OSMIUM)
         shim(self.bin, "tippecanoe", "import sys; sys.exit(0)\n")
+        shim(self.bin, "tile-join", "import sys; sys.exit(0)\n")
         self.fileinfo = os.path.join(self.tmp, "fileinfo.json")
         self.ustaw_naglowek(NAGLOWEK)
         env = {"PATH": self.bin + os.pathsep + os.environ.get("PATH", ""), "FAKE_FILEINFO": self.fileinfo,

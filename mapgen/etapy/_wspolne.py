@@ -35,7 +35,11 @@ PROFIL_MAPY = {
     "MAPA_APEX_PROMY": "1", "MAPA_APEX_ZNAKI_STOP": "1", "MAPA_APEX_PRZEJAZDY_KOLEJOWE": "1", "MAPA_APEX_BRODY": "1",
     "MAPA_APEX_SZCZYTY": "1", "MAPA_APEX_ZRODLA": "1", "MAPA_APEX_POI_DODATKOWE": "postoj,uslugi,kemping",
     "MAPA_APEX_BARY": "1", "MAPA_APEX_SZLABANY": "1", "MAPA_POI_BEZ": "",
+    # 24.12 (Adrian 23.12: „drzew to ostatnio w ogóle nie widziałem”): mapgen 2 nie robił warstwy tree, choć aplikacja ma przełącznik
+    # „Drzewa na mapie”. Drzewa i szpalery z OSM + drzewa rozsypane w lasach (budżet: DRZEWA_LAS_MB, w params.json „drzewa_las_mb”).
+    "MAPA_APEX_DRZEWA": "1", "MAPA_APEX_SZPALERY": "1",
 }
+DRZEWA_LAS_MB = 150     # przy ok. 93 tys. km² lasów to drzewo co ok. 53 m; 0 = bez drzew w lasach
 # Pamięć podręczna SQLite dla kompilatora i emisji grafu na Macu (dawne MAC-IR.sh / MAC-EMIT.sh).
 SQLITE_CACHE_MIB = 12288
 APEX_PARALEL = 4
@@ -413,6 +417,7 @@ def srodowisko(ctx, **dodatkowe):
         "PYTHONDONTWRITEBYTECODE": "1", "LANG": loc, "LC_ALL": loc,
         "APEX_BUILD_SPEC": p(ctx, "build-inputs.json"), "APEX_PBF_ROOT": os.path.abspath(zasoby(ctx, "osm")),
         "APEX_PRG_LINES": p(ctx, "scratch", "prg.geojsonseq"), "MAPA_POI_SNAPSHOT": p(ctx, "poi-snapshot.json"),
+        "MAPA_APEX_DRZEWA_LAS_MB": str(drzewa_las_mb(ctx)),
         "APEX_PARALEL": str(params(ctx).get("apex_paralel", APEX_PARALEL)),
     })
     e.update(PROFIL_MAPY)
@@ -425,7 +430,14 @@ def wymagaj(narzedzie, env=None):
     if narzedzie == "osmium" and env is not None and not env.get("APEX_OSMIUM_REAL"):
         brak = True     # w PATH jest tylko bin/osmium (osmium-disk-wrapper), a prawdziwego osmium, które on woła, nie ma
     if brak:
-        raise blad("brak narzędzia %s (Homebrew: brew install %s)" % (narzedzie, {"osmium": "osmium-tool"}.get(narzedzie, narzedzie)))
+        raise blad("brak narzędzia %s (Homebrew: brew install %s)" % (narzedzie, {"osmium": "osmium-tool", "tile-join": "tippecanoe"}.get(narzedzie, narzedzie)))
+
+
+def drzewa_las_mb(ctx):
+    v = params(ctx).get("drzewa_las_mb", DRZEWA_LAS_MB)
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 1000:
+        raise blad("params.json: drzewa_las_mb ma być liczbą całkowitą 0–1000 (MB), jest %r" % (v,))
+    return v
 
 
 def dlugie(cmd):
@@ -478,7 +490,7 @@ def _klucz_bin(ctx):
         for rel, h in sumy_drzewa(os.path.join(op, k)).items():
             zrodla[k + "/" + rel] = h
     for rel in ("legacy-durable/build_map.py", "legacy-durable/cellstore.py", "legacy-durable/poi_engine.py",
-                "legacy-durable/osmium-disk-wrapper", "patch_prep_vector.py", "patch_prep_vector_snapshot.py"):
+                "legacy-durable/osmium-disk-wrapper", "patch_prep_vector.py", "patch_prep_vector_snapshot.py", "patch_prep_vector_znaki.py"):
         zrodla[rel] = sha256_pliku(os.path.join(op, rel))
     zrodla["python"] = sys.version.split()[0]
     return sha_kanon(zrodla)
@@ -496,7 +508,8 @@ def _bin_aktualny(binp, klucz):
 
 def przygotuj_bin(ctx):
     """praca/bin jak w BUILD-CT100.sh: 7 pomocników silnik-tras (sprawdzone sumą blob git z PINY.json) → patch_prep_vector.py
-    (R4: parkingi znaczące) → patch_prep_vector_snapshot.py (17.12: POI w kaflach wg poi-snapshot) → legacy/ → legacy-durable
+    (R4: parkingi znaczące) → patch_prep_vector_snapshot.py (17.12: POI w kaflach wg poi-snapshot)
+    → patch_prep_vector_znaki.py (24.12: podwójny STOP, numery tras E) → legacy/ → legacy-durable
     (build_map, cellstore, poi_engine z poprawką R4.3) → osmium-disk-wrapper jako bin/osmium. Idempotentne (znacznik z sumami)."""
     op = operator(ctx)
     binp = p(ctx, "bin")
@@ -520,7 +533,8 @@ def przygotuj_bin(ctx):
         with open(os.path.join(tmp, n), "wb") as f:
             f.write(b)
     av = os.path.join(tmp, "apex-prep-vector.py")
-    for latka, znak in (("patch_prep_vector.py", "parking_znaczacy"), ("patch_prep_vector_snapshot.py", "APEX_POI_SNAPSHOT")):
+    for latka, znak in (("patch_prep_vector.py", "parking_znaczacy"), ("patch_prep_vector_snapshot.py", "APEX_POI_SNAPSHOT"),
+                        ("patch_prep_vector_znaki.py", "scal_znaki")):
         r = subprocess.run([py(), "-B", os.path.join(op, latka), av], capture_output=True, text=True)
         with open(av, encoding="utf-8") as f:
             if r.returncode != 0 or znak not in f.read():
