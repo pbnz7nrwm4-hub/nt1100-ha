@@ -201,7 +201,8 @@ class BudowaMapgen2(unittest.TestCase):
     def test_scenariusze_makiety(self):
         import build_demo
         fx = open(os.path.join(HERE, "stacja_demo", "fixtures.js"), encoding="utf-8").read()
-        for sc in ("mg_buduje", "mg_blad", "mg_zatrzymana", "mg_czeka_podpis", "mg_haslo", "mg_podpisano"):
+        for sc in ("mg_buduje", "mg_blad", "mg_zatrzymana", "mg_czeka_podpis", "mg_haslo", "mg_podpisano",
+                   "mg_tablet", "mg_tablet_trwa", "mg_tablet_wyslano", "mg_tablet_blad"):
             self.assertIn(sc + ":", fx, sc)
             self.assertIn('value="%s"' % sc, fx, sc)
         self.assertNotIn("</script>", fx.replace("<\\/script>", ""))             # makieta jest wstawiana w <script>
@@ -219,6 +220,171 @@ class BudowaMapgen2(unittest.TestCase):
         if "browserType.launch" in r.stderr or "Executable doesn't exist" in r.stderr:
             self.skipTest("brak Chromium")
         self.assertEqual(0, r.returncode, r.stdout[-1500:] + r.stderr[-500:])
+
+
+class BudowaMapgen2Etap2(unittest.TestCase):
+    """mapgen/KONTRAKT.md §9.3: „Wyślij na tablet”, tabela „Budowy” z „Usuń”, wiersz „Dysk” z „Posprzątaj zasoby”, etykieta
+    podpisanej paczki integration_only."""
+
+    def _a(self):
+        import tempfile, apex
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg2-"))
+        wyslane = []
+        a._agent_post = lambda sciezka, pola: wyslane.append(dict(pola)) or "ok"
+        return a, wyslane, apex
+
+    def test_nowe_polecenia_na_liscie_serwera(self):
+        import apex
+        for op in ("tablet_wyslij", "budowa_usun", "zasoby_sprzataj"):
+            self.assertIn(op, apex.Apex.POLECENIA_AGENTA, op)
+            self.assertIn('op:"%s"' % op, HTML, op)
+
+    def test_id_budowy_tylko_dla_budowa_usun(self):
+        a, wyslane, apex = self._a()
+        a.mapy_polecenie("budowa_usun", {"id": "20261218-093153", "potwierdzam": True})
+        self.assertEqual({"op": "budowa_usun", "id": "20261218-093153", "potwierdzam": "tak"}, wyslane[-1])
+        for zly in ("", "../20261218-093153", "20261218-09315", "20261218-093153x", "20261218-093153\n", "budowa_nocna",
+                    "\u0662\u0660\u0662\u0666\u0661\u0662\u0661\u0668-\u0660\u0669\u0663\u0661\u0665\u0663", None):
+            with self.assertRaises(apex.BladApex, msg=repr(zly)):
+                a.mapy_polecenie("budowa_usun", {"id": zly, "potwierdzam": True})
+        with self.assertRaises(apex.BladApex):                     # bez potwierdzenia
+            a.mapy_polecenie("budowa_usun", {"id": "20261218-093153"})
+        with self.assertRaises(apex.BladApex):                     # ID budowy nie przechodzi w innych poleceniach
+            a.mapy_polecenie("zadanie_wlacz", {"id": "20261218-093153"})
+        self.assertEqual(1, len(wyslane))
+        a.mapy_polecenie("tablet_wyslij", {})
+        a.mapy_polecenie("zasoby_sprzataj", {})
+        a.mapy_polecenie("zasoby_sprzataj", {"potwierdzam": True})
+        self.assertEqual([{"op": "tablet_wyslij"}, {"op": "zasoby_sprzataj"}, {"op": "zasoby_sprzataj", "potwierdzam": "tak"}], wyslane[1:])
+
+    def test_wynik_na_sucho_od_agenta(self):
+        import tempfile, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import apex
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(h):
+                h.rfile.read(int(h.headers.get("Content-Length", "0")))
+                c = "<meta charset=utf-8><h1>Agent map</h1><p>Do zwolnienia 12.3 GB (2 pliki OSM, 1 wydanie Overture).</p><p>reszta</p>".encode()
+                h.send_response(200); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg2-"))
+        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
+        odp = a.mapy_polecenie("zasoby_sprzataj", {})
+        self.assertIn("Do zwolnienia 12.3 GB (2 pliki OSM, 1 wydanie Overture).", odp)
+        self.assertNotIn("reszta", odp)
+
+    # układ prawdziwej strony agenta (lokalne-ai apex_mapy_strona.strona): stały opis z <b> PRZED komunikatem, potem długi profil
+    STRONA_AGENTA = ("<!doctype html><meta charset=utf-8><title>Mapy Apex</title><style>body{font:15px system-ui}</style><h2>Mapy Apex: budowa i publikacja</h2>"
+                     "<p class=m>Agent buduje paczki map na Macu i <b>publikuje dopiero po twojej akceptacji</b>. Dokumentacja: dokumentacja/apex_mapy_i_ekipa.md. "
+                     "<a href='/'>← panel</a> · zalogowany</p>%s<div class=c><p>Stan: <span class='g'>bezczynny</span></p>"
+                     "<p><b>Postęp: 10%%</b> · krok <b>1 z 6</b></p></div><h3>Profil budowy: Polska (budynki: uproszczone)</h3><p>" + "Miejsca w paczce: Jedzenie. " * 20 + "</p>")
+
+    def _agent_ze_strona(self, kod, komunikat_html, opoznienie=0.0):
+        import tempfile, threading, time
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import apex
+        strona = self.STRONA_AGENTA
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(h):
+                h.rfile.read(int(h.headers.get("Content-Length", "0")))
+                time.sleep(opoznienie)
+                c = (strona % komunikat_html).encode()
+                try:
+                    h.send_response(kod); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
+                except OSError:
+                    pass
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg2-"))
+        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
+        return a, apex
+
+    def test_wynik_i_odmowa_z_prawdziwej_strony_agenta(self):
+        """Przegląd 18.12: Stacja pokazywała początek strony agenta („Profil budowy…”) zamiast wyniku, a przy odmowie stały opis
+        „publikuje dopiero po twojej akceptacji” zamiast powodu."""
+        for forma in ("<p id=komunikat><b>%s</b></p>", "<p><b>%s</b></p>"):          # nowy i starszy agent
+            for kod, kom, op, pola in ((200, "usunięto budowę 20261210-010000 (61,2 GB)", "budowa_usun", {"id": "20261210-010000", "potwierdzam": True}),
+                                       (200, "Zwolniono 12,3 GB.", "zasoby_sprzataj", {"potwierdzam": True}),
+                                       (200, "Do zwolnienia: 12,3 GB (4 plików). Uwagi: PBF nie sprzątam, bo nie wiem, których używa budowa: 20261218-093153: nieczytelne: etapy/osm.json", "zasoby_sprzataj", {}),
+                                       (202, "Wysyłam paczkę na tablet w tle; postęp i wynik w Stacji.", "tablet_wyslij", {})):
+                a, apex = self._agent_ze_strona(kod, forma % kom)
+                self.assertEqual(kom, a.mapy_polecenie(op, pola), (forma, op))
+            a, apex = self._agent_ze_strona(409, forma % "ODMOWA: 20261217-210000 to bieżąca paczka (biezaca.json): nie usuwam")
+            with self.assertRaises(apex.BladApex) as e:
+                a.mapy_polecenie("budowa_usun", {"id": "20261217-210000", "potwierdzam": True})
+            self.assertIn("to bieżąca paczka", str(e.exception))
+            self.assertNotIn("publikuje dopiero", str(e.exception))
+        a, apex = self._agent_ze_strona(200, "<p id=komunikat><b>A &lt;b&gt; &amp; B</b></p>")      # tekst, nie znaczniki
+        self.assertEqual("A <b> & B", a.mapy_polecenie("tablet_wyslij", {}))
+        a, apex = self._agent_ze_strona(409, "")                                                  # odmowa bez komunikatu: nie zgadujemy
+        with self.assertRaises(apex.BladApex) as e:
+            a.mapy_polecenie("tablet_wyslij", {})
+        self.assertNotIn("publikuje dopiero", str(e.exception))
+
+    def test_usuwanie_i_sprzatanie_maja_dluzszy_limit_czasu(self):
+        """Agent odpowiada na budowa_usun i zasoby_sprzataj (z potwierdzeniem) dopiero po skasowaniu; 10 s to za mało na ~100 GB."""
+        import apex
+        self.assertGreaterEqual(apex.Apex.AGENT_LIMIT_DLUGIE_S, 120)
+        stare = (apex.Apex.AGENT_LIMIT_S, apex.Apex.AGENT_LIMIT_DLUGIE_S)
+        self.addCleanup(lambda: (setattr(apex.Apex, "AGENT_LIMIT_S", stare[0]), setattr(apex.Apex, "AGENT_LIMIT_DLUGIE_S", stare[1])))
+        apex.Apex.AGENT_LIMIT_S, apex.Apex.AGENT_LIMIT_DLUGIE_S = 0.2, 5
+        a, _ = self._agent_ze_strona(200, "<p id=komunikat><b>gotowe</b></p>", opoznienie=0.6)
+        self.assertEqual("gotowe", a.mapy_polecenie("budowa_usun", {"id": "20261210-010000", "potwierdzam": True}))
+        self.assertEqual("gotowe", a.mapy_polecenie("zasoby_sprzataj", {"potwierdzam": True}))
+        for op, pola in (("tablet_wyslij", {}), ("zasoby_sprzataj", {})):
+            with self.assertRaises(apex.BladApex) as e:
+                a.mapy_polecenie(op, pola)
+            self.assertIn("nie odpowiada", str(e.exception))
+        apex.Apex.AGENT_LIMIT_DLUGIE_S = 0.3
+        with self.assertRaises(apex.BladApex) as e:
+            a.mapy_polecenie("budowa_usun", {"id": "20261210-010000", "potwierdzam": True})
+        self.assertIn("mogło zostać przyjęte", str(e.exception))
+
+    def test_przyciski_i_potwierdzenia(self):
+        for f in ('id="bmtablet"', "Wyślij na tablet", "Wysyłam na tablet…", "<h2>Budowy</h2>", "<span>Dysk</span>", 'id="bmsprzataj"',
+                  "Posprzątaj zasoby", 'id="bmsprztak"', 'id="bmsprznie"', 'data-bmusun="', "podpisana, tylko na tablet",
+                  "Paczka jest na tablecie.", "Wysyłka na tablet nie powiodła się."):
+            self.assertIn(f, HTML, f)
+        for op in ("tablet_wyslij", "budowa_usun"):
+            i = HTML.index('op:"%s"' % op)
+            self.assertIn("confirm(", HTML[i - 420:i], op)
+        i = HTML.index('op:"budowa_usun"')
+        self.assertIn('"Usunąć budowę "+id', HTML[i - 420:i])                 # potwierdzenie zawiera ID
+        self.assertIn("ID_BUD.test(id)", HTML[i - 420:i])
+        # sprzątanie: pierwszy krok bez potwierdzam (tylko liczy), z potwierdzam wyłącznie przycisk drugiego kroku
+        self.assertEqual(1, HTML.count('{op:"zasoby_sprzataj",potwierdzam:true}'))
+        i = HTML.index('{op:"zasoby_sprzataj",potwierdzam:true}')
+        self.assertIn('on("#bmsprztak"', HTML[i - 120:i])
+        self.assertIn('{op:"zasoby_sprzataj"}', HTML)
+        # „Wyślij na tablet” tylko dla podpisanej paczki; „Usuń” tylko dla niebieżącej, nie trwającej, z poprawnym ID
+        i = HTML.index('id="bmtablet"')
+        self.assertIn("pk.podpisana===true?", HTML[i - 120:i])
+        i = HTML.index('data-bmusun="')
+        self.assertIn('x.biezaca===false&&x.stan!=="trwa"&&ID_BUD.test(id)', HTML[i - 200:i])
+        # etykieta zamiast „gotowa do publikacji” dla podpisanej integration_only; publikacja się nie pokazuje
+        self.assertIn('g.paczka.podpisana===true&&g.paczka.integration_only!==false', HTML)
+        self.assertIn("&&!tylkoTablet(g),", HTML)
+        self.assertEqual(3, HTML.count("esc(etykieta(g))"))
+
+    def test_tekst_z_agenta_przez_esc_i_tablice(self):
+        for nazwa, nast in (("function tabletMg", "const BST="), ("function budowyMg", "function dyskMg"), ("function dyskMg", "function budowyKarta")):
+            blok = HTML[HTML.index(nazwa):HTML.index(nast)]
+            self.assertNotRegex(blok, r"innerHTML\s*=")
+        blok = HTML[HTML.index("function tabletMg"):HTML.index("const BST=")]
+        for f in ("esc(t.komunikat)", "esc(t.plik)", "esc(t.tablet)", "esc(NASTEPNE(t.czas))", 't.stan==="wyslano"'):
+            self.assertIn(f, blok, f)
+        blok = HTML[HTML.index("function budowyMg"):HTML.index("function dyskMg")]
+        for f in ("Array.isArray(g.budowy)", "esc(id", "esc(zr.osm", "esc(zr.overture", "esc(gbT(x.bytes))", 'x&&typeof x==="object"'):
+            self.assertIn(f, blok, f)
+        blok = HTML[HTML.index("function dyskMg"):HTML.index("function budowyKarta")]
+        self.assertIn("esc(BMSPRZ)", blok)
+        self.assertIn('const gbT=b=>{if(b===null||b===undefined||b==="")return "brak danych"', HTML)   # brak danych to nie 0 GB
 
 
 class BramkaPublikacjiNaSerwerze(unittest.TestCase):
@@ -272,6 +438,14 @@ class BramkaPublikacjiNaSerwerze(unittest.TestCase):
         a, wyslane, apex = self._a({"status": "gotowa_do_publikacji"})
         a.mapy_akcja("publikuj", "polska", True)                      # zgodność wsteczna: agent bez pola bramka_publikacji
         self.assertEqual(1, len(wyslane))
+
+    def test_tryb_integracji_nie_publikuje(self):
+        """§9.2: podpisana paczka integration_only jest tylko na tablet; bramka „integracja: dozwolone” nie otwiera publikacji."""
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "bramka_publikacji": {"tryb": "integracja", "dozwolone": True, "powody": []}})
+        with self.assertRaises(apex.BladApex) as e:
+            a.mapy_akcja("publikuj", "polska", True)
+        self.assertIn("tylko integracja", str(e.exception))
+        self.assertEqual([], wyslane)
 
     def test_inne_operacje_nie_zaleza_od_bramki(self):
         a, wyslane, apex = self._a({"status": "bezczynny", "bramka_publikacji": {"dozwolone": False, "powody": ["x"]}})

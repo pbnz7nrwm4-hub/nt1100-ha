@@ -405,6 +405,16 @@ def merge_records(records,previous_registry=None):
             if not fuel_name(a) or not fuel_name(b) or fuel_name(a)==fuel_name(b): continue
             da,db=provider_dates(g),provider_dates(h)
             if any(da.get(k,'')>v for k,v in db.items()): suppressed[j]=i
+    # Dawna nazwa/oznaczenie "Bliska" (maly sklep przy stacji, wczesniej stacje Lotosu) stoi na tym samym placu co stacja
+    # innej marki (ORLEN): to ta sama stacja, nie osobna. Wylaczamy rekord "Bliska", gdy w <=80 m jest stacja innej marki.
+    def _bliska(grp):
+        return any(fold(m.get('brand') or m.get('name')).startswith('bliska') for m in grp)
+    for j,h in enumerate(groups):
+        b=h[0]
+        if b['category_id']!=10 or j in suppressed or not _bliska(h): continue
+        for i in nearby(grid,b):
+            if i==j or groups[i][0]['category_id']!=10 or _bliska(groups[i]): continue
+            if distance(groups[i][0],b)<=80: suppressed[j]=i; break
     result=[]
     used_ids=set()
     for idx,g in enumerate(groups):

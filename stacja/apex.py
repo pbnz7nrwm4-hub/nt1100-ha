@@ -1112,8 +1112,22 @@ class Apex:
             a = a.rstrip("/") + "/apex-mapy"
         return a
 
+    @staticmethod
+    def _komunikat_agenta(html):
+        """Zdanie agenta map z jego strony: `<p id=komunikat><b>…</b></p>` (starszy agent: `<p><b>…</b></p>`). Pierwsze `<b>` strony
+        to stały opis („publikuje dopiero po twojej akceptacji”), a jej początek to nagłówek i profil, więc bez tego Stacja pokazywała
+        je zamiast wyniku i zamiast powodu odmowy. "" gdy strona nie ma komunikatu."""
+        m = re.search(r"<p(?:\s+id=[\"']?komunikat[\"']?)?\s*>\s*<b>([^<]*)</b>\s*</p>", html or "", flags=re.I)
+        return re.sub(r"\s+", " ", html_unescape(m.group(1))).strip()[:400] if m else ""
+
+    AGENT_LIMIT_S = 10
+    AGENT_LIMIT_DLUGIE_S = 150     # budowa_usun i zasoby_sprzataj: agent odpowiada dopiero po skasowaniu (budowa to ok. 100 GB)
+
     def _agent_post(self, sciezka, pola):
         """Agent przyjmuje formularze i odpowiada HTML-em; zwracamy jego zdanie bez znaczników."""
+        p = dict(pola)
+        dlugie = p.get("op") == "budowa_usun" or (p.get("op") == "zasoby_sprzataj" and p.get("potwierdzam") == "tak")
+        limit_s = self.AGENT_LIMIT_DLUGIE_S if dlugie else self.AGENT_LIMIT_S
         dane = urlencode(pola).encode()
         if len(dane) > 3900:
             raise BladApex("Za dużo pól dla agenta map.")
@@ -1123,7 +1137,7 @@ class Apex:
             def redirect_request(self, *a, **k):
                 return None
         try:
-            with urllib.request.build_opener(_BezPrzekierowan).open(r, timeout=10) as f:
+            with urllib.request.build_opener(_BezPrzekierowan).open(r, timeout=limit_s) as f:
                 html = f.read(32 << 10).decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             # Agent po przyjęciu polecenia przekierowuje przeglądarkę na swoją stronę; dla Stacji to znaczy „przyjęto”.
@@ -1139,18 +1153,30 @@ class Apex:
             # 18.12: agent podaje powód odmowy w treści strony (<p><b>…</b></p>); bez tego Stacja pokazywała samo „HTTP 409”.
             powod = ""
             try:
-                m = re.search(r"<b>(.*?)</b>", e.read(32 << 10).decode("utf-8", "replace"), flags=re.S)
-                if m:
-                    powod = re.sub(r"\s+", " ", html_unescape(re.sub(r"<[^>]+>", " ", m.group(1)))).strip()[:240]
+                tresc = e.read(32 << 10).decode("utf-8", "replace")
+                powod = self._komunikat_agenta(tresc)
+                if not powod and "Mapy Apex" not in tresc:      # inna, prosta strona odmowy (nie pełna strona agenta)
+                    m = re.search(r"<b>(.*?)</b>", tresc, flags=re.S)
+                    if m:
+                        powod = re.sub(r"\s+", " ", html_unescape(re.sub(r"<[^>]+>", " ", m.group(1)))).strip()[:240]
             except (OSError, ValueError):
                 pass
             raise BladApex("Agent map odmówił: %s" % powod if powod else "Agent map: HTTP %d" % e.code, 502)
         except (urllib.error.URLError, OSError) as e:
+            if limit_s > self.AGENT_LIMIT_S and "timed out" in str(getattr(e, "reason", e)).lower():
+                raise BladApex("Agent map nie skończył w %d s. Polecenie mogło zostać przyjęte i nadal trwać na Macu: odśwież stan za chwilę, zanim je powtórzysz." % limit_s, 502)
             raise BladApex("Agent map nie odpowiada (%s)." % str(getattr(e, "reason", e))[:80], 502)
+        kom = self._komunikat_agenta(html)
+        if kom:
+            return kom
         t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
         t = re.sub(r"<[^>]+>", " ", t)
         t = re.sub(r"\s+", " ", t.replace("&nbsp;", " ").replace("&amp;", "&")).strip()
         m = re.search(r"(Zlecono[^.]*\.|Profil[^.]*\.)", t)
+        # §9.3: „Posprzątaj zasoby” bez potwierdzenia = agent podaje wynik clean --na-sucho („do zwolnienia X GB”); kropka dziesiętna to nie koniec zdania
+        z = re.search(r"((?:[^.]|\.\d)*do zwolnienia(?:[^.]|\.\d)*\.?)", t, flags=re.I)
+        if z:
+            return z.group(1).strip()[:240]
         return (m.group(1) if m else t)[:240]
 
     def mapy_stan(self):
@@ -1225,6 +1251,9 @@ class Apex:
         if not isinstance(g, dict):
             return "stan agenta map jest nieczytelny"
         b = g.get("bramka_publikacji")
+        if isinstance(b, dict) and b.get("tryb") == "integracja":
+            # mapgen/KONTRAKT.md §9.2: paczka integration_only jest tylko na tablet; „dozwolone” w trybie integracji nie znaczy „publikuj”
+            return "paczka ma znacznik tylko integracja (integration_only): jest na tablet, nie do publikacji dla kolegów"
         if isinstance(b, dict) and b.get("dozwolone") is not True:
             powody = b.get("powody")
             return "; ".join(str(x) for x in powody)[:300] if isinstance(powody, list) and powody else "agent nie dopuszcza publikacji"
@@ -1233,17 +1262,24 @@ class Apex:
             return "niezaliczone kontrole: " + ", ".join(zle)
         return ""
 
-    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij", "podpisz", "budowa_zatrzymaj", "budowa_wznow")
+    POLECENIA_AGENTA = ("zadanie_wlacz", "zadanie_wylacz", "zadanie_termin", "zadanie_uruchom", "parametr_ustaw", "parametr_domyslny", "parametr_cofnij", "podpisz", "budowa_zatrzymaj", "budowa_wznow",
+                        "tablet_wyslij", "budowa_usun", "zasoby_sprzataj")
+    ID_BUDOWY = r"[0-9]{8}-[0-9]{6}"      # mapgen/KONTRAKT.md §9.3: `id` budowy (RRRRMMDD-GGMMSS) tylko dla budowa_usun
 
     def mapy_polecenie(self, op, pola):
         """Polecenia nowego API agenta map (harmonogram, zadania, parametry z historią). Walidację zakresów i opisy robi agent; Stacja sprawdza tylko kształt."""
         if op not in self.POLECENIA_AGENTA:
             raise BladApex("Nieznane polecenie.")
         f = [("op", op)]
+        if op == "budowa_usun":
+            if not re.fullmatch(self.ID_BUDOWY, str(pola.get("id") or "")):
+                raise BladApex("Usunąć można tylko budowę o identyfikatorze RRRRMMDD-GGMMSS.")
+            if pola.get("potwierdzam") is not True:
+                raise BladApex("Usunięcie budowy wymaga potwierdzenia.")
         for k in ("id", "wartosc", "wpis", "dzien", "okno_od", "okno_do"):
             if pola.get(k) not in (None, ""):
                 w = str(pola[k])[:80]
-                if k == "id" and not re.fullmatch(r"[a-z_-]{2,40}", w):
+                if k == "id" and not re.fullmatch(self.ID_BUDOWY if op == "budowa_usun" else r"[a-z_-]{2,40}", w):
                     raise BladApex("Nieznany identyfikator.")
                 if k == "wpis" and not w.isdigit():
                     raise BladApex("Numer wpisu historii musi być liczbą.")
