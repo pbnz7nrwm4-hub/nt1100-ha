@@ -71,3 +71,7 @@ Błąd „Bliska” NIE był usunięty: poprawka z 18.12 (6bb5375) leżała na n
 - Przyczyna: Stacja 1.7 miała przycisk, a agent map na Macu (lokalne-ai main ebff709) nie znał polecenia; obsługa leżała w niescalonym d9a0147.
 - Naprawa: lokalne-ai 0fb5fe5 (gałąź claude/project-thread-mwutea): scalony etap 2 (wysyłka, usuwanie budów, sprzątanie, powiadomienia), postęp wprost z wysylka.json, zerwana wysyłka to błąd zamiast wiecznego „wysyłam”. Stacja 1.7.1: podczas wysyłki ekran odświeża się co ok. 20 s (było co 2 min).
 - Test całej drogi: `lokalne-ai/studio/bin/test_apex_mapy_tablet.py` (Stacja → panel → agent → mapgen send → atrapa adb). Bez prawdziwego tabletu i Maca.
+
+## Jazda 25.12 (Adrian 16:53)
+- „wróciłem z jazdy z nową wersją, nie mam uwag do mapy”. Mapa przyjęta bez uwag na T797; poszczególnych poprawek osobno nie potwierdzano zdjęciami.
+- Otwarte: MP8 (znak marki MOL i AVIA w aplikacji), możliwe powtórki aptek i części stacji.
