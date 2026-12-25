@@ -66,3 +66,8 @@ Błąd „Bliska” NIE był usunięty: poprawka z 18.12 (6bb5375) leżała na n
 - Kafle 2,9 GB (było 3,16), paczka 5 523 MB (było 5 805 MB).
 - Stacji jest więcej, niż wynikałoby z samego Overture (ok. 7 tys.); część wpisów tylko z OSM może być powtórzeniem w większej odległości. Do sprawdzenia na tablecie.
 - Niesprawdzone: liczba kafli na zoomie 6 i 8 (tło sąsiednich krajów), wygląd i działanie na T797.
+
+## „Wyślij na tablet” (MP14, 25.12 13:20)
+- Przyczyna: Stacja 1.7 miała przycisk, a agent map na Macu (lokalne-ai main ebff709) nie znał polecenia; obsługa leżała w niescalonym d9a0147.
+- Naprawa: lokalne-ai 0fb5fe5 (gałąź claude/project-thread-mwutea): scalony etap 2 (wysyłka, usuwanie budów, sprzątanie, powiadomienia), postęp wprost z wysylka.json, zerwana wysyłka to błąd zamiast wiecznego „wysyłam”. Stacja 1.7.1: podczas wysyłki ekran odświeża się co ok. 20 s (było co 2 min).
+- Test całej drogi: `lokalne-ai/studio/bin/test_apex_mapy_tablet.py` (Stacja → panel → agent → mapgen send → atrapa adb). Bez prawdziwego tabletu i Maca.

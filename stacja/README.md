@@ -152,3 +152,9 @@ ograniczenia: [DOKUMENTACJA-1.7.md](DOKUMENTACJA-1.7.md).
 
 Co zauważy operator: zmiana PIN-u pyta o dotychczasowy; „Zaktualizuj teraz” działa tylko po zalogowaniu; po wygaśnięciu sesji strona
 sama wraca do PIN-u; przycisk publikacji jest zablokowany z podanym powodem, gdy agent nie potwierdza gotowości paczki.
+
+## 1.7.1: widoczny postęp wysyłki na tablet
+
+Podczas „Wyślij na tablet” ekran Budowa odświeża się sam co ok. 20 s (było co 2 min). Sama wysyłka wymaga agenta map z obsługą
+`tablet_wyslij` (lokalne-ai, 25.12); starszy agent odrzuca polecenie. Całą drogę od przycisku do tabletu sprawdza
+`lokalne-ai/studio/bin/test_apex_mapy_tablet.py`.

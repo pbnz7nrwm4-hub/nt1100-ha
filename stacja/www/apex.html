@@ -761,13 +761,14 @@ function arkusz(t){const v=document.createElement("div");v.className="veil";
  v.querySelector("textarea").value=t;document.body.appendChild(v);v.querySelector("#zam").onclick=()=>v.remove();v.onclick=e=>{if(e.target===v)v.remove()}}
 // Odświeżanie: stan Stacji co 20 s; stan map sam tylko podczas budowy i nie częściej niż co 60 s (każde pytanie o mapy sięga też do katalogu w internecie).
 let BMTS=0;
+// 1.7.1: podczas wysyłki na tablet co ok. 20 s (trwa kilka–kilkanaście minut; wcześniej co 2 min i postęp wyglądał na zatrzymany)
+function coIleMapy(g){if(g&&g.tablet&&g.tablet.stan==="trwa")return 15000;return g&&(g.status==="buduje"||g.status==="publikuje"||g.status==="zatrzymywanie")?60000:120000}
 async function odswiez(wymus){clearTimeout(timer);
  try{D=await api("/api/apex/stan");OFF="";OKTS=Date.now();
   const wolno=wymus===true||(!document.querySelector(".veil")&&!(document.querySelector("#plik")&&document.querySelector("#plik").files.length)&&!pisze());
   if(wolno)render()}
  catch(e){if(D&&D.zalogowany&&!/PIN|Sesja/.test(e.message)){OFF=e.message;if(!pisze())render()}else if(D&&SES===null){D={zalogowany:false,pin_ustawiony:true};msg(e.message);render()}else $("#app").innerHTML=`<div class="login"><p class="msg bad">Stacja nie odpowiada: ${esc(e.message)}</p></div>`}
- const g=BM&&BM.agent,praca=g&&(g.status==="buduje"||g.status==="publikuje"||g.status==="zatrzymywanie");
- if(D&&D.zalogowany&&BM&&MAPOWE.includes(TAB)&&!document.hidden&&Date.now()-BMTS>(praca?60000:120000)){BMTS=Date.now();ladujBudowe()}
+ if(D&&D.zalogowany&&BM&&MAPOWE.includes(TAB)&&!document.hidden&&Date.now()-BMTS>coIleMapy(BM.agent)){BMTS=Date.now();ladujBudowe()}
  if(D&&D.zalogowany&&TAB==="stan"&&!document.hidden&&Date.now()-DIAGTS>30000)ladujDiag();
  timer=setTimeout(odswiez,20000)}
 // Wersja Stacji i „Zaktualizuj teraz”

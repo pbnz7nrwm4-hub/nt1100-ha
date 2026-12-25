@@ -198,6 +198,19 @@ class BudowaMapgen2(unittest.TestCase):
             r = subprocess.run(["node", "--check", f], capture_output=True, text=True)
             self.assertEqual(0, r.returncode, r.stderr[:400])
 
+    def test_postep_wysylki_odswieza_sie_czesto(self):
+        """1.7.1 (MP14): podczas wysyłki na tablet ekran pyta agenta co ok. 20 s, w budowie co minutę, poza tym co 2 minuty."""
+        import shutil, subprocess
+        if not shutil.which("node"):
+            self.skipTest("brak node")
+        with open(os.path.join(HERE, "..", "stacja", "www", "apex.html"), encoding="utf-8") as f:
+            h = f.read()
+        f = re.search(r"^function coIleMapy\(g\)\{.*\}$", h, flags=re.M).group(0)
+        self.assertIn("Date.now()-BMTS>coIleMapy(BM.agent)", h)
+        r = subprocess.run(["node", "-e", f + ";console.log([{status:'bezczynny',tablet:{stan:'trwa'}},{status:'buduje'},{status:'bezczynny',tablet:{stan:'wyslano'}},null].map(coIleMapy).join())"],
+                           capture_output=True, text=True)
+        self.assertEqual("15000,60000,120000,120000", r.stdout.strip(), r.stderr)
+
     def test_scenariusze_makiety(self):
         import build_demo
         fx = open(os.path.join(HERE, "stacja_demo", "fixtures.js"), encoding="utf-8").read()
