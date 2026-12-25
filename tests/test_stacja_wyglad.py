@@ -85,7 +85,7 @@ class BudowaMapgen2(unittest.TestCase):
         import tempfile, apex
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-mg-"))
         wyslane = []
-        a._agent_post = lambda sciezka, pola: wyslane.append(dict(pola)) or "ok"
+        a._agent_post = lambda sciezka, pola, tryb="api": wyslane.append(dict(pola)) or "ok"
         a.mapy_polecenie("budowa_zatrzymaj", {})
         a.mapy_polecenie("budowa_wznow", {})
         self.assertEqual(["budowa_zatrzymaj", "budowa_wznow"], [w["op"] for w in wyslane])
@@ -388,7 +388,8 @@ class BudowaMapgen2Etap2(unittest.TestCase):
 
 
 class BramkaPublikacjiNaSerwerze(unittest.TestCase):
-    """Stacja 1.6: bramkę wydania z status.json agenta egzekwuje serwer, nie tylko przycisk w przeglądarce."""
+    """Stacja 1.6: bramkę wydania z status.json agenta egzekwuje serwer, nie tylko przycisk w przeglądarce.
+    Stacja 1.7: bramka odmawia, gdy brak jawnej zgody (stan, region, dozwolone=true, suma paczki); szerzej w test_stacja_17.py."""
 
     def _a(self, status):
         import json, tempfile, threading
@@ -407,11 +408,11 @@ class BramkaPublikacjiNaSerwerze(unittest.TestCase):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-bramka-"))
         u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
         wyslane = []
-        a._agent_post = lambda sciezka, pola: wyslane.append(dict(pola)) or "ok"
+        a._agent_post = lambda sciezka, pola, tryb="api": wyslane.append(dict(pola)) or "ok"
         return a, wyslane, apex
 
     def test_zablokowana_bramka_odrzuca_publikacje(self):
-        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "bramka_publikacji": {"tryb": "publikacja", "dozwolone": False, "powody": ["brak podpisu", "konsument: nie_wykonano"]}})
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "region": "polska", "paczka": {"sha256": "ab" * 32}, "bramka_publikacji": {"tryb": "publikacja", "dozwolone": False, "powody": ["brak podpisu", "konsument: nie_wykonano"]}})
         with self.assertRaises(apex.BladApex) as e:
             a.mapy_akcja("publikuj", "polska", True)
         self.assertEqual(409, e.exception.kod)
@@ -419,29 +420,35 @@ class BramkaPublikacjiNaSerwerze(unittest.TestCase):
         self.assertEqual([], wyslane)                                # do agenta nic nie poszło
 
     def test_dozwolona_bramka_przepuszcza_tylko_z_potwierdzeniem(self):
-        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "bramka_publikacji": {"tryb": "publikacja", "dozwolone": True, "powody": []}})
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "region": "polska", "paczka": {"sha256": "ab" * 32}, "bramka_publikacji": {"tryb": "publikacja", "dozwolone": True, "powody": []}})
         with self.assertRaises(apex.BladApex):
             a.mapy_akcja("publikuj", "polska", False)
         a.mapy_akcja("publikuj", "polska", True)
-        self.assertEqual("publikuj", wyslane[-1]["op"])
+        self.assertEqual(("publikuj", "ab" * 32), (wyslane[-1]["op"], wyslane[-1]["sha256"]))      # 1.7: Stacja podaje, którą paczkę zatwierdziła bramka
 
     def test_niezaliczona_bramka_z_listy_tez_blokuje(self):
-        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "bramki": [{"id": "generator", "stan": "ok"}, {"id": "dataset", "stan": "blad"}]})
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "region": "polska", "paczka": {"sha256": "ab" * 32}, "bramka_publikacji": {"dozwolone": True}, "bramki": [{"id": "generator", "stan": "ok"}, {"id": "dataset", "stan": "blad"}]})
         with self.assertRaises(apex.BladApex):
             a.mapy_akcja("publikuj", "polska", True)
         self.assertEqual([], wyslane)
 
-    def test_brak_stanu_agenta_nie_publikuje_a_stary_agent_bez_bramki_tak(self):
+    def test_brak_stanu_agenta_nie_publikuje_i_stary_agent_bez_bramki_tez_nie(self):
         a, wyslane, apex = self._a(None)
         with self.assertRaises(apex.BladApex):
             a.mapy_akcja("publikuj", "polska", True)
-        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji"})
-        a.mapy_akcja("publikuj", "polska", True)                      # zgodność wsteczna: agent bez pola bramka_publikacji
-        self.assertEqual(1, len(wyslane))
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "region": "polska", "paczka": {"sha256": "ab" * 32}})
+        # ZMIANA KONTRAKTU 1.7 (świadoma, bezpieczeństwo przed zgodnością): do 1.6 agent bez pola bramka_publikacji publikował.
+        # Brak wiarygodnego potwierdzenia gotowości = brak zgody, więc taki agent dostaje odmowę z opisem.
+        with self.assertRaises(apex.BladApex) as e:
+            a.mapy_akcja("publikuj", "polska", True)
+        self.assertEqual(409, e.exception.kod)
+        self.assertIn("bramka_publikacji", str(e.exception))
+        self.assertEqual([], wyslane)
 
     def test_tryb_integracji_nie_publikuje(self):
         """§9.2: podpisana paczka integration_only jest tylko na tablet; bramka „integracja: dozwolone” nie otwiera publikacji."""
-        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "bramka_publikacji": {"tryb": "integracja", "dozwolone": True, "powody": []}})
+        a, wyslane, apex = self._a({"status": "gotowa_do_publikacji", "region": "polska", "paczka": {"sha256": "ab" * 32},      # 1.7: komplet pól, żeby odmowa wynikała z trybu
+                                    "bramka_publikacji": {"tryb": "integracja", "dozwolone": True, "powody": []}})
         with self.assertRaises(apex.BladApex) as e:
             a.mapy_akcja("publikuj", "polska", True)
         self.assertIn("tylko integracja", str(e.exception))

@@ -143,3 +143,12 @@ rysuje je tylko dla `generator == "mapgen"` (stary generator wygląda jak dotąd
   „podpisana, tylko na tablet” i nie trafia do „Wydania”; serwer odmawia publikacji przy `tryb == "integracja"`.
   Bez danych (`null`) nic nie jest zielone. Scenariusze: `mg_tablet`, `mg_tablet_trwa`, `mg_tablet_wyslano`, `mg_tablet_blad`.
 - Cały tekst z agenta przechodzi przez `esc()`. Makieta ma scenariusze `mg_*`; test w przeglądarce: `node tests/stacja_demo/sprawdz_przegladarka.js makieta.html` (Playwright; uruchamia go też `tests/test_stacja_wyglad.py`, jeśli jest dostępny).
+
+## 1.7.0: utwardzenie operacyjne
+
+Bezpieczeństwo logowania i sesji, odmowa publikacji bez jawnej zgody bramki, potwierdzenia agenta zamiast „każda odpowiedź to sukces”,
+zapis atomowy z kopią ustawień, karta „Stan usług” z pięcioma stanami. Pełny opis, kontrakty, odtwarzanie, testy i znane
+ograniczenia: [DOKUMENTACJA-1.7.md](DOKUMENTACJA-1.7.md).
+
+Co zauważy operator: zmiana PIN-u pyta o dotychczasowy; „Zaktualizuj teraz” działa tylko po zalogowaniu; po wygaśnięciu sesji strona
+sama wraca do PIN-u; przycisk publikacji jest zablokowany z podanym powodem, gdy agent nie potwierdza gotowości paczki.

@@ -654,7 +654,7 @@ class MapaNaStacji(unittest.TestCase):
     def test_polecenia_nowego_api_agenta_i_ksztalt_pol(self):
         a = apex.Apex(tempfile.mkdtemp(prefix="apex-pp-"))
         wyslane = []
-        a._agent_post = lambda sciezka, pola: wyslane.append((sciezka, dict(pola))) or "ok"
+        a._agent_post = lambda sciezka, pola, tryb="api": wyslane.append((sciezka, dict(pola))) or "ok"      # 1.7: trzeci argument = rodzaj wymaganego potwierdzenia
         a.mapy_polecenie("parametr_ustaw", {"id": "ciekawe_prog", "wartosc": 35})
         self.assertEqual(("/akcja", {"op": "parametr_ustaw", "id": "ciekawe_prog", "wartosc": "35"}), wyslane[-1])
         a.mapy_polecenie("zadanie_uruchom", {"id": "ciekawe-miesiecznie", "potwierdzam": True, "ignorowane": 1})
@@ -769,9 +769,20 @@ class CoBudowane(unittest.TestCase):
 
     def test_stan_agenta_przechodzi_w_calosci(self):
         # mapy_stan przekazuje status.json agenta bez wycinania pól, więc „budowa” z agenta dociera do karty
-        with open(os.path.join(HERE, "..", "stacja", "apex.py"), encoding="utf-8") as f:
-            kod = f.read()
-        self.assertIn('out["agent"] = json.loads(f.read(256 << 10))', kod)
+        # 1.7: odczyt idzie przez _agent_get (bez przekierowań, z opisem błędu); sprawdzane zachowanie, nie linia kodu
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        stan = {"status": "buduje", "region": "polska", "budowa": {"budynki": "pelne"}, "pole_ktorego_stacja_nie_zna": [1, 2]}
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(h):
+                c = json.dumps(stan).encode()
+                h.send_response(200); h.send_header("Content-Length", str(len(c))); h.end_headers(); h.wfile.write(c)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        a = apex.Apex(tempfile.mkdtemp(prefix="apex-stan-"))
+        u = a.ust(); u["agentMapUrl"] = "http://127.0.0.1:%d" % srv.server_port; a.zapisz_ust(u)
+        self.assertEqual(stan, a.mapy_stan()["agent"])
 
 
 class JedenAdresAgenta(unittest.TestCase):

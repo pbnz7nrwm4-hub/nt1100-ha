@@ -58,6 +58,13 @@ class Stacja(unittest.TestCase):
         self.assertIn("wersja_stacji", st)
         self.assertFalse(st["aktualizacja"]["przycisk"])    # brak jednostki .path w teście
         r = urllib.request.Request(self.url + "api/aktualizuj", data=b"{}", method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as e:      # 1.7: restart usługi może zlecić tylko zalogowany operator
+            urllib.request.urlopen(r)
+        self.assertEqual(401, e.exception.code)
+        self.assertFalse(os.path.exists(os.path.join(kat, "aktualizuj")))
+        S.apex.otworz(tempfile.mkdtemp(prefix="stacja-akt-apex-"))
+        S.apex.A.ustaw_pin("4829")
+        r.add_header("X-Sesja", S.apex.A.zaloguj("4829", "127.0.0.1"))
         self.assertTrue(json.loads(urllib.request.urlopen(r).read())["ok"])
         self.assertTrue(self.stan()["aktualizacja"]["czeka"])
         self.assertIsNone(self.stan()["aktualizacja"]["stoi"])

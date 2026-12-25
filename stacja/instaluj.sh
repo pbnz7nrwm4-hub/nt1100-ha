@@ -114,7 +114,7 @@ rm -f $DANE/aktualizuj
 date '+%Y-%m-%d %H:%M' > $DANE/aktualizacja; chown stacja:stacja $DANE/aktualizacja
 if [ "\$PRZED" != "\$PO" ]; then
   python3 -m py_compile stacja/stacja.py
-  for i in \$(seq 1 60); do
+  for i in \$(seq 1 180); do   # do 30 min: Stacja zgłasza „zadanie”, gdy pobiera albo wysyła mapę (1.7)
     curl -fsS http://127.0.0.1:$PORT/api/stan 2>/dev/null | grep -q '"zadanie": null' && break
     sleep 10
   done

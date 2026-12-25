@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import apex  # serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu, mapy, koledzy)
 
-WERSJA = "1.6.0"
+WERSJA = "1.7.0"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 AKT_JEDNOSTKA = os.environ.get("STACJA_AKT_JEDNOSTKA", "/etc/systemd/system/stacja-aktualizacja.path")
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
@@ -48,8 +48,15 @@ def aktualizacja():
 
 
 def stan():
-    """Lekki stan Stacji. Pole „zadanie” zostaje zawsze null: stary i nowy aktualizator (stacja-aktualizuj) czeka na nie."""
-    return {"wersja_stacji": WERSJA, "zadanie": None, "aktualizacja": aktualizacja()}
+    """Lekki stan Stacji. Aktualizator (stacja-aktualizuj) restartuje Stację dopiero, gdy „zadanie” jest null.
+    Od 1.7 pole mówi prawdę: nie jest null, gdy trwa pobieranie mapy z katalogu albo wysyłka/odbiór dużego pliku
+    (wcześniej było zawsze null i aktualizacja potrafiła przerwać tabletowi pobieranie mapy)."""
+    zadanie = None
+    try:
+        zadanie = apex.A.zajete() if apex.A is not None else None
+    except Exception:      # noqa: BLE001 – stan ma odpowiedzieć zawsze
+        pass
+    return {"wersja_stacji": WERSJA, "zadanie": zadanie, "aktualizacja": aktualizacja()}
 
 
 # ---------------------------------------------------------------- serwer
@@ -67,10 +74,27 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", typ)
         self.send_header("Content-Length", str(len(tresc)))
         self.send_header("Cache-Control", "no-store")
+        apex.naglowki_bezp(self, strona=typ.startswith("text/html") and not getattr(self, "_bez_csp", False))
         self.end_headers()
         self.wfile.write(tresc)
 
     def do_GET(self):
+        try:
+            self._get()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:      # noqa: BLE001
+            apex.blad_wewnetrzny(self, e)
+
+    def do_POST(self):
+        try:
+            self._post()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:      # noqa: BLE001
+            apex.blad_wewnetrzny(self, e)
+
+    def _get(self):
         path = self.path.split("?")[0]
         if apex.obsluz(self, "GET"):
             return
@@ -87,17 +111,24 @@ class H(BaseHTTPRequestHandler):
             with open(os.path.join(WWW, "apex.html"), "rb") as f:
                 return self.wyslij(200, f.read(), "text/html; charset=utf-8")
         if path == "/apex/podglad":   # podgląd mapy Apex w przeglądarce (kafle z paczki na Stacji)
+            self._bez_csp = True      # podgląd ładuje bibliotekę mapy z sieci (unpkg); panel /apex nie ładuje niczego z zewnątrz
             with open(os.path.join(WWW, "podglad.html"), "rb") as f:
                 return self.wyslij(200, f.read(), "text/html; charset=utf-8")
         if path == "/api/stan":
             return self.wyslij(200, stan())
         return self.wyslij(404, {"blad": "nie ma"})
 
-    def do_POST(self):
+    def _post(self):
         path = self.path.split("?")[0]
         if apex.obsluz(self, "POST"):
             return
         if path == "/api/aktualizuj":
+            # 1.7: jak każda operacja zmieniająca stan – tylko sieć domowa, zalogowany operator, nie z obcej strony WWW
+            # (wcześniej każdy w sieci mógł wywołać aktualizację i restart Stacji bez PIN-u).
+            if not apex._lan(self) or apex.obce_pochodzenie(self):
+                return self.wyslij(403, {"ok": False, "blad": "tylko sieć domowa"})
+            if apex.A is None or not apex.A.sesja_ok(self):
+                return self.wyslij(401, {"ok": False, "blad": "zaloguj się PIN-em"})
             # znacznik dla systemd (stacja-aktualizacja.path); aktualizator sprawdza repozytorium i restartuje Stację
             with open(os.path.join(KAT, "aktualizuj"), "w") as f:
                 f.write(time.strftime("%Y-%m-%d %H:%M"))
@@ -111,6 +142,8 @@ def main():
     a = ap.parse_args()
     os.makedirs(KAT, exist_ok=True)
     apex.otworz(KAT)
+    apex.WERSJA_STACJI = WERSJA
+    apex.AKTUALIZACJA = aktualizacja
     try:
         apex.uruchom_mapy()     # 1.4.9: osobny serwer tylko do map dla kolegów (127.0.0.1:8992, wystawia go Funnel)
     except OSError as e:
