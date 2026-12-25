@@ -775,6 +775,8 @@ class TestEtapKafle(Baza):
         self.wywolania = []
 
         def przechwyt(cmd, env, cwd):
+            if os.path.basename(cmd[0]) == "caffeinate":      # Mac: W.dlugie() dokłada „caffeinate -i”
+                cmd = cmd[2:]
             if len(cmd) > 1 and cmd[1].endswith("apex-build-prg.sh"):
                 self.wywolania.append((cmd, env))
                 out, glyphs = cmd[3], cmd[4]
@@ -806,8 +808,20 @@ class TestEtapKafle(Baza):
         self.assertEqual(sorted(os.listdir(W.p(c, "glyphs"))), ["Noto Sans Bold", "Noto Sans Regular"])
         self.assertIn("shield-red", W.czytaj_json(W.p(c, "offline-map", "sprite.json")))
         self.assertEqual(w["warstwy"]["roads"], 5)
+        self.assertEqual(env["MAPA_APEX_TLO_EUROPA"], "1")
         self.assertFalse(os.path.exists(W.p(c, "scratch", "prg.geojsonseq")))
         self.assertNotEqual(W.przebieg(c, "kafle"), "brak")
+
+    def test_kafle_z_caffeinate(self):
+        """Mac: polecenie zaczyna się od „caffeinate -i” (25.12 test_kafle padał przez to tylko na Macu)."""
+        shim(self.bin, "caffeinate", "import os, sys; os.execvp(sys.argv[2], sys.argv[2:])\n")
+        self.test_kafle()
+
+    def test_drogi_polne_poza_kaflami(self):
+        with open(os.path.join(OPERATOR, "legacy", "apex-build-prg.sh"), encoding="utf-8") as f:
+            t = f.read()
+        self.assertIn("ROAD_CLASSES+=,tertiary_link; fi", t)
+        self.assertIn('if fl "${MAPA_APEX_POLNE:-0}"; then ROAD_CLASSES+=,track; fi', t)
 
     def test_zly_prg(self):
         c = self.ctx_kafle()

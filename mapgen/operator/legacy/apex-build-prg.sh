@@ -57,7 +57,10 @@ fl "${MAPA_APEX_GRUNTOWE:-0}" && ATR+=(gruntowe)
 APEX_ROADS_ATTR=""; [ ${#ATR[@]} -gt 0 ] && APEX_ROADS_ATTR=$(IFS=,; echo "${ATR[*]}")
 export APEX_ROADS_ATTR
 ROAD_CLASSES=motorway,trunk,primary,secondary,tertiary,residential,unclassified,living_street,motorway_link,trunk_link,primary_link,secondary_link,service
-if [ "${APEX_MAP_BETA:-0}" = 1 ] && [ -n "${MAPA_POI_SNAPSHOT:-}" ]; then ROAD_CLASSES+=,tertiary_link,track; fi
+if [ "${APEX_MAP_BETA:-0}" = 1 ] && [ -n "${MAPA_POI_SNAPSHOT:-}" ]; then ROAD_CLASSES+=,tertiary_link; fi
+# Drogi polne i leśne (highway=track): styl ukrywa je całkiem (decyzja Adriana 16.12), a w budowie 25.12 dróg było o 34% więcej niż bez nich.
+# Domyślnie nie trafiają do kafli; w grafie tras zostają. MAPA_APEX_POLNE=1 = jak dotąd.
+if fl "${MAPA_APEX_POLNE:-0}"; then ROAD_CLASSES+=,track; fi
 bg layer roads roads linestring "w/highway=$ROAD_CLASSES"
 # budynki wg profilu (MAPA_APEX_BUDYNKI): wyl = bez warstwy, uproszczone = od zoomu 15 bez małych (prep-vector.py), pelne = od zoomu 14
 BUDYNKI="${MAPA_APEX_BUDYNKI:-pelne}"

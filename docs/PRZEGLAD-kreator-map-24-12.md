@@ -40,3 +40,12 @@ Błąd „Bliska” NIE był usunięty: poprawka z 18.12 (6bb5375) leżała na n
 - „0 uciętych” 18.12 nie zgadza się z notatką z 18.12 (plik ucięty limitem 24 MB) – do sprawdzenia w starym raporcie.
 - **Rozmiar 5,81 GB zamiast 3,66 GB – NIEWYJAŚNIONE.** Drzewa z lasów to ok. 0,17 GB (pomiar 5,3 B/drzewo przy odstępie 53 m, 510 300 punktów). Reszta ok. 1,9 GB z innego źródła. HIPOTEZA: tippecanoe przedłużył kafle do z16 (`--extend-zooms-if-still-dropping`); wtedy drzewa (tylko z15) znikałyby przy dużym zbliżeniu.
 - **SPROSTOWANIE pkt 5:** tippecanoe 2.49 z kontenera przy własnym `minzoom` gubi także budynki i drogi (na z15 zostaje 840 ze 133 090 i 840 z 49 051). Gdyby Mac miał tę samą wadę, mapa byłaby prawie pusta, więc prawdopodobnie jego wersja jej nie ma. Liczby z pkt 5 dotyczą tylko wersji 2.49; na Macu do sprawdzenia.
+
+## Porównanie z Maca 18.12 ↔ 25.12 (Adrian 25.12 04:56, tylko tekst; plik z pełnymi liczbami nie dotarł)
+- map.pmtiles 2,59 → 3,16 GB, zoom 0–15 w obu (hipoteza z16 ODRZUCONA). Z pozostałych ok. 1,6 GB przyrostu paczki brak danych.
+- Kafle z14 449 → 814 MB; drogi 3,19 → 4,27 mln. Kod budowy z miejscami dokłada `highway=track` (drogi polne i leśne), które styl ukrywa całkiem (decyzja Adriana 16.12). HIPOTEZA: to one są tym przyrostem. POPRAWIONE: nie trafiają do kafli, w grafie tras zostają (`MAPA_APEX_POLNE=1` przywraca).
+- Zoom 8: 300 → 69 kafli: profil mapgen miał `MAPA_APEX_TLO_EUROPA=0` od pierwszego skryptu 15.12; decyzji o wyłączeniu nie znaleziono. Dotyczy tylko tła (morze, granice, miasta, główne drogi sąsiadów) przy oddaleniu; szczegółowa mapa w obu to Polska. POPRAWIONE: włączone.
+- SPROSTOWANIE: poprzednia mapa MIAŁA drzewa (62,7 mln, budżet 280 MB); nowa ma 34,8 mln (150 MB).
+- test_kafle na Macu: `caffeinate -i` na początku polecenia omijało atrapę w teście, ruszał prawdziwy skrypt na atrapach danych. Błąd testu, nie mapy. POPRAWIONE, z testem.
+- tippecanoe 2.79 na Macu.
+- poi.json: 248 316 → 337 330 miejsc. Ucięte: bankomaty 24 867, parkingi 71 141, pozostałe 9 619 (z kolejności cięcia: noclegi i miejsca piknikowe, HIPOTEZA). OTWARTE.

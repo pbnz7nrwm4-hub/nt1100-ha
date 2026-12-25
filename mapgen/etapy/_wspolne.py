@@ -30,11 +30,12 @@ KOD_MAPGEN = os.path.dirname(TU)
 # Zmienne profilu mapy (dawne MAC-MAP.sh, ustawiane dla WSZYSTKICH etapów: przy wznowieniu rdzeń i a_poi.nta szły
 # z surowego OSM, gdy MAPA_POI_SNAPSHOT był tylko w etapie kafli – „Maldor/Bliska”, 17.12).
 PROFIL_MAPY = {
-    "APEX_MAP_BETA": "1", "MAPA_APEX_BUDYNKI": "pelne", "MAPA_APEX_PRZEGLAD": "1", "MAPA_APEX_TLO_EUROPA": "0",
+    "APEX_MAP_BETA": "1", "MAPA_APEX_BUDYNKI": "pelne", "MAPA_APEX_PRZEGLAD": "1", "MAPA_APEX_TLO_EUROPA": "1",
     "MAPA_APEX_TUNELE": "1", "MAPA_APEX_LIMITY": "1", "MAPA_APEX_PASY": "1", "MAPA_APEX_GRUNTOWE": "1",
     "MAPA_APEX_PROMY": "1", "MAPA_APEX_ZNAKI_STOP": "1", "MAPA_APEX_PRZEJAZDY_KOLEJOWE": "1", "MAPA_APEX_BRODY": "1",
     "MAPA_APEX_SZCZYTY": "1", "MAPA_APEX_ZRODLA": "1", "MAPA_APEX_POI_DODATKOWE": "postoj,uslugi,kemping",
     "MAPA_APEX_BARY": "1", "MAPA_APEX_SZLABANY": "1", "MAPA_POI_BEZ": "",
+    # 25.12: tło Europy (z0–z8) jak w poprzedniej mapie; bez niego po oddaleniu poza Polską było pusto (zoom 8: 69 kafli zamiast 300).
     # 24.12 (Adrian 23.12: „drzew to ostatnio w ogóle nie widziałem”): mapgen 2 nie robił warstwy tree, choć aplikacja ma przełącznik
     # „Drzewa na mapie”. Drzewa i szpalery z OSM + drzewa rozsypane w lasach (budżet: DRZEWA_LAS_MB, w params.json „drzewa_las_mb”).
     "MAPA_APEX_DRZEWA": "1", "MAPA_APEX_SZPALERY": "1",
