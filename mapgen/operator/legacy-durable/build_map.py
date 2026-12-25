@@ -1567,9 +1567,10 @@ APEX_NAZWA_Z_TYPU_DODATKOWE = {P_VIEWPOINT: "Punkt widokowy", P_PASS: "Przełęc
 
 APEX_MARKA = os.environ.get("MAPA_APEX_MARKA", "1") != "0"                # marka stacji (profil: paliwo_marka)
 APEX_OPLATA = os.environ.get("MAPA_APEX_PARKING_OPLATA", "1") != "0"      # płatny/bezpłatny parking (profil: parkingi_platne)
-# Kolejność zostawania przy przekroczeniu limitu poi.json (24.12: szpitale, apteki, toalety i woda przed noclegami, bankomatami i parkingami).
+# Kolejność zostawania przy przekroczeniu limitu poi.json (24.12: szpitale, apteki, toalety i woda pierwsze).
+# 25.12: noclegi na końcu, bo aplikacja szuka ich w rdzeniu, a z poi.json bierze tylko adres; bankomaty szuka WYŁĄCZNIE w poi.json (rodzaje 20–25).
 POI_PRIORYTET = {P_FUEL: 0, P_HOSPITAL: 0, P_PHARMACY: 0, P_TOILET: 1, P_WATER: 1, P_CHARGING: 1, P_MOTO_SHOP: 1, P_CAMP: 1, P_PASS: 1,
-                 P_VIEWPOINT: 1, P_RESTAURANT: 2, P_CAFE: 2, P_HOTEL: 3, P_PICNIC: 3, P_ATM: 4, P_PARKING: 5}
+                 P_VIEWPOINT: 1, P_RESTAURANT: 2, P_CAFE: 2, P_PICNIC: 3, P_ATM: 3, P_PARKING: 4, P_HOTEL: 5}
 # Pola skracane, zanim wypadnie choć jeden wpis (rodzaj, pole): adres bankomatu, parkingu i toalety mówi mniej niż położenie na mapie.
 POI_SKRACANE = ((P_PARKING, "addr"), (P_ATM, "addr"), (P_TOILET, "addr"), (P_PICNIC, "addr"))
 

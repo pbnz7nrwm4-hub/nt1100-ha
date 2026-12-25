@@ -127,6 +127,35 @@ def _build_map(**env):
         os.environ.update(stare)
 
 
+def _ov(nazwa, kat, kraj="PL"):
+    st = {k: 0 for k in ("overture_foreign", "overture_category_mismatch", "overture_license_unknown", "fuel_category_mismatch")}
+    r = P.overture_record({"type": "Feature", "id": "x", "geometry": {"type": "Point", "coordinates": [18.6, 49.75]}, "properties": {
+        "names": {"primary": nazwa}, "taxonomy": {"primary": kat}, "confidence": 0.9, "addresses": [{"country": kraj}] if kraj else None,
+        "sources": [{"dataset": "meta", "record_id": "1", "license": "CDLA"}]}}, "r", st)
+    return r, st
+
+
+class ZakresTest(unittest.TestCase):
+    """25.12: w pierwszej budowie zagraniczne miejsca i błędne kategorie wypchnęły z poi.json bankomaty i parkingi."""
+    def test_miejsca_za_granica_odpadaja(self):
+        r, st = _ov("Restaurace U Lva", "restaurant", "CZ")
+        self.assertIsNone(r)
+        self.assertEqual(st["overture_foreign"], 1)
+        self.assertIsNotNone(_ov("Restauracja Pod Lwem", "restaurant", "PL")[0])
+        self.assertIsNotNone(_ov("Pizzeria Chilli", "restaurant", None)[0])     # bez kraju w danych: zostaje
+
+    def test_przychodnia_to_nie_szpital(self):
+        for n in ("Przychodnia Rejonowa nr 3", "Pracownia Techniki Dentystycznej K Dental", "Mój Dietetyk"):
+            self.assertIsNone(_ov(n, "hospital")[0], n)
+        self.assertEqual(_ov("Wojewódzki Szpital Zespolony", "hospital")[0]["category_id"], 23)
+
+    def test_drogeria_to_nie_apteka(self):
+        for n in ("Rossmann Polska", "Drogerie Natura", "Sklep Zielarski"):
+            self.assertIsNone(_ov(n, "pharmacy")[0], n)
+        for n in ("Apteka Słoneczna", "Apteka Natura", "Ogrodowa"):
+            self.assertEqual(_ov(n, "pharmacy")[0]["category_id"], 22, n)
+
+
 class LimitTest(unittest.TestCase):
     def zapisz(self, extras, mb):
         m = _build_map()
@@ -152,6 +181,13 @@ class LimitTest(unittest.TestCase):
         p = [x["latE6"] for x in w if x["k"] == 19]
         pn = sum(1 for x in p if x > 51500000)
         self.assertTrue(0.4 < pn / len(p) < 0.6, (pn, len(p)))
+
+    def test_noclegi_wypadaja_przed_bankomatami_i_parkingami(self):
+        ex = {(49000000 + i * 1000, 19000000): {"k": 24, "name": "Bankomat"} for i in range(1000)}
+        ex.update({(49000000 + i * 1000, 20000000): {"k": 19, "fee": "yes"} for i in range(1000)})
+        ex.update({(49000000 + i * 1000, 21000000): {"k": 15, "addr": "Długa 12, Miasto"} for i in range(1000)})
+        w, r, b = self.zapisz(ex, 0.15)
+        self.assertEqual(set(r["uciete_wedlug_rodzaju"]), {"15"})
 
     def test_plik_miesci_sie_w_limicie_aplikacji(self):
         with open(os.path.join(OPERATOR, "legacy-durable", "build_map.py"), encoding="utf-8") as f:

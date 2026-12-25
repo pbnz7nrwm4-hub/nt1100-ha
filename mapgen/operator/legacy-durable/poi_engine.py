@@ -32,6 +32,13 @@ OV_TAGS = {
     'pharmacy':(22,'pharmacy'),'hospital':(23,'hospital'),'atm':(24,'atm'),'campground':(25,'camp_site'),'camp_site':(25,'camp_site'),
     'post_office':(27,'post_office'),'bank_or_credit_union':(28,'bank'),'bank':(28,'bank'),'credit_union':(28,'bank'),
 }
+# 25.12: prostokat Polski obejmuje kawal Czech, Niemiec, Slowacji, Ukrainy i Litwy. Mapa i drogi sa tylko z Polski, a zagraniczne miejsca
+# (ok. 84 tys.) wypychaly z poi.json polskie bankomaty i parkingi. Miejsce bez kraju w danych zostaje.
+OV_COUNTRIES = {'PL'}
+# Kategorie Overture bywaja bledne: „szpital” to czesto przychodnia albo gabinet, „apteka” drogeria lub zielarnia. Wpis z samego Overture
+# musi to potwierdzic nazwa; miejsca z OSM (amenity=hospital/pharmacy) zostaja bez zmian.
+RE_HOSPITAL = re.compile(r'szpital|hospital')
+RE_NOT_PHARMACY = re.compile(r'drogeri|rossmann|hebe|ziel|sklep|kosmety|natura|suplement|weteryn|izba')
 PRIMARY_OV = {11,12,15,24,27,28}
 UNION = {10,16,17,22,23,25}
 OSM_ONLY = {13,14,18,19,20,21,26,29,30}
@@ -278,6 +285,10 @@ def overture_record(f,release,stats):
         stats['fuel_category_mismatch']+=1; return None
     if cid==10 and fuel_not_station({'name':name}): stats['fuel_category_mismatch']+=1; return None
     addr=(p.get('addresses') or [{}])[0] or {}; lat,lon=pt
+    if addr.get('country') and addr['country'] not in OV_COUNTRIES: stats['overture_foreign']+=1; return None
+    label=fold(name or brand)
+    if (cid==23 and not RE_HOSPITAL.search(label)) or (cid==22 and RE_NOT_PHARMACY.search(label) and 'aptek' not in label):
+        stats['overture_category_mismatch']+=1; return None
     provenance=[]
     for s in p.get('sources') or []:
         if not isinstance(s,dict): continue

@@ -49,3 +49,12 @@ Błąd „Bliska” NIE był usunięty: poprawka z 18.12 (6bb5375) leżała na n
 - test_kafle na Macu: `caffeinate -i` na początku polecenia omijało atrapę w teście, ruszał prawdziwy skrypt na atrapach danych. Błąd testu, nie mapy. POPRAWIONE, z testem.
 - tippecanoe 2.79 na Macu.
 - poi.json: 248 316 → 337 330 miejsc. Ucięte: bankomaty 24 867, parkingi 71 141, pozostałe 9 619 (z kolejności cięcia: noclegi i miejsca piknikowe, HIPOTEZA). OTWARTE.
+
+## Plik porównania z Maca i poprawki (25.12 09:40)
+- PRZYCZYNA uciętych miejsc (FAKT, Overture 2026-12-16): prostokąt Polski obejmuje kawał sąsiednich krajów. 83 700 z 265,7 tys. miejsc było z zagranicy (Czechy 57,8 tys.), a dróg tam nie ma. W tym 40 tys. restauracji i 4,2 tys. stacji przed scaleniem. POPRAWIONE: zostaje tylko Polska.
+- Błąd tej samej klasy co „Bliska”: 2 821 „szpitali” z Overture to przychodnie i gabinety, 760 „aptek” to drogerie i zielarnie. POPRAWIONE; szpitale i apteki z OSM bez zmian.
+- Kolejność cięcia: noclegi ostatnie (aplikacja szuka ich w rdzeniu, SearchFlow.kt), bankomaty i parkingi przed nimi. Bankomaty aplikacja szuka WYŁĄCZNIE w poi.json, więc w mapie z 25.12 rano nie znalazłaby żadnego.
+- SZACUNEK po poprawkach: ok. 254 tys. miejsc i ok. 22,5 MB, czyli bez cięcia i bez zmiany w aplikacji. Do potwierdzenia budową (`ucietych` = 0).
+- Rozmiar: kafle +0,57 GB, duże pliki +0,04 GB, ok. 1,5 GB w małych plikach. Stara paczka jest w dawnym formacie (legacy), nowa ma graf tras GRAPH2 (`.ntg2`); assemble.py nie dopuszcza obu grafów naraz, więc nic się nie dubluje. HIPOTEZA: to koszt nowego grafu.
+- Liczba stacji 12 815 zawierała stacje zagraniczne; po poprawce będzie wyraźnie mniej i to jest prawidłowe.
+- Do sprawdzenia później: apteki z OSM i Overture o różnych nazwach w tym samym miejscu mogą się powtarzać.
