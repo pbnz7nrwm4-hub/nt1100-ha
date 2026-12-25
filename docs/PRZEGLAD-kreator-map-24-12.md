@@ -58,3 +58,11 @@ Błąd „Bliska” NIE był usunięty: poprawka z 18.12 (6bb5375) leżała na n
 - Rozmiar: kafle +0,57 GB, duże pliki +0,04 GB, ok. 1,5 GB w małych plikach. Stara paczka jest w dawnym formacie (legacy), nowa ma graf tras GRAPH2 (`.ntg2`); assemble.py nie dopuszcza obu grafów naraz, więc nic się nie dubluje. HIPOTEZA: to koszt nowego grafu.
 - Liczba stacji 12 815 zawierała stacje zagraniczne; po poprawce będzie wyraźnie mniej i to jest prawidłowe.
 - Do sprawdzenia później: apteki z OSM i Overture o różnych nazwach w tym samym miejscu mogą się powtarzać.
+
+## Druga budowa, kod b1cc9ae (Stacja, zrzut Adriana 25.12 13:18)
+- Budowa 20261225-094839: 12 etapów i 17 kontroli PASS, 0 blokad w grafie, 15 510 608 krawędzi. Czeka na podpis.
+- Bieruń, Oświęcimska 422 = ORLEN (kontrola bez uwagi). Stacji 10 037, jedna para bliżej niż 20 m, bez dawnych szyldów.
+- poi.json 260 181 miejsc, bez uwagi o cięciu, czyli `ucietych` = 0 (poprzednio ucięte 105 627).
+- Kafle 2,9 GB (było 3,16), paczka 5 523 MB (było 5 805 MB).
+- Stacji jest więcej, niż wynikałoby z samego Overture (ok. 7 tys.); część wpisów tylko z OSM może być powtórzeniem w większej odległości. Do sprawdzenia na tablecie.
+- Niesprawdzone: liczba kafli na zoomie 6 i 8 (tło sąsiednich krajów), wygląd i działanie na T797.
