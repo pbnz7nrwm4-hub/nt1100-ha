@@ -33,3 +33,10 @@ Błąd „Bliska” NIE był usunięty: poprawka z 18.12 (6bb5375) leżała na n
 - Zostaje świadomie 355 par stacji bliżej niż 100 m (różne adresy, stacje po dwóch stronach drogi).
 - Ten sam zapis `minzoom` jest w starej ścieżce CT100 `silnik-tras/apex-build.sh`; nie ruszana.
 - Aplikacja nie ma znaku marki MOL (ok. 370 stacji), AVIA i kilku mniejszych; to zmiana w aplikacji, nie w mapie.
+
+## Pierwsza budowa po poprawkach (Mac, wynik wklejony przez Adriana 25.12 01:11)
+- 3 h 45 min, 12 etapów, kontrole PASS, 0 blokad. Stacje: 12 815, 1 para bliżej niż 20 m, bez dawnych szyldów. SHA-256 ce2e5dac…a07d. Niepodpisana, niewgrana.
+- **poi.json: 105 627 z 337 330 miejsc ucięte.** Kategoria 24 = bankomaty (build_map.py:202), wszystkie 24 867. Pozostałe 80 760 to według kolejności cięcia głównie parkingi (HIPOTEZA do potwierdzenia raportem). Limit 24 MiB i 300 000 wierszy jest w aplikacji (MapPackage.kt), więc samo podniesienie limitu w generatorze sprawi, że zainstalowana aplikacja pominie cały plik. Kolejność: najpierw aplikacja, potem generator.
+- „0 uciętych” 18.12 nie zgadza się z notatką z 18.12 (plik ucięty limitem 24 MB) – do sprawdzenia w starym raporcie.
+- **Rozmiar 5,81 GB zamiast 3,66 GB – NIEWYJAŚNIONE.** Drzewa z lasów to ok. 0,17 GB (pomiar 5,3 B/drzewo przy odstępie 53 m, 510 300 punktów). Reszta ok. 1,9 GB z innego źródła. HIPOTEZA: tippecanoe przedłużył kafle do z16 (`--extend-zooms-if-still-dropping`); wtedy drzewa (tylko z15) znikałyby przy dużym zbliżeniu.
+- **SPROSTOWANIE pkt 5:** tippecanoe 2.49 z kontenera przy własnym `minzoom` gubi także budynki i drogi (na z15 zostaje 840 ze 133 090 i 840 z 49 051). Gdyby Mac miał tę samą wadę, mapa byłaby prawie pusta, więc prawdopodobnie jego wersja jej nie ma. Liczby z pkt 5 dotyczą tylko wersji 2.49; na Macu do sprawdzenia.
