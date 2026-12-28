@@ -158,3 +158,17 @@ sama wraca do PIN-u; przycisk publikacji jest zablokowany z podanym powodem, gdy
 Podczas „Wyślij na tablet” ekran Budowa odświeża się sam co ok. 20 s (było co 2 min). Sama wysyłka wymaga agenta map z obsługą
 `tablet_wyslij` (lokalne-ai, 25.12); starszy agent odrzuca polecenie. Całą drogę od przycisku do tabletu sprawdza
 `lokalne-ai/studio/bin/test_apex_mapy_tablet.py`.
+
+## 1.8.0: „Aplikacja dla kolegów”
+
+Karta w zakładce Stan (nad „Wersje APK ze Stacji”) pokazuje, jaką wersję mają koledzy, jaka jest bieżąca na Stacji i czy można ją wydać.
+„Opublikuj … kolegom” najpierw pokazuje „Co nowego” i pyta o potwierdzenie; bez niego nic nie wychodzi.
+
+- Stacja niczego nie wysyła na zewnątrz i nie ma kluczy GitHuba. Zleca Macowi (`op=aplikacja_publikuj` z kodem i sumą SHA-256 bieżącej wersji),
+  a Mac publikuje własny plik z budowy o tej samej sumie: `lokalne-ai/studio/bin/apex_aplikacja.py`.
+- Mac sprawdza 10 rzeczy (suma, plik, wersja, podpis, kontrola po budowie, commit, rozmiar, „Co nowego”, dostęp do kodu GPL-3.0, numer wyższy
+  niż u kolegów). Brak odpowiedzi, stary panel albo inna suma to odmowa z powodem, nigdy zgoda.
+- Kolejność na Macu: wydanie na GitHubie, pobranie z powrotem i porównanie sumy, dopiero potem `katalog.json`. Mapy w katalogu zostają bez zmian.
+- Wydanej wersji nie cofa się; można wydać nowszą.
+- `GET /api/apex/aplikacja-kolegow`, `POST /api/apex/aplikacja-opublikuj {versionCode, sha256, potwierdz: true}` (oba za PIN-em).
+- Wymaga panelu Maca z 28.12.2026 lub nowszego. Testy: `tests/test_stacja_aplikacja.py`, cała droga: `lokalne-ai/studio/bin/test_apex_aplikacja.py`.
