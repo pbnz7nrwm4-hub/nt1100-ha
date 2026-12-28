@@ -128,14 +128,14 @@ class Podstawa(unittest.TestCase):
         self.addCleanup(lambda: (setattr(apex, "KATALOG_URL", stare[0]), setattr(apex, "EKIPA_URL", stare[1])))
         self.sesja = None
 
-    def zadaj(self, metoda, sciezka, dane=None, naglowki=None, surowe=None, sesja=True):
+    def zadaj(self, metoda, sciezka, dane=None, naglowki=None, surowe=None, sesja=True, limit=20):
         h = dict(naglowki or {})
         if sesja and self.sesja and "X-Sesja" not in h:
             h["X-Sesja"] = self.sesja
         cialo = surowe if surowe is not None else (json.dumps(dane).encode() if dane is not None else (b"{}" if metoda == "POST" else None))
         r = urllib.request.Request(self.baza + sciezka, data=cialo, method=metoda, headers=h)
         try:
-            with urllib.request.urlopen(r, timeout=20) as f:
+            with urllib.request.urlopen(r, timeout=limit) as f:
                 kod, tresc, nagl = f.status, f.read(), f.headers
         except urllib.error.HTTPError as e:
             kod, tresc, nagl = e.code, e.read(), e.headers
@@ -302,7 +302,7 @@ class SekretyIWalidacja(Podstawa):
         tajne = [v for k, v in klucze.items() if k != "dodatekUrl"]
         for p in ("/api/apex/stan", "/api/apex/uslugi", "/api/apex/diagnostyka?teraz=1", "/api/apex/koledzy", "/api/apex/mapy", "/api/apex/agent-status",
                   "/api/stan", "/api/apex/uwagi", "/api/apex/z-dodatku"):
-            kod, j, _ = self.zadaj("POST" if p.endswith("z-dodatku") else "GET", p)
+            kod, j, _ = self.zadaj("POST" if p.endswith("z-dodatku") else "GET", p, limit=120)     # na GitHubie adresy z domu nie odpowiadają: diagnostyka trwa ponad 20 s
             tekst = json.dumps(j, ensure_ascii=False) if not isinstance(j, bytes) else j.decode("utf-8", "replace")
             for t in tajne + [PIN]:
                 self.assertNotIn(t, tekst, p)

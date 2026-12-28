@@ -16,6 +16,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Playwright (testy w przeglądarce, bez pominięć)
+        run: |
+          npm install -g playwright@1.63.0
+          playwright install --with-deps chromium
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
       - name: Pełna bramka R8 (bez pominięć)
         run: python3 p1-candidate-tests/run_release_gate.py
       - name: D5 – kontrola składni i interfejsu biblioteki
