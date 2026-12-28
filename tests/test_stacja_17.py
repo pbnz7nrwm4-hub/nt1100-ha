@@ -280,7 +280,7 @@ class Autoryzacja(Podstawa):
         self.assertFalse(self.A.pin_ustawiony())
 
     def test_aktualizuj_teraz_tylko_po_zalogowaniu(self):
-        zn = os.path.join(os.environ["STACJA_KATALOG"], "aktualizuj")
+        zn = os.path.join(S.KAT, "aktualizuj")      # katalog tej Stacji: zmienną środowiska przestawia test_stacja_aktualizacja (wspólny proces w bramce)
         if os.path.exists(zn):
             os.remove(zn)
         self.assertEqual(401, self.zadaj("POST", "/api/aktualizuj", {}, sesja=False)[0])

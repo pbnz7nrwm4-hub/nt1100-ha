@@ -1,3 +1,12 @@
+## Zmiany w 1.8.6 – miejsca do ominięcia działają na zakrętach
+
+- Zakaz przejazdu (zamknięta droga, korek, „objazd najbliższych km”) działa także w środku łuku. Silnik GraphHopper 10
+  po cichu pomijał takie zakazy, gdy droga między skrzyżowaniami była wygięta (np. autostrada na łuku).
+- Zakaz na starcie albo na mecie nie kończy się już błędem ani przesunięciem startu na inną drogę. Trasa powstaje, a w odpowiedzi
+  jest pole `zakaz_na_trasie` z liczbą miejsc, których nie dało się ominąć.
+- Gdy zakaz leży na jedynej drodze, dodatek mówi „nie da się ominąć tego miejsca”, zamiast prowadzić przez zamknięcie.
+- Sprawdzenie na prawdziwym silniku: `NT1100_GH_JAR=… python3 tests/zakazy_silnik.py`.
+
 ## Zmiany w 1.8.5 – odcinkowy pomiar w kierunku jazdy
 
 - Trasy liczone przez dodatek biorą odcinek pomiaru prędkości tylko wtedy, gdy początek, a po nim koniec tej samej pary

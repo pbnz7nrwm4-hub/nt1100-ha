@@ -835,7 +835,11 @@ class KluczeTrasKolegow(unittest.TestCase):
         self.assertEqual(e.exception.kod, 503)                                   # dodatek nie odpowiada
         self.assertEqual(a.koledzy()[0]["stan"], "oczekuje")                     # kod NIE zużyty
         dziala[0] = True
+        u = a.ust(); u.update({"tomtomKey": "TT-SEKRET", "hereKey": "HE-SEKRET", "googlePlacesKey": "GO-SEKRET", "kluczApp": "APP-SEKRET"}); a.zapisz_ust(u)
         o = a.kolega_wymien_kod(kod)                                             # ten sam kod działa, gdy dodatek wróci
+        # 28.12 (T8): kolega nie dostaje kluczy korków Adriana ani klucza aplikacji, którym Stacja je wydaje
+        self.assertLessEqual(set(o), {"m", "mk", "a", "ak", "aa"})
+        self.assertNotIn("SEKRET", json.dumps(o))
         self.assertIn(kid, zar)
         self.assertNotEqual(o["ak"], "kl")
         # odwołanie przy niedziałającym dodatku: ostrzeżenie i kolejka, potem ponowienie

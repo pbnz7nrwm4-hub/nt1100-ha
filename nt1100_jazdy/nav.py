@@ -847,6 +847,42 @@ def circle(lat, lon, r_m, n=20):
     return out + [out[0]]
 
 
+# Obszar zakazany dla GraphHoppera 10 (T13, 28.12). Silnik najpierw porównuje PROSTOKĄT obszaru z prostokątem rozpiętym na KOŃCACH odcinka drogi
+# (CustomWeightingHelper.in → GHUtility.createBBox, FetchMode.TOWER_ONLY), a dopiero potem z jego prawdziwym przebiegiem. Zakaz w środku łuku leży
+# poza prostokątem końców, więc był po cichu pomijany (A4 Wieliczka–Ruczaj; sztuczna mapa z testu: 36 z 40 łuków). Dlatego obszar to MultiPolygon: właściwy
+# wielokąt i dwa trójkąty po ok. 1 mm, które tylko rozciągają prostokąt o ZAKAZ_ZAPAS_M w każdą stronę. O wyniku decyduje już wtedy przebieg drogi.
+ZAKAZ_ZAPAS_M = 3000.0
+# Zakaz to bardzo duża kara, nie zero (T16, 28.12): przy zerze silnik nie może postawić startu ani celu na drodze z zakazem (błąd 400 albo start
+# przeniesiony na inną drogę, np. przeciwną jezdnię). 20 m takiej drogi waży tyle co 2000 km objazdu, więc zakaz jest jechany tylko, gdy nie ma innej drogi.
+ZAKAZ_KARA = "0.00001"
+ZAKAZ_R_M = 60
+ZAKAZ_BRAK_OBJAZDU = "nie da się ominąć tego miejsca: to jedyna droga między punktami"
+
+
+def ban_area(ring):
+    """Geometria GeoJSON obszaru zakazanego: ring = [[lon, lat], …] (zamknięty)."""
+    lons, lats = [p[0] for p in ring], [p[1] for p in ring]
+    dla = ZAKAZ_ZAPAS_M / 110540.0
+    dlo = ZAKAZ_ZAPAS_M / (111320.0 * math.cos(math.radians(lats[0])))
+    d = 1e-8            # ok. 1 mm: bok trójkąta kotwicy
+    out = [[ring]]
+    for lo, la, s in ((min(lons) - dlo, min(lats) - dla, 1), (max(lons) + dlo, max(lats) + dla, -1)):
+        a = [round(lo, 8), round(la, 8)]
+        out.append([[a, [round(a[0] + s * d, 8), a[1]], [a[0], round(a[1] + s * d, 8)], a]])
+    return {"type": "MultiPolygon", "coordinates": out}
+
+
+def seg_dist(p, a, b):
+    """Odległość (m) punktu od odcinka; punkty (lat, lon)."""
+    kx = 111320.0 * math.cos(math.radians(p[0]))
+    ax, ay = (a[1] - p[1]) * kx, (a[0] - p[0]) * 110540.0
+    bx, by = (b[1] - p[1]) * kx, (b[0] - p[0]) * 110540.0
+    dx, dy = bx - ax, by - ay
+    q = dx * dx + dy * dy
+    t = 0.0 if q == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / q))
+    return math.hypot(ax + t * dx, ay + t * dy)
+
+
 def file_crc(path):
     crc = 0
     with open(path, "rb") as f:
@@ -1717,19 +1753,22 @@ class Nav:
                 right.append([p[1] - dlon, p[0] - dlat])
             ring = left + right[::-1] + [left[0]]
             body["custom_model"].setdefault("areas", {"type": "FeatureCollection", "features": []})["features"].append(
-                {"type": "Feature", "id": "objazd", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}})
-            body["custom_model"]["priority"].insert(0, {"if": "in_objazd", "multiply_by": "0"})
-        for k, bp in enumerate((blocks or [])[:32]):
+                {"type": "Feature", "id": "objazd", "properties": {}, "geometry": ban_area(ring)})
+            body["custom_model"]["priority"].insert(0, {"if": "in_objazd", "multiply_by": ZAKAZ_KARA})
+        blocks = list(blocks or [])[:32]
+        if blocks or seg:
+            body["details"].append("edge_id")       # do sprawdzenia, czy zakaz naprawdę ominięty (ban_check)
+        for k, bp in enumerate(blocks):
             # 1.7.11 (Apex): miejsca do ominięcia (zdarzenia na drodze) – koło 60 m jako obszar zakazany
             body["custom_model"].setdefault("areas", {"type": "FeatureCollection", "features": []})["features"].append(
                 {"type": "Feature", "id": "blok%d" % k, "properties": {},
-                 "geometry": {"type": "Polygon", "coordinates": [circle(bp[0], bp[1], 60)]}})
-            body["custom_model"]["priority"].insert(0, {"if": "in_blok%d" % k, "multiply_by": "0"})
+                 "geometry": ban_area(circle(bp[0], bp[1], ZAKAZ_R_M))})
+            body["custom_model"]["priority"].insert(0, {"if": "in_blok%d" % k, "multiply_by": ZAKAZ_KARA})
         for k, sp in enumerate(skip or []):
             # pomiń miejscowość: koło wokół niej prawie zakazane (start w środku nadal da się wyjechać)
             body["custom_model"].setdefault("areas", {"type": "FeatureCollection", "features": []})["features"].append(
                 {"type": "Feature", "id": "pomin%d" % k, "properties": {},
-                 "geometry": {"type": "Polygon", "coordinates": [circle(sp["lat"], sp["lon"], sp["r"])]}})
+                 "geometry": ban_area(circle(sp["lat"], sp["lon"], sp["r"]))})
             body["custom_model"]["priority"].insert(0, {"if": "in_pomin%d" % k, "multiply_by": "0.02"})
         if round_trip_km:
             body["algorithm"] = "round_trip"
@@ -1754,9 +1793,66 @@ class Nav:
                 raise RuntimeError(msg or ("silnik tras: HTTP %d" % e.code))
         if not j.get("paths"):
             raise RuntimeError(j.get("message") or "silnik nie zwrócił trasy")
-        if alternatives and not round_trip_km:
-            return [self.gh_parse(p) for p in j["paths"]]
-        return self.gh_parse(j["paths"][0])
+        paths, hits = j["paths"], [0] * len(j["paths"])
+        if blocks or seg:
+            hits = [self.ban_check(p, blocks, seg) for p in paths]
+            if hits[0] is None:
+                raise RuntimeError(ZAKAZ_BRAK_OBJAZDU)
+            paths, hits = zip(*[(p, h) for p, h in zip(paths, hits) if h is not None])      # dalsze alternatywy przez zakaz odpadają
+        out = [dict(self.gh_parse(p), ban_hit=h) for p, h in zip(paths, hits)]
+        return out if alternatives and not round_trip_km else out[0]
+
+    @staticmethod
+    def ban_check(path, blocks, seg):
+        """Czy trasa szanuje zakazy: None = nie (jedzie przez zakaz, choć nie musi tam zaczynać ani kończyć: nie ma objazdu, jak dotąd błąd, a nie
+        cicha trasa przez zamknięcie), 0 = omija wszystkie, n = tylu nie dało się ominąć, bo leżą na tym samym odcinku drogi (bez skrzyżowania po
+        drodze) co start, punkt po drodze albo cel, albo tuż przy nich. seg = omijany odcinek trasy; przecięcie go w poprzek (wiadukt) nie jest jazdą
+        po nim."""
+        pts = [(c[1], c[0]) for c in path["points"]["coordinates"]]
+        n = len(pts) - 1
+        ids = [None] * max(1, n)
+        for a, b, e in (path.get("details") or {}).get("edge_id") or []:
+            for k in range(a, min(b, n)):
+                ids[k] = e
+        if n < 1 or ids[0] is None:
+            return 0                        # silnik nie podał odcinków: nie ma czego sprawdzać
+        stops = [(c[1], c[0]) for c in (path.get("snapped_waypoints") or {}).get("coordinates") or []] or [pts[0], pts[-1]]
+        own = {ids[0], ids[-1]}
+        for w in stops[1:-1]:
+            k = min(range(n + 1), key=lambda i: (pts[i][0] - w[0]) ** 2 + (pts[i][1] - w[1]) ** 2)
+            own.update(ids[max(0, k - 1):k + 1])
+
+        def close(ps, r):
+            """Odcinki trasy w prostokącie punktów ps powiększonym o r metrów (szybkie odsianie reszty trasy)."""
+            la, lo = r / 110540.0, r / (111320.0 * math.cos(math.radians(ps[0][0])))
+            s, m = min(p[0] for p in ps) - la, max(p[0] for p in ps) + la
+            w, e = min(p[1] for p in ps) - lo, max(p[1] for p in ps) + lo
+            return [k for k in range(n) if not (max(pts[k][0], pts[k + 1][0]) < s or min(pts[k][0], pts[k + 1][0]) > m
+                                                or max(pts[k][1], pts[k + 1][1]) < w or min(pts[k][1], pts[k + 1][1]) > e)]
+        hit = 0
+        for b in blocks or []:
+            on = {ids[k] for k in close([b], ZAKAZ_R_M) if seg_dist(b, pts[k], pts[k + 1]) <= ZAKAZ_R_M - 5}
+            if not on:
+                continue
+            if not (on & own) and min(ntt.dist_m(b, w) for w in stops) > ZAKAZ_R_M + 15:
+                return None
+            hit += 1
+        if seg and len(seg) >= 2:
+            sm = list(seg[::max(1, len(seg) // 60)])
+            ks = close(sm, 15)
+            # po czym jedzie nowa trasa przy każdym punkcie omijanego odcinka: 0 = nie tędy, 1 = własny odcinek startu/celu, 2 = inny
+            on = []
+            for p in sm:
+                e = [ids[k] for k in ks if seg_dist(p, pts[k], pts[k + 1]) <= 15]
+                on.append(0 if not e else 1 if set(e) & own else 2)
+            part = {1: 0.0, 2: 0.0}
+            for i in range(len(sm) - 1):
+                if on[i] and on[i + 1]:
+                    part[max(on[i], on[i + 1])] += ntt.dist_m(sm[i], sm[i + 1])
+            if part[2] > 100 or part[1] > 0.9 * sum(ntt.dist_m(sm[i], sm[i + 1]) for i in range(len(sm) - 1)):
+                return None                 # nowa trasa jedzie tym samym odcinkiem: to nie jest objazd
+            hit += part[1] > 100
+        return hit
 
     @staticmethod
     def gh_parse(path):
@@ -1817,7 +1913,7 @@ class Nav:
             dist += part["dist_m"]
             tsec += part["time_s"]
         return {"pts": pts, "times": times, "instr": instr, "dist_m": dist, "time_s": tsec, "snapped": None,
-                "limits": limits, "leg_m": [int(p["dist_m"]) for p in parts]}
+                "limits": limits, "leg_m": [int(p["dist_m"]) for p in parts], "ban_hit": sum(p.get("ban_hit") or 0 for p in parts)}
 
     def gh_round_trip(self, points, variant, avoid, km, heading=None, skip=None, seed=None, avoid_segment=None, levels=None, blocks=None,
                       tolerance=0.2, budget_s=45.0):
@@ -1918,6 +2014,8 @@ class Nav:
                 route["times"] = [int(t * k) for t in route["times"]]
                 route["time_s"] = int(r["time_s"])
             route["avoid"] = avoid
+            if r.get("ban_hit"):
+                route["zakaz_na_trasie"] = r["ban_hit"]     # tylu zakazów nie dało się ominąć (start, punkt po drodze albo cel stoi na tej drodze)
             if levels:
                 route["avoid_lvl"] = dict(levels)   # objazd i „Inna trasa” liczą z tymi samymi siłami
             route["points"] = points

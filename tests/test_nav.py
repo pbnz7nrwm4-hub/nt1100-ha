@@ -1883,7 +1883,7 @@ class NavServerTest(unittest.TestCase):
         self.assertEqual(code, 200, j)
         cm = FakeGraphHopper.calls[0]["custom_model"]
         self.assertEqual(cm["areas"]["features"][0]["id"], "pomin0")
-        ring = cm["areas"]["features"][0]["geometry"]["coordinates"][0]
+        ring = cm["areas"]["features"][0]["geometry"]["coordinates"][0][0]      # MultiPolygon (28.12): pierwszy wielokąt to miejscowość
         self.assertEqual(ring[0], ring[-1])
         self.assertAlmostEqual(max(p[1] for p in ring) - 50.01, 1500 / 110540, places=3)
         self.assertEqual(cm["priority"][0], {"if": "in_pomin0", "multiply_by": "0.02"})
@@ -2303,6 +2303,178 @@ class NavServerTest(unittest.TestCase):
             self.assertEqual((code, j["ok"], j["prices"]), (200, False, [None]))
         finally:
             srv.ha_call = orig
+
+
+class ZakazyWSilnikuTest(unittest.TestCase):
+    """28.12 (T13, T16): zakaz działa także w środku łuku, a na starcie lub mecie nie kończy się błędem 400 ani przeniesieniem startu.
+    Zachowanie prawdziwego GraphHoppera 10 sprawdza tests/zakazy_silnik.py (wymaga pliku silnika, poza bramką)."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="nt1100-zakaz-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.n = nav.Nav(os.path.join(self.d, "s"), self.d, lambda: {"engine_url": "http://silnik.test"})
+        self.wyslane = []
+
+    def odpowiedz(self, xy, ids, stops=None):
+        """Odpowiedź silnika: punkty (m na wschód, m na północ), numery odcinków drogi dla kolejnych par punktów."""
+        ll = [[19.0 + x / (111320.0 * math.cos(math.radians(50.0))), 50.0 + y / 110540.0] for x, y in xy]
+        det, a = [], 0
+        for k in range(1, len(ids) + 1):
+            if k == len(ids) or ids[k] != ids[a]:
+                det.append([a, k, ids[a]])
+                a = k
+        return {"points": {"coordinates": ll}, "snapped_waypoints": {"coordinates": [ll[k] for k in stops or (0, len(ll) - 1)]},
+                "distance": 1000.0, "time": 60000, "instructions": [], "details": {"edge_id": det}}
+
+    @staticmethod
+    def m(x, y):
+        return (50.0 + y / 110540.0, 19.0 + x / (111320.0 * math.cos(math.radians(50.0))))
+
+    def licz(self, paths, **k):
+        import unittest.mock as mock
+
+        def http(url, body=None, **kw):
+            self.wyslane.append(body)
+            return {"paths": paths}
+        with mock.patch.object(nav, "http_json", http):
+            return self.n.gh_route([self.m(0, 0), self.m(4000, 0)], "szybko", [], **k)
+
+    def test_obszar_ma_szeroki_prostokat_i_ten_sam_ksztalt(self):
+        ring = nav.circle(50.0, 19.0, 60)
+        g = nav.ban_area(ring)
+        self.assertEqual((g["type"], len(g["coordinates"]), g["coordinates"][0]), ("MultiPolygon", 3, [ring]))
+        lons = [p[0] for c in g["coordinates"] for p in c[0]]
+        lats = [p[1] for c in g["coordinates"] for p in c[0]]
+        kx = 111320.0 * math.cos(math.radians(50.0))
+        for odl in ((19.0 - min(lons)) * kx, (max(lons) - 19.0) * kx, (50.0 - min(lats)) * 110540.0, (max(lats) - 50.0) * 110540.0):
+            self.assertTrue(3000 < odl < 3100, odl)
+        for tri in g["coordinates"][1:]:                    # kotwice: zamknięte trójkąty mniejsze niż 1 cm, ale nie zerowe
+            t = tri[0]
+            self.assertEqual((len(t), t[0]), (4, t[3]))
+            self.assertEqual(len({tuple(p) for p in t}), 3)
+            self.assertLess(max(abs(a[0] - b[0]) * kx + abs(a[1] - b[1]) * 110540.0 for a in t for b in t), 0.01)
+
+    def test_zapytanie_kara_zamiast_zera_i_numery_odcinkow(self):
+        xy = [(k * 100.0, 0.0) for k in range(41)]
+        p = self.odpowiedz(xy, [k // 10 for k in range(40)])
+        self.licz([p], blocks=[self.m(2000, 500)], avoid_segment=[self.m(x, 800) for x in range(500, 1500, 50)], skip=[{"lat": 50.1, "lon": 19.1, "r": 900}])
+        b = self.wyslane[-1]
+        self.assertIn("edge_id", b["details"])
+        pr = {r["if"]: r["multiply_by"] for r in b["custom_model"]["priority"] if r.get("if", "").startswith("in_")}
+        self.assertEqual(pr, {"in_blok0": nav.ZAKAZ_KARA, "in_objazd": nav.ZAKAZ_KARA, "in_pomin0": "0.02"})
+        self.assertGreater(float(nav.ZAKAZ_KARA), 0)        # zero = błąd 400, gdy start albo cel stoi na drodze z zakazem
+        self.assertEqual({f["geometry"]["type"] for f in b["custom_model"]["areas"]["features"]}, {"MultiPolygon"})
+        self.licz([p])
+        self.assertNotIn("edge_id", self.wyslane[-1]["details"])        # bez zakazów zapytanie jak dotąd
+        self.assertNotIn("areas", self.wyslane[-1]["custom_model"])
+
+    def test_zakaz_omin(self):
+        xy = [(k * 100.0, 0.0) for k in range(41)]
+        p = self.odpowiedz(xy, [k // 10 for k in range(40)])        # 4 odcinki po 1 km
+        self.assertEqual(self.licz([p], blocks=[self.m(2000, 300)])["ban_hit"], 0)
+        # środek trasy: silnik pojechał przez zakaz, bo nie ma innej drogi = błąd, nie cicha trasa przez zamknięcie
+        with self.assertRaises(RuntimeError) as e:
+            self.licz([p], blocks=[self.m(1550, 10)])
+        self.assertEqual(str(e.exception), nav.ZAKAZ_BRAK_OBJAZDU)
+        # zakaz na odcinku startu, celu albo punktu po drodze: nie do ominięcia, trasa jest i mówi o tym
+        for x in (0, 500, 3500, 4000):
+            self.assertEqual(self.licz([p], blocks=[self.m(x, 10)])["ban_hit"], 1, x)
+        via = self.odpowiedz(xy, [k // 10 for k in range(40)], stops=(0, 15, 40))
+        self.assertEqual(self.licz([via], blocks=[self.m(1550, 10), self.m(3500, 0), self.m(9000, 0)])["ban_hit"], 2)
+
+    def test_alternatywy_przez_zakaz_odpadaja(self):
+        ids = [k // 10 for k in range(40)]
+        a = self.odpowiedz([(k * 100.0, 0.0) for k in range(41)], ids)
+        b = self.odpowiedz([(k * 100.0, 400.0 if 5 < k < 35 else 0.0) for k in range(41)], ids)
+        rs = self.licz([a, b], blocks=[self.m(1550, 400)], alternatives=2)
+        self.assertEqual(len(rs), 1)
+        with self.assertRaises(RuntimeError):
+            self.licz([a, b], blocks=[self.m(1550, 0)], alternatives=2)
+
+    def test_objazd_odcinka(self):
+        xy = [(k * 100.0, 0.0) for k in range(41)]
+        p = self.odpowiedz(xy, [k // 10 for k in range(40)])
+        with self.assertRaises(RuntimeError):               # nowa trasa jedzie omijanym odcinkiem w środku
+            self.licz([p], avoid_segment=[self.m(x, 3) for x in range(1100, 2000, 50)])
+        with self.assertRaises(RuntimeError):               # cały omijany odcinek na drodze startu, bez zjazdu: to nie objazd
+            self.licz([p], avoid_segment=[self.m(x, 3) for x in range(100, 900, 50)])
+        # zjazd przed końcem omijanego odcinka: początek nie do ominięcia, reszta ominięta
+        zj = self.odpowiedz([(k * 100.0, 0.0 if k <= 10 else 500.0) for k in range(41)], [k // 10 for k in range(40)])
+        self.assertEqual(self.licz([zj], avoid_segment=[self.m(x, 3) for x in range(200, 4000, 50)])["ban_hit"], 1)
+        # wiadukt nad omijanym odcinkiem to nie jazda po nim
+        wx = self.odpowiedz([(2000.0, -2000.0 + k * 100.0) for k in range(41)], [k // 10 for k in range(40)])
+        self.assertEqual(self.licz([wx], avoid_segment=[self.m(x, 50) for x in range(1000, 3000, 50)])["ban_hit"], 0)
+
+    def test_trasa_mowi_ze_zakaz_jest_na_niej(self):
+        xy = [(k * 100.0, 0.0) for k in range(41)]
+        p = self.odpowiedz(xy, [k // 10 for k in range(40)])
+        import unittest.mock as mock
+        pk = [{"lat": self.m(0, 0)[0], "lon": self.m(0, 0)[1], "name": "A"}, {"lat": self.m(4000, 0)[0], "lon": self.m(4000, 0)[1], "name": "B"}]
+        with mock.patch.object(nav, "http_json", lambda *a, **k: {"paths": [p]}):
+            na, _ = self.n.plan(pk, ["szybko"], [], "T", blocks=[self.m(300, 0)])
+            obok, _ = self.n.plan(pk, ["szybko"], [], "T", blocks=[self.m(300, 900)])
+            brak, bledy = self.n.plan(pk, ["szybko"], [], "T", blocks=[self.m(1550, 0)])
+        self.assertEqual(na[0]["zakaz_na_trasie"], 1)
+        self.assertEqual(srv.navapi.route_summary(na[0], False)["zakaz_na_trasie"], 1)
+        self.assertNotIn("zakaz_na_trasie", srv.navapi.route_summary(obok[0], False))
+        self.assertEqual((brak, bledy), ([], {"szybko": nav.ZAKAZ_BRAK_OBJAZDU}))
+
+
+class KoledzyBezKorkowAdrianaTest(unittest.TestCase):
+    """28.12 (T8): klucz kolegi nigdy nie pyta TomTom ani HERE na kluczach Adriana i nie dostaje tych kluczy."""
+
+    def test_zadne_zapytanie_kolegi_nie_dotyka_dostawcow(self):
+        import unittest.mock as mock
+        api = srv.navapi
+        n = api.NAV if getattr(api, "NAV", None) else None
+        d = tempfile.mkdtemp(prefix="nt1100-kol-")
+        self.addCleanup(shutil.rmtree, d, True)
+        moj = nav.Nav(os.path.join(d, "s"), d, lambda: {"engine_url": "http://silnik.test", "tomtom_key": "TT-SEKRET", "here_key": "HE-SEKRET"})
+        pytania, odp = [], []
+        pts = [[19.9 + k * 0.001, 50.0] for k in range(40)]
+
+        def http(url, body=None, **kw):
+            pytania.append(url)
+            return {"paths": [{"points": {"coordinates": pts}, "distance": 2800.0, "time": 200000, "instructions": [], "details": {}}],
+                    "features": [], "results": [], "incidents": []}
+
+        class H:
+            headers = {}
+
+            def send(self, kod, dane, *a, **k):
+                odp.append((kod, json.dumps(dane, default=str)))
+        rec = {"id": "0123456789", "imie": "Paweł"}
+        self.addCleanup(api._kolegi_okno.pop, rec["id"], None)
+        self.addCleanup(api._kolegi_stat.pop, rec["id"], None)
+        cel = {"dest_lat": 50.0, "dest_lon": 19.939, "start_lat": 50.0, "start_lon": 19.9, "variant": "szybko"}
+        with mock.patch.object(api, "NAV", moj), mock.patch.object(nav, "http_json", http), \
+                mock.patch.object(api, "SRV", mock.Mock(num=lambda x: float(x) if isinstance(x, (int, float)) else None, log=lambda *a: None)), \
+                mock.patch.object(api, "KOLEGA_NA_MINUTE", 1000):
+            def kolega(metoda, sc, cialo=None, q=None):
+                self.assertTrue(api.kolega_obsluz(H(), metoda, sc, q or {}, json.dumps(cialo or {}).encode(), rec))
+                return odp[-1]
+            self.assertEqual(kolega("POST", "/api/nav/goto", cel)[0], 200)
+            self.assertEqual(kolega("POST", "/api/nav/goto", dict(cel, blocks=[[50.0, 19.901]], traffic=1, korki=True))[0], 200)
+            self.assertEqual(kolega("POST", "/api/nav/goto", dict(cel, via=[[50.0, 19.92]], legs=["szybko", "kreto"]))[0], 200)
+            self.assertEqual(kolega("POST", "/api/nav/loop", {"lat": 50.0, "lon": 19.9, "min": 60})[0], 200)
+            self.assertEqual(kolega("POST", "/api/nav/search", {"q": "Katowice"})[0], 200)
+            kolega("POST", "/api/nav/wx", {"pts": [[50.0, 19.9, 0]]})
+            silnik = [u for u in pytania if u.startswith("http://silnik.test")]
+            self.assertGreaterEqual(len(silnik), 5)
+            for metoda in ("GET", "POST"):                  # wszystko, co w dodatku pyta o korki albo oddaje klucze: odmowa
+                for sc in ("/api/nav/traffic", "/api/nav/alt", "/api/nav/alts", "/api/nav/current", "/api/nav/reroute", "/api/nav/drive",
+                           "/api/nav/apex-para", "/api/nav/settings", "/api/nav/fuel_prices", "/api/nav/v2/route/candidate"):
+                    self.assertEqual(kolega(metoda, sc, dict(cel, id=1, mode="korek", traffic="1"), {"id": "1", "lat": "50", "lon": "19.9", "traffic": "1"})[0], 403, sc)
+            self.assertEqual([u for u in pytania if "tomtom" in u.lower() or "here" in u.lower() or "google" in u.lower() or "SEKRET" in u], [])
+            u = moj.traffic_usage()
+            self.assertEqual((u["tomtom"], u["here"]), (0, 0))
+            for _, tekst in odp:
+                self.assertNotIn("SEKRET", tekst)
+            # kontrola pomiaru: ten sam podgląd zapytań widzi korki, gdy pyta Adrian
+            tr = [(50.0, 19.9 + k * 0.001) for k in range(40)]
+            moj.incidents_along(tr, nav.cum_dist(tr))
+            self.assertEqual(sorted({"tomtom" if "tomtom" in x else "here" for x in pytania if "SEKRET" in x}), ["here", "tomtom"])
+        self.assertIs(api.NAV, n)
 
 
 class TrafficTwoSourcesTest(unittest.TestCase):

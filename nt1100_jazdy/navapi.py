@@ -284,6 +284,8 @@ def drive_check(now=None):
     jam = route["pts"][k0:k1 + 1] if k1 - k0 >= 1 else []
     routes, errors = NAV.plan(points, ["szybko"], route.get("avoid") or NAV.avoid_default(NAV.settings()),
                               ("objazd: " + d["name"])[:40], skip=route.get("skip"), avoid_segment=jam, levels=route.get("avoid_lvl"))
+    if zamk and routes and routes[0].get("zakaz_na_trasie"):
+        routes = []         # zamknięcie jest na tej samej drodze co telefon, bez skrzyżowania po drodze: to nie byłby objazd
     rest_s = route.get("time_s", 0) * (1 - route["cum"][i] / max(1.0, route["dist_m"])) + delay
     alert = {"rid": rid, "abs_km": route["cum"][first["idx"]] / 1000.0, "delay_s": delay, "t": int(now)}
     if routes:
@@ -494,6 +496,8 @@ def route_summary(r, with_pts=True, full=False):
     out = {k: r.get(k) for k in ("id", "name", "variant", "source", "dist_m", "time_s", "curvy", "waypoints", "turns",
                                  "limits", "cameras", "weather", "avoid", "points", "version", "created", "round_trip_km",
                                  "round_trip_min", "skip", "legs", "leg_m")}
+    if r.get("zakaz_na_trasie"):
+        out["zakaz_na_trasie"] = r["zakaz_na_trasie"]
     out["zapisana"] = bool(r.get("zapisana"))     # 1.7.12: true tylko dla trasy zapisanej z planera
     out["km"] = round((r.get("dist_m") or 0) / 1000, 1)
     out["min"] = int((r.get("time_s") or 0) / 60)
