@@ -73,6 +73,7 @@ const uslugi={ekipa:true,mapa:true,places_dzis:12,tomtom:true,here:true,korki:{a
 const uwagi=[{id:"u1",czas:1797183000,kto:"Paweł",wersja:"1.0.0",mapa:"2026-12-01",urzadzenie:"OPPO A79",tekst:"Na rondzie w Mikołowie strzałka pokazuje trzeci zjazd, a powinien być drugi.",obrazy:[]},{id:"u2",czas:1797096600,kto:"Adrian",wersja:"1.0.1",mapa:"2026-12-01",urzadzenie:"Navitel T797",tekst:"Brakuje stacji paliw przy DK81 za Skoczowem.",obrazy:[]},{id:"u3",czas:1796900000,kto:"Marek",wersja:"1.0.0",tekst:"Super działa pętla „mam 2 godziny”.",zalatwiona:"10.12",obrazy:[]}];
 const koledzy={adres_map:"https://stacja.przyklad.ts.net",koledzy:[{id:"k1",imie:"Paweł",stan:"aktywny",trasy:"osobny",utworzony:"2026-11-30",ostatnio:"2026-12-13 08:12",pobran:3,bajtow:10936369767},{id:"k2",imie:"Marek",stan:"aktywny",trasy:"osobny",utworzony:"2026-12-02",ostatnio:"2026-12-11 20:40",pobran:1,bajtow:3645456589},{id:"k3",imie:"Test-Mac",stan:"odwołany",odwolany:true,utworzony:"2026-11-29",ostatnio:"2026-11-29 23:10",pobran:1,bajtow:1048576}]};
 let wybor={},ustApp={"pokazujKorki":"tak","limitPredkosciOstrzezenie":"10"};
+const APKK={biezaca:null,u_kolegow:{versionCode:510,versionName:"1.0.0",sha256:"cd".repeat(32)},mozna:false,powody:["na Stacji nie ma żadnej wersji aplikacji"],kontrole:[],zmiany:[],zrodla:"",stan:{status:"brak"}};
 const mapy=()=>{const a=SC[scen],o={wybor,regiony:["polska"],warstwy:WARSTWY,stacja_mapa:{mapa:{region:"polska",built:"2026-12-01",bytes:3640395585,sha256:"8100d12a6f0b4c1e9d7a3b5c2e4f60718293a4b5c6d7e8f9012a3b4c5d6e32a6"},pobieranie:{},powiaty:{liczba:380,data:"2026-11-29",bytes:314368}},harmonogram,parametry,
   opublikowane:[{id:"polska",nazwa:"Polska",data:"2026-12-01",bytes:3640395585,sha256:"8100d12a6f0b4c1e9d7a3b5c2e4f60718293a4b5c6d7e8f9012a3b4c5d6e32a6"},{id:"powiaty",nazwa:"Powiaty",data:"2026-11-29",bytes:314368}]};
  if(a)o.agent=a;else o.agent_blad="agent map nie odpowiada";return o};
@@ -83,6 +84,8 @@ window.fetch=async(u,opt)=>{u=String(u);const body=opt&&opt.body&&typeof opt.bod
  if(u==="/api/stan")return J({wersja_stacji:"1.6.0 (makieta)",aktualizacja:{sprawdzono:"19:40",przycisk:true}});
  if(u.includes("/api/apex/stan"))return J(stan);
  if(u.includes("/api/apex/login")||u.endsWith("/api/apex/pin"))return J({sesja:"demo"});
+ if(u.includes("/api/apex/aplikacja-opublikuj"))return J({ok:true,odp:"Makieta: nic nie zostało opublikowane."});
+ if(u.includes("/api/apex/aplikacja-kolegow"))return J(APKK);
  if(u.includes("/api/apex/mapy-profil")){wybor.polska={budynki:body.budynki,pola:body.pola};return J({ok:true,odp:"Profil zapisany (makieta)."})}
  if(u.includes("/api/apex/mapy-polecenie")){window.DEMO_POST=(window.DEMO_POST||[]).concat([body]);if(body.op==="zasoby_sprzataj"&&body.potwierdzam!==true)return J({ok:true,odp:"Do zwolnienia 12,3 GB (2 pliki OSM, 1 wydanie Overture)."});const all=parametry.grupy.flatMap(g=>g.parametry),p=all.find(x=>x.id===body.id);
   if(body.op==="parametr_ustaw"&&p){if(p.id==="okno_od"&&!/^\d\d:\d\d$/.test(body.wartosc))return J({blad:"godzina musi mieć postać GG:MM"},400);p.wartosc=p.typ==="przelacznik"?body.wartosc==="tak":p.typ==="liczba"?+body.wartosc:body.wartosc}
