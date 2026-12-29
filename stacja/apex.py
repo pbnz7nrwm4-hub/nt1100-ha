@@ -1285,6 +1285,7 @@ class Apex:
         return re.sub(r"\s+", " ", html_unescape(m.group(1))).strip()[:400] if m else ""
 
     AGENT_LIMIT_S = 10
+    AGENT_LIMIT_KONTROLA_S = 45    # aplikacja_publikuj: agent przed odpowiedzią sprawdza podpis pliku i numer w katalogu na GitHubie
     AGENT_LIMIT_DLUGIE_S = 150     # budowa_usun i zasoby_sprzataj: agent odpowiada dopiero po skasowaniu (budowa to ok. 100 GB)
 
     def _agent_post(self, sciezka, pola, tryb="api"):
@@ -1296,7 +1297,7 @@ class Apex:
         Wszystko inne (przekierowanie, kod błędu, strona bez komunikatu, „Nieznana operacja”) to BladApex: Stacja nie zgaduje sukcesu."""
         p = dict(pola)
         dlugie = p.get("op") == "budowa_usun" or (p.get("op") == "zasoby_sprzataj" and p.get("potwierdzam") == "tak")
-        limit_s = self.AGENT_LIMIT_DLUGIE_S if dlugie else self.AGENT_LIMIT_S
+        limit_s = self.AGENT_LIMIT_DLUGIE_S if dlugie else self.AGENT_LIMIT_KONTROLA_S if p.get("op") == "aplikacja_publikuj" else self.AGENT_LIMIT_S
         dane = urlencode(pola).encode()
         if len(dane) > 3900:
             raise BladApex("Za dużo pól dla agenta map.")
@@ -1412,6 +1413,64 @@ class Apex:
         if op == "publikuj":
             return "Agent przyjął zlecenie publikacji. To jeszcze nie jest potwierdzenie publikacji: wynik pojawi się w stanie agenta i w katalogu. (%s)" % odp
         return odp
+
+    # ---- aplikacja dla kolegów (1.8.0): wydanie na publicznej półce robi Mac z pliku, który sam zbudował (lokalne-ai apex_aplikacja.py)
+    def aplikacja_kolegow(self):
+        """Co mają koledzy, co jest bieżące na Stacji i czy Mac pozwala to wydać. "mozna" jest True tylko po jawnej zgodzie bramki Maca
+        dla sumy SHA-256 bieżącej wersji; każdy brak odpowiedzi to odmowa z powodem."""
+        b = self.biezaca()
+        out = {"biezaca": {x: b.get(x) for x in ("versionCode", "versionName", "bytes", "sha256")} if b else None,
+               "u_kolegow": None, "mozna": False, "powody": [], "kontrole": [], "zmiany": [], "zrodla": "", "stan": {}, "sprawdzono": _teraz()}
+        g = None
+        try:
+            g = self._agent_get("aplikacja.json" + ("?kod=%d&sha256=%s" % (b["versionCode"], b["sha256"]) if b else ""), 45)
+            if not isinstance(g.get("stan"), dict):
+                raise BladApex("Mac nie zna jeszcze publikacji aplikacji (potrzebna aktualizacja panelu na Macu)", 502)
+        except BladApex as e:
+            stary = "JSON-em" in str(e) or "HTTP 404" in str(e)      # panel sprzed 28.12 odpowiada na ten adres stroną HTML albo 404
+            g, out["agent_blad"] = None, "Mac nie zna jeszcze publikacji aplikacji (potrzebna aktualizacja panelu na Macu)" if stary else str(e)
+        if g:
+            out["stan"] = {x: g["stan"].get(x) for x in ("status", "krok", "blad", "versionCode", "versionName", "zmieniono", "opublikowano")}
+        u = g.get("u_kolegow") if g else None
+        if not isinstance(u, dict):
+            try:
+                u = self._katalog().get("aplikacja")
+            except BladApex as e:
+                out["katalog_blad"] = str(e)
+        if isinstance(u, dict):
+            out["u_kolegow"] = {x: u.get(x) for x in ("versionCode", "versionName", "sha256")}
+        if not b:
+            out["powody"] = ["na Stacji nie ma żadnej wersji aplikacji"]
+            return out
+        if b.get("reczne"):
+            out["powody"] = ["wersja była wgrana z numerem wpisanym ręcznie, bez sprawdzenia pliku"]
+            return out
+        if not g:
+            out["powody"] = [out["agent_blad"]]
+            return out
+        br = g.get("bramka") if isinstance(g.get("bramka"), dict) else {}
+        out["kontrole"] = [{x: str(k.get(x) or "")[:200] for x in ("id", "stan", "opis")} for k in (g.get("kontrole") or []) if isinstance(k, dict)][:20]
+        out["zmiany"] = [str(z)[:500] for z in (g.get("zmiany") or [])][:20]
+        out["zrodla"] = str(g.get("zrodla") or "")
+        if br.get("dozwolone") is True and br.get("sha256") == b["sha256"]:
+            out["mozna"] = True
+        else:
+            out["powody"] = [str(p)[:200] for p in (br.get("powody") or [])][:6] or ["Mac nie potwierdził, że tę wersję można wydać"]
+        return out
+
+    def aplikacja_opublikuj(self, vc, sha256, potwierdz):
+        """Zlecenie publikacji bieżącej wersji. Sprawdza potwierdzenie, że to nadal ta sama wersja i że plik na dysku ma zapisaną sumę;
+        resztę (podpis, numer, wynik budowy) sprawdza Mac i odmawia sam."""
+        if potwierdz is not True:
+            raise BladApex("Publikacja wymaga potwierdzenia.")
+        b = self.biezaca()
+        if not b or b["versionCode"] != vc or b["sha256"] != sha256:
+            raise BladApex("Bieżąca wersja zmieniła się od czasu otwarcia strony. Sprawdź jeszcze raz, co chcesz opublikować.", 409)
+        if b.get("reczne"):
+            raise BladApex("Tej wersji nie można opublikować: numer był wpisany ręcznie, bez sprawdzenia pliku.", 409)
+        if _sha(os.path.join(self.wersje, str(vc), "apex.apk")) != sha256:
+            raise BladApex("Plik tej wersji na Stacji jest uszkodzony (inna suma SHA-256). Wgraj go jeszcze raz.", 409)
+        return self._agent_post("/akcja", [("op", "aplikacja_publikuj"), ("kod", str(vc)), ("sha256", sha256), ("potwierdzam", "tak")], "zlecenie")
 
     BRAMKI_BLOKUJACE = ("blad", "fail", "zablokowane")
 
@@ -2438,6 +2497,11 @@ def _gui(h, metoda, path, q):
         finally:
             A._transfer(-1)
         return _json(h, 200, {"ok": True, "wersja": meta})
+    if metoda == "GET" and r == "/aplikacja-kolegow":
+        return _json(h, 200, A.aplikacja_kolegow())
+    if metoda == "POST" and r == "/aplikacja-opublikuj":
+        d = _cialo(h)
+        return _json(h, 200, {"ok": True, "odp": A.aplikacja_opublikuj(_calkowita(d, "versionCode"), str(d.get("sha256") or ""), d.get("potwierdz") is True)})
     if metoda == "POST" and r == "/biezaca":
         A.ustaw_biezaca(_calkowita(_cialo(h), "versionCode"))
         return _json(h, 200, {"ok": True})

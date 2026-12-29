@@ -263,6 +263,7 @@ function vTablet(){const d=D,bz=d.biezaca,k=d.kontakt;
  <span>Klucz aplikacji</span><span>${d.klucz_app_ustawiony?tg("ok","ustawiony"):tg("bad","brak – tablet dostaje 401")}</span>
  <span>Korki TomTom</span><span>${d.tomtom_ustawiony?tg("ok","klucz ustawiony"):tg("","brak klucza – korki wyłączone")}</span><span>Korki HERE</span><span>${d.here_ustawiony?tg("ok","klucz ustawiony"):tg("","brak klucza – tylko TomTom")}</span></div>
  <details class="more"><summary>Adresy, z których korzysta tablet</summary><p class="note">Tablet pobiera: <span class="mono">/api/nav/apex/app/manifest.json</span>, <span class="mono">…/app/apex.apk</span>, <span class="mono">…/config</span>; wysyła <span class="mono">…/log</span>. Dostęp tylko z sieci domowej.</p></details></section>
+ ${aplikacjaKolegowKarta()}
  ${d.apk_aktywne?`<section class="card"><div class="ch"><h2>Wersje APK ze Stacji</h2><span class="note">bieżąca: ${bz?esc((d.wersje.find(x=>x.versionCode===bz)||{}).versionName)+" ("+bz+")":"brak – wgraj APK"}</span></div>
  <div class="tbl"><table class="rw"><thead><tr><th>Wersja</th><th>Kod</th><th>Dodano</th><th>Rozmiar</th><th>SHA-256</th><th></th></tr></thead><tbody>
  ${d.wersje.map(x=>`<tr><td style="font-weight:600">${esc(x.versionName)} ${x.versionCode===bz?'<span class="cur">bieżąca</span>':""}</td><td>${x.versionCode}</td><td class="s2">${esc(x.dodano)}</td><td class="s2">${rozm(x.bytes)}</td><td class="mono s2">${esc(x.sha256.slice(0,16))}…</td>
@@ -278,6 +279,37 @@ function vTablet(){const d=D,bz=d.biezaca,k=d.kontakt;
  <div class="cols2"><section class="card"><h2>Kopie tras i ulubionych</h2>${d.kopie.length?'<div class="list">'+d.kopie.map(x=>`<div class="row"><div class="mono">${esc(x.plik)} <span class="note">${rozm(x.bajty)}</span></div><button type="button" class="b-link" data-kop="${esc(x.plik)}">Pobierz</button></div>`).join("")+"</div>":'<p class="note">Brak kopii. Aplikacja wysyła ją sama (zostaje ostatnie 10).</p>'}</section>
  <section class="card"><h2>Dzienniki z tabletu</h2>
  <div class="list">${d.dzienniki.map(x=>`<div class="row"><div><div style="font-weight:600" class="mono">${esc(x.plik)}</div><div class="note">${esc(x.kiedy)} · ${rozm(x.bajty)}</div></div><div>${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pd="${esc(x.plik)}">Podgląd</button> · `:""}${x.plik.endsWith(".txt")?`<button type="button" class="b-link" data-pc="${esc(x.plik)}">Skopiuj do czatu</button> · `:""}<button type="button" class="b-link" data-pb="${esc(x.plik)}">Pobierz</button></div></div>`).join("")||'<p class="note">Brak dzienników. W Apex: przycisk „Wyślij dziennik”.</p>'}</div></section></div>`}
+// ---------------------------------------------------------------- APLIKACJA DLA KOLEGÓW (1.8.0)
+let AK=null,AKP=false,AKB=false,AKT0=null;
+const AKW=x=>x&&x.versionName?esc(x.versionName)+` <span class="note">(kod ${esc(x.versionCode)})</span>`:tg("","brak danych");
+const AKN={suma:"Suma pliku",plik:"Plik na Macu",wersja:"Wersja",podpis:"Podpis",budowa:"Kontrola po budowie",zrodlo:"Kod, z którego powstała",rozmiar:"Rozmiar",co_nowego:"„Co nowego”",kod_zrodlowy:"Dostęp do kodu",numer:"Numer"};
+const AKZ={paczka:"Obok aplikacji znajdzie się plik z jej kodem źródłowym (licencja GPL-3.0).",oferta:"W opisie wydania będzie zdanie, że kod źródłowy dostaną na prośbę (licencja GPL-3.0)."};
+function aplikacjaKolegowKarta(){const a=AK,gl=`<section class="card" id="akkarta"><div class="ch"><h2>Aplikacja dla kolegów</h2>`;
+ if(!a)return gl+tg("","sprawdzam")+`</div><p class="note">Pytam Maca, czy bieżącą wersję można wydać kolegom…</p></section>`;
+ if(a.blad)return gl+tg("bad","brak odpowiedzi")+`</div><p class="msg bad">${esc(a.blad)}</p><div><button type="button" class="b-out" id="akods">Sprawdź ponownie</button></div></section>`;
+ const s=a.stan||{},b=a.biezaca,u=a.u_kolegow,trwa=s.status==="publikuje",ta=!!(b&&u&&u.versionCode===b.versionCode&&u.sha256===b.sha256);
+ let h=gl+(trwa?tg("run","publikuje się"):ta?tg("ok","koledzy mają bieżącą"):a.mozna?tg("w","czeka na Twoją decyzję"):tg("","nie można teraz wydać"))+`</div>
+ <div class="kv"><span>Koledzy mają</span><span>${a.katalog_blad?esc(a.katalog_blad):AKW(u)}</span><span>Bieżąca na Stacji</span><span>${AKW(b)}</span></div>`;
+ if(trwa)h+=`<p class="msg">Publikuję ${esc(s.versionName||"")}: ${esc(s.krok||"")}. To trwa zwykle parę minut, możesz zamknąć tę stronę.</p>`;
+ else if(ta)h+=`<p class="note">Apex sam zaproponuje kolegom tę wersję przy sprawdzaniu aktualizacji.</p>`;
+ else{if(s.status==="blad"&&b&&s.versionCode===b.versionCode)h+=`<p class="msg bad">Ostatnia próba się nie udała: ${esc(s.blad||"bez opisu")}.</p>`;
+  if(a.mozna&&AKP)h+=`<div class="msg"><b>Wydać Apex ${esc(b.versionName)} wszystkim kolegom?</b><p style="margin:8px 0 4px">Zobaczą w „Co nowego”:</p><ul style="margin:0 0 8px;padding-left:20px">${a.zmiany.map(z=>`<li>${esc(z)}</li>`).join("")}</ul><p style="margin:0">${AKZ[a.zrodla]||""} Wydanej wersji nie da się cofnąć, można tylko wydać nowszą.</p></div>
+   <div class="row2"><button type="button" class="b-rec" id="aktak"${AKB?" disabled":""}>Tak, wydaj kolegom</button><button type="button" class="b-out" id="aknie">Anuluj</button></div>`;
+  else if(a.mozna)h+=`<div class="row2"><button type="button" class="b-main" id="akpub">Opublikuj ${esc(b.versionName)} kolegom…</button><span class="note">Najpierw zobaczysz, co dostaną. Nic nie wychodzi samo.</span></div>`;
+  else h+=`<p class="msg">Nie można teraz wydać${b?" "+esc(b.versionName):""}: ${esc((a.powody||[]).join("; ")||"brak zgody Maca")}.</p>`}
+ if(!trwa&&!ta&&a.kontrole.length)h+=`<details class="more"><summary>Co sprawdził Mac (${a.kontrole.filter(k=>k.stan==="ok").length} z ${a.kontrole.length})</summary><div class="kv" style="margin-top:8px">${a.kontrole.map(k=>`<span>${esc(AKN[k.id]||k.id)}</span><span>${k.stan==="ok"?tg("ok","dobrze"):tg("bad","nie")} ${esc(k.opis)}</span>`).join("")}</div></details>`;
+ if(!trwa&&!AKP)h+=`<div><button type="button" class="b-link" id="akods">Sprawdź ponownie</button></div>`;
+ return h+"</section>"}
+async function ladujAplikacje(){clearTimeout(AKT0);let a;try{a=await api("/api/apex/aplikacja-kolegow")}catch(e){a={blad:e.message}}AK=a;if(!a.mozna)AKP=false;
+ if(TAB!=="tablet")return;if(!pisze())render();if((a.stan||{}).status==="publikuje")AKT0=setTimeout(ladujAplikacje,5000)}
+function wiazAplikacje(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ on("#akods",()=>{AK=null;render()});on("#akpub",()=>{AKP=true;render()});on("#aknie",()=>{AKP=false;render()});
+ on("#aktak",async()=>{if(AKB)return;AKB=true;const b=AK.biezaca;$("#aktak").disabled=true;
+  try{const j=await api("/api/apex/aplikacja-opublikuj",{versionCode:b.versionCode,sha256:b.sha256,potwierdz:true});msg(j.odp||"Zlecono publikację.",true);AK.stan={status:"publikuje",krok:"start",versionName:b.versionName,versionCode:b.versionCode}}
+  catch(e){msg("NIE opublikowano: "+e.message)}
+  AKB=false;AKP=false;render();clearTimeout(AKT0);AKT0=setTimeout(ladujAplikacje,2500)});
+ if(AK===null&&TAB==="tablet"&&!AKT0Q){AKT0Q=true;ladujAplikacje().finally(()=>{AKT0Q=false})}}
+let AKT0Q=false;
 // ---------------------------------------------------------------- MAPY
 let BM=null,BMR="polska",BMW=null,BMW0="",BMP=false,BMBUSY=false,LQ="",BMOK=0;
 let DIAG=null,DIAGTS=0,DIAGBUSY=false;
@@ -604,7 +636,7 @@ function wiazStrone(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  on("#zam",async()=>{try{await api("/api/apex/ustawienia",{agentMapUrl:$("#kam").value});czysc("kam");AGS=null;BM=null;msg("Adres agenta map zapisany.",true)}catch(e){msg("NIE zapisano: "+e.message)}odswiez(true)});
  on("#zmu",()=>akcja("/api/apex/ustawienia",{mapaUrl:$("#kmu").value},"Adres silnika map zapisany.",["kmu"]));
  if(MAPA===null&&TAB==="wydania")ladujMape();
- wiazBudowe();
+ wiazBudowe();wiazAplikacje();
  $$("[data-mt]").forEach(b=>b.onclick=()=>{motyw(b.dataset.mt);render()});
  on("#bwg",wgraj);on("#wyl",()=>{api("/api/apex/wyloguj",{}).catch(()=>{});SES=null;try{sessionStorage.removeItem("apexSesja")}catch(e){}SEK=null;D={zalogowany:false,pin_ustawiony:true};render()});
  on("#zp",()=>{const st=$("#spin").value,nw=$("#npin").value;if(!st||!nw){msg("Wpisz dotychczasowy i nowy PIN.");render();return}akcja("/api/apex/pin",{pin:nw,stary:st},"PIN zmieniony. Pozostałe urządzenia zostały wylogowane.",["npin","spin"])});
@@ -618,9 +650,9 @@ function wiazStrone(){const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
  rysujQR();
  const pok=async()=>{if(SEK){SEK=null;REV=false}else SEK=await api("/api/apex/sekrety");render()};
  on("#pokt",()=>pok().catch(e=>{msg(e.message);render()}));on("#pokk",()=>pok().catch(e=>{msg(e.message);render()}));
- $$("[data-bz]").forEach(b=>b.onclick=()=>akcja("/api/apex/biezaca",{versionCode:+b.dataset.bz},"Ustawiono bieżącą wersję."));
+ $$("[data-bz]").forEach(b=>b.onclick=()=>{AK=null;AKP=false;akcja("/api/apex/biezaca",{versionCode:+b.dataset.bz},"Ustawiono bieżącą wersję.")});
  $$("[data-us]").forEach(b=>b.onclick=async()=>{const vc=+b.dataset.us;if(!confirm("Usunąć wersję "+vc+"? Tego nie da się cofnąć."))return;
-  try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true});msg("Wersja usunięta.",true)}catch(e){if(/wymuś/.test(e.message)&&confirm(e.message+"\n\nUsunąć mimo to?")){try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true,wymus:true});msg("Wersja usunięta.",true)}catch(e2){msg(e2.message)}}else msg(e.message)}odswiez(true)});
+  try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true});msg("Wersja usunięta.",true)}catch(e){if(/wymuś/.test(e.message)&&confirm(e.message+"\n\nUsunąć mimo to?")){try{await api("/api/apex/usun",{versionCode:vc,potwierdz:true,wymus:true});msg("Wersja usunięta.",true)}catch(e2){msg(e2.message)}}else msg(e.message)}AK=null;odswiez(true)});
  $$("[data-pc]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pc)+"?claude=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
  $$("[data-pd]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pd)+"?podglad=1",{headers:{"X-Sesja":SES}});arkusz(await r.text())}catch(e){msg(e.message);render()}});
  $$("[data-pb]").forEach(b=>b.onclick=async()=>{try{const r=await fetch("/api/apex/dziennik/"+encodeURIComponent(b.dataset.pb),{headers:{"X-Sesja":SES}});if(!r.ok)throw new Error("błąd "+r.status);const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download=b.dataset.pb;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){msg(e.message);render()}})}
@@ -754,7 +786,7 @@ function wgraj(){const f=$("#plik").files[0];if(!f){msg("Wybierz plik APK.");ren
  x.upload.onprogress=e=>{if(e.lengthComputable)$("#pasek i").style.width=(100*e.loaded/e.total)+"%"};
  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
   if(x.status===401){SES=null}
-  msg(x.status===200?"Wgrano "+j.wersja.versionName+" ("+j.wersja.versionCode+"), jest bieżąca. Tablet zaktualizuje się przy najbliższym sprawdzeniu.":(j.blad||"Błąd "+x.status),x.status===200);czysc("vc","vn");odswiez(true)};
+  msg(x.status===200?"Wgrano "+j.wersja.versionName+" ("+j.wersja.versionCode+"), jest bieżąca. Tablet zaktualizuje się przy najbliższym sprawdzeniu.":(j.blad||"Błąd "+x.status),x.status===200);czysc("vc","vn");AK=null;AKP=false;odswiez(true)};
  x.onerror=()=>{msg("Połączenie przerwane podczas wgrywania.");odswiez(true)};x.send(f)}
 function arkusz(t){const v=document.createElement("div");v.className="veil";
  v.innerHTML=`<div class="sheet" role="dialog" aria-label="Dziennik"><div class="hd"><h2>Dziennik</h2><span style="flex:1"></span><button type="button" class="b-out" id="zam">Zamknij</button></div><textarea readonly></textarea></div>`;

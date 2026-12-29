@@ -11,8 +11,8 @@ stages=[
  ('actual-r5',1,['p1-candidate-tests/tests_actual_r5.py']),
  ('r82-saved',30,['-m','unittest','discover','-s','p1-candidate-tests/tests_r82_saved','-v']),
  # repo = 358 (R8.2) + 36 (R8.2.1 HA-D) + 23 (R8.2.1 HA-C test_r821_library_contract); sum on merge
- # 28.12: 512 na main 1.8.5 (licznik nie był podnoszony od 12.12, bo plik CI miał błąd składni i bramka się nie uruchamiała) + 7 (zakazy, koledzy)
- ('repo',519,['-m','unittest','discover','-s','tests','-v']),
+ # 28.12: 512 na main 1.8.5 (licznik nie był podnoszony od 12.12, bo plik CI miał błąd składni i bramka się nie uruchamiała) + 7 (zakazy, koledzy) + 7 (Stacja 1.8: aplikacja dla kolegów)
+ ('repo',526,['-m','unittest','discover','-s','tests','-v']),
  ('r821-reroute',23,['-m','unittest','discover','-s','tests','-p','test_r821_reroute_*.py','-v']),
  ('r821-disabled',13,['-m','unittest','discover','-s','tests','-p','test_r821_disabled_*.py','-v']),
 ]
