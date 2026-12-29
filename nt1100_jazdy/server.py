@@ -36,7 +36,7 @@ import navapi  # noqa: E402
 
 # 1.5.44: the number comes from the add-on build (BUILD_VERSION from config.yaml), so the page footer
 # never shows a stale version again; the literal is only a fallback for tests and local runs.
-VERSION = os.environ.get("NT1100_VERSION") or "1.8.6"
+VERSION = os.environ.get("NT1100_VERSION") or "1.8.7"
 SHARE = os.environ.get("NT_SHARE", "/share/nt1100")
 DATA = os.environ.get("NT_DATA", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1669,6 +1669,10 @@ class Ingest(Base):
         if re.fullmatch(r"\d{1,3}", b) and int(b) <= 100:
             kw.update(box_battery=int(b))
             self.battery_alert(int(b))
+        # Skrzynka 1.5.0: kod do połączenia tabletu (Apex: Ustawienia, Łączność). Widać go tylko w panelu, nie w dzienniku.
+        code = (self.headers.get("X-Kod") or "").strip()
+        if re.fullmatch(r"[0-9]{6}", code):
+            kw.update(box_code=code)
         if kw:
             old = state()
             save_state(**kw)
@@ -1955,6 +1959,7 @@ class Page(Base):
             "last_from": s.get("last_from"), "last_error": s.get("last_error") or None,
             "last_error_at": s.get("last_error_at"), "notify": notify_target() or None,
             "box_fw": s.get("box_fw"), "box_seen": s.get("box_seen"), "box_battery": s.get("box_battery"),
+            "box_code": s.get("box_code"),
             "box_sd_total": s.get("box_sd_total"), "box_sd_free": s.get("box_sd_free"),
             "sd_min_free_pct": st["sd_min_free_pct"],
             "fw_offer": (firmware_offer() or {}).get("version"),

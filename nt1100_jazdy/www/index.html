@@ -520,6 +520,7 @@ function haState(V){const h=ST&&ST.ha||{};versionsCard(V);const dt=t=>t?new Date
 let c=el('div','card');c.append(el('b',null,'Skrzynka'));V.append(c);const nv=h.fw_offer&&h.box_fw&&h.fw_offer!==h.box_fw;
 sRow(c,!h.box_fw?'':nv?'warn':'ok','Oprogramowanie',h.box_fw||'jeszcze nieznane',!h.box_fw?'skrzynka poda wersję przy pierwszym połączeniu':nv?'czeka wersja '+h.fw_offer+': skrzynka zainstaluje ją sama w domowym Wi-Fi':'aktualne');
 sRow(c,h.box_seen?'ok':'','Ostatni kontakt',h.box_seen?dt(h.box_seen):'–','');if(has(h.box_battery))sRow(c,lvBat(h.box_battery),'Akumulator skrzynki',h.box_battery+'%','przy ostatnim połączeniu');
+if(h.box_code)sRow(c,'','Kod dla Apex',h.box_code.slice(0,3)+' '+h.box_code.slice(3),'wpisujesz raz w tablecie: Apex → Ustawienia → Łączność → Połącz z modułem');
 if(h.box_sd_total){const pc=Math.round(100*h.box_sd_free/h.box_sd_total);sRow(c,pc>20?'ok':pc>10?'warn':'bad','Karta pamięci',fmt(h.box_sd_free/1024,1)+' z '+fmt(h.box_sd_total/1024,1)+' GB wolne ('+pc+'%)',h.sd_min_free_pct?'najstarsze jazdy z pełną kopią w HA są usuwane, gdy wolnego jest mniej niż '+h.sd_min_free_pct+'%':'nic nie jest usuwane automatycznie (zmienisz w Ustawieniach)')}
 c=el('div','card');c.append(el('b',null,'Motocykl'));V.append(c);
 sRow(c,has(h.odo)?'ok':'','Przebieg',has(h.odo)?fmt(h.odo)+' km':'nie ustawiony',h.odo_set?'wpisany '+fmt(h.odo_set.km)+' km ('+new Date(h.odo_set.date).toLocaleDateString('pl-PL')+') + jazdy od tego dnia':'wpisz stan licznika w Ustawieniach, a dodatek będzie go dalej liczył sam');
