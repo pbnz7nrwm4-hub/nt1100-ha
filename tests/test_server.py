@@ -193,6 +193,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((j["sd_min_free_pct"], j["hotspot_min_kbit"]), (0, 1000))
         st = srv.state()
         self.assertEqual((st["box_fw"], st["box_sd_free"], st["box_battery"]), ("1.3.0", 12000, 77))
+        self.assertNotIn("box_code", st)
+        # Kod skrzynki: tylko sześć cyfr i tylko z dobrym kluczem; widać go w panelu.
+        self.req(self.iu + "/api/ping", headers={"X-Klucz": KEY, "X-Kod": "407123"})
+        self.req(self.iu + "/api/ping", headers={"X-Klucz": KEY, "X-Kod": "<b>1</b>"})
+        self.assertEqual(self.req(self.iu + "/api/ping", headers={"X-Klucz": "zly", "X-Kod": "999999"})[0], 401)
+        self.assertEqual(srv.state()["box_code"], "407123")
+        self.assertEqual(json.loads(self.req(self.pu + "/api/status")[1])["ha"]["box_code"], "407123")
         body = json.dumps({"sd_min_free_pct": 20, "hotspot_min_kbit": 2000, "odo": {"km": 10000, "date": 0},
                            "service": [{"name": "Olej", "interval_km": 6000, "last_km": 9000}]}).encode()
         code, out, _ = self.req(self.pu + "/api/settings", body, {"Content-Type": "application/json"}, "POST")
