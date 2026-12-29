@@ -2,6 +2,8 @@
 
 - Skrzynka 1.5.0 podaje sześciocyfrowy kod do połączenia tabletu. Widać go w panelu: karta „Skrzynka”, wiersz „Kod dla Apex”.
   Wpisujesz go raz w tablecie: Apex, Ustawienia, Łączność, „Połącz z modułem”.
+- W dodatku jest skrzynka 1.5.0: sterowanie z Apex przez Bluetooth i liczenie największego przechyłu w zakręcie. Skrzynka pobierze ją
+  sama w domowym Wi-Fi (z zapłonem albo z baterią co najmniej 50%). Gdy nowa wersja nie wstanie, sama wraca do poprzedniej.
 - Kod pojawia się po pierwszym połączeniu skrzynki 1.5.0 z domowym Wi-Fi i zmienia się razem z kodem w skrzynce.
 
 ## Zmiany w 1.8.6 – miejsca do ominięcia działają na zakrętach
