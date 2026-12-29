@@ -1,3 +1,9 @@
+## Zmiany w 1.8.8 – poprawka skrzynki
+
+- W dodatku jest skrzynka 1.5.1. Wersji 1.5.0 kończyła się pamięć i skrzynka traciła Wi-Fi oraz Bluetooth.
+- „Kod dla Apex” pojawia się w panelu także wtedy, gdy żadna jazda nie czeka na wysłanie: skrzynka podaje go przy pytaniu o nową wersję.
+- Skrzynka z wersją 1.5.0 może nie mieć Wi-Fi i wtedy nie pobierze poprawki sama. Trzeba ją przestawić po kablu USB.
+
 ## Zmiany w 1.8.7 – kod skrzynki dla Apex
 
 - Skrzynka 1.5.0 podaje sześciocyfrowy kod do połączenia tabletu. Widać go w panelu: karta „Skrzynka”, wiersz „Kod dla Apex”.
