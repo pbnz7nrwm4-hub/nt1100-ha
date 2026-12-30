@@ -162,7 +162,7 @@ const REG=r=>r==="polska"?"Polska":String(r??"");
 const bajty=b=>Number(b).toLocaleString("pl-PL")+" B";
 const tg=(k,t)=>`<span class="tg ${k||""}">${esc(t)}</span>`;
 let SES=null;try{SES=sessionStorage.getItem("apexSesja")}catch(e){}
-let KOL=null,KOLNOWY=null,D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="stan",REV=false,USL=null,UST=null,PAL=null,UW=null,UWB="",MAPA=null,WSZ=false;
+let KOL=null,KOLNOWY=null,PLN=null,PLNOWY=null,PLUSUN="",D=null,KOM="",KOMOK=false,SEK=null,timer=null,TAB="stan",REV=false,USL=null,UST=null,PAL=null,UW=null,UWB="",MAPA=null,WSZ=false;
 let OFF="",OKTS=0,AKT="",UWL=false;
 const F={};          // wpisane, niezapisane wartości pól (id -> tekst): odświeżanie stanu ich nie kasuje
 // Nawigacja: 4 obszary, w każdym ekrany. TAB = identyfikator ekranu (także w adresie: #budowa), więc Wstecz i zakładki przeglądarki działają.
@@ -172,11 +172,11 @@ const IK={stan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
  ust:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>'};
 const GR=[["stan","Stan",[["stan","Przegląd","Przegląd Stacji"],["tablet","Tablet","Tablet i aplikacja"]]],
  ["mapy","Mapy",[["mapy","Przegląd","Mapa Polski"],["zawartosc","Zawartość","Zawartość mapy"],["zrodla","Źródła","Źródła i jakość"],["budowa","Budowa","Budowa i harmonogram"],["wydania","Wydania","Wydania i publikacja"]]],
- ["ekipa","Ekipa",[["koledzy","Koledzy","Koledzy"],["uwagi","Uwagi","Uwagi z aplikacji"]]],
+ ["ekipa","Ekipa",[["koledzy","Koledzy","Koledzy"],["planer","Planer","Planer tras"],["uwagi","Uwagi","Uwagi z aplikacji"]]],
  ["ust","Ustawienia",[["polaczenia","Połączenia","Połączenia"],["uslugi","Usługi","Usługi i klucze"],["aplikacja","Aplikacja","Ustawienia aplikacji"],["system","System","System"]]]];
 const grupa=t=>GR.find(g=>g[2].some(x=>x[0]===t))||GR[0];
 const OSTATNI={};
-const naStronie=()=>TAB!=="uwagi"&&TAB!=="koledzy";
+const naStronie=()=>TAB!=="uwagi"&&TAB!=="koledzy"&&TAB!=="planer";
 const MAPOWE=["stan","mapy","zawartosc","zrodla","budowa","wydania"];
 const pisze=()=>{const a=document.activeElement;return !!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=="checkbox"&&a.type!=="radio")};
 async function api(p,b,raw){const h={};if(SES)h["X-Sesja"]=SES;if(b!==undefined&&!raw)h["Content-Type"]="application/json";
@@ -194,7 +194,7 @@ function msg(t,ok){KOM=t;KOMOK=!!ok}
 function czysc(...ids){for(const i of ids)delete F[i]}
 function idz(t,zHash){if(!GR.some(g=>g[2].some(x=>x[0]===t)))t="stan";TAB=t;OSTATNI[grupa(t)[0]]=t;KOM="";
  if(!zHash){try{history.pushState(null,"","#"+t)}catch(e){location.hash=t}}
- if(D&&D.zalogowany){if(t==="uwagi")ladujUwagi();else if(t==="koledzy")ladujKoledzy();else render();
+ if(D&&D.zalogowany){if(t==="uwagi")ladujUwagi();else if(t==="koledzy")ladujKoledzy();else if(t==="planer")ladujPlaner();else render();
   if(grupa(t)[0]==="mapy"&&BM&&(wiekMap()===null||wiekMap()>15))ladujBudowe()}      // wejście na ekran map: stan agenta nie starszy niż 15 s
  window.scrollTo(0,0);const h=$("h1");if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true})}}
 window.addEventListener("hashchange",()=>{const t=location.hash.slice(1);if(t&&t!==TAB)idz(t,true)});
@@ -227,6 +227,7 @@ function render(){const d=D;
  const V=$("#view");
  if(TAB==="uwagi"){V.innerHTML=widokUwag();wiaz();return}
  if(TAB==="koledzy"){V.innerHTML=widokKoledzow();wiaz();wiazKoledzy();return}
+ if(TAB==="planer"){V.innerHTML=widokPlanera();wiaz();wiazPlaner();return}
  V.innerHTML=(WIDOK[TAB]||WIDOK.stan)();wiaz();wiazStrone()}
 function pigulkaAgenta(){const g=BM&&BM.agent;if(!g)return "";const po=g.postep,b=g.status==="buduje"||g.status==="publikuje";
  return `<a href="#budowa" data-tab="budowa" class="pill ${g.status==="blad"?"bad":g.status==="gotowa_do_publikacji"?"ok":b?"run":""}" style="text-decoration:none"><i></i>Mapa: ${esc(etykieta(g))}${b&&po?" "+esc(po.procent)+"%":""}</a>`}
@@ -763,6 +764,30 @@ function widokKoledzow(){if(KOL===null){ladujKoledzy(true);return '<section clas
  h+=`</section><section class="card"><div class="ch"><h2>Koledzy</h2><span class="note">${KOL.koledzy.length}</span></div>${KOL.blad?`<p class="msg bad">${esc(KOL.blad)}</p>`:""}`;
  if(!KOL.koledzy.length)h+='<p class="note">Nikogo jeszcze nie ma.</p>';
  else h+='<div class="list">'+KOL.koledzy.map(k=>`<div class="row"><span style="flex:1 1 220px"><b>${esc(k.imie)}</b> ${tg(k.odwolany?"":"ok",k.stan)}${k.trasy==="osobny"?" "+tg("ok","trasy: osobny klucz"):k.trasy==="oczekuje"?" "+tg("w","trasy: odwołanie czeka na dodatek"):k.trasy==="wspólny"?" "+tg("bad","trasy: wspólny klucz, odwołaj i wydaj nowy kod"):""}<br><span class="note">dodany ${esc(k.utworzony)} · ostatnio ${esc(k.ostatnio||"nigdy")} · pobrań mapy ${k.pobran||0} · ${((k.bajtow||0)/1048576).toFixed(0)} MB</span></span>${k.odwolany?"":`<button type="button" class="b-link" style="color:var(--bad)" data-kodw="${esc(k.id)}" data-imie="${esc(k.imie)}">Odwołaj</button>`}</div>`).join("")+"</div>";
+ return h+"</section>"}
+// Planer tras (GR20): kto wchodzi na stronę planera; PIN ustawia sobie kolega z jednorazowego linku
+async function ladujPlaner(cicho){if(!cicho){PLN=null;PLUSUN="";TAB="planer";render()}try{PLN=await api("/api/apex/planer")}catch(e){PLN={ludzie:[],blad:e.message}}if(TAB==="planer")render()}
+function wiazPlaner(){
+ const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+ const rob=async(p,b,po)=>{if(!zajmij())return;KOM="";try{po(await api("/api/apex/"+p,b))}catch(e){msg(e.message)}finally{zwolnij()}await ladujPlaner(true)};
+ on("#pldodaj",()=>{const imie=$("#plimie").value.trim(),admin=$("#pladmin").checked;if(!imie){msg("Wpisz imię.");render();return}rob("planer-dodaj",{imie,admin},j=>{PLNOWY={imie,link:j.link,ja:admin};czysc("plimie");msg("Dodano: "+imie+".",true)})});
+ on("#plkop",async()=>{const t=PLNOWY.ja?PLNOWY.link:"Zaproszenie do planera tras. Otwórz link i ustaw swój PIN, działa raz i 7 dni: "+PLNOWY.link;try{await navigator.clipboard.writeText(t);msg("Skopiowane.",true)}catch(e){msg("Nie udało się skopiować. Przytrzymaj link i skopiuj ręcznie.")}render()});
+ on("#plzam",()=>{PLNOWY=null;KOM="";render()});
+ $$("[data-pl]").forEach(b=>b.onclick=()=>{const id=b.dataset.id,o=PLN.ludzie.find(x=>x.id===id),co=b.dataset.pl;if(!o)return;
+  if(co==="link")rob("planer-link",{id},j=>{PLNOWY={imie:o.imie,link:j.link,ja:o.admin}});
+  else if(co==="cofnij")rob("planer-cofnij",{id},()=>{if(PLNOWY&&PLNOWY.imie===o.imie)PLNOWY=null;msg("Link wycofany.",true)});
+  else if(co==="pytaj"){PLUSUN=id;render()}else if(co==="nie"){PLUSUN="";render()}
+  else rob("planer-usun",{id},()=>{PLUSUN="";if(PLNOWY&&PLNOWY.imie===o.imie)PLNOWY=null;msg("Usunięto z planera: "+o.imie+".",true)})})}
+function widokPlanera(){if(PLN===null){ladujPlaner(true);return '<section class="card"><p class="note">Ładuję…</p></section>'}
+ if(PLN.blad)return `<section class="card"><h2>Planer tras</h2><p class="msg bad">${esc(PLN.blad)}</p></section>`;
+ const mam=PLN.ludzie.some(o=>o.admin);
+ let h=`<section class="card"><div class="ch"><h2>Dodaj osobę</h2>${PLN.adres?`<a href="${esc(PLN.adres)}/planer" target="_blank" rel="noopener">Otwórz planer</a>`:""}</div>
+ <p class="note">Wpisz imię i wyślij link. PIN każdy wymyśla sobie sam i nikt inny go nie zna. Zapomniany PIN zmienia się w Apex.</p>
+ <div class="row2"><input type="text" id="plimie" placeholder="imię, np. Paweł" maxlength="32" aria-label="Imię"><button type="button" class="b-main" id="pldodaj">Dodaj i zrób link</button></div>
+ <label class="row2 note" style="min-height:44px;flex-wrap:nowrap"><input type="checkbox" id="pladmin" ${mam?"":"checked"}> To ja: mogę zmieniać i kasować trasy pokazane ekipie</label>`;
+ if(PLNOWY)h+=`<div class="card in"><div class="note"><b>Link dla: ${esc(PLNOWY.imie)}</b> (działa raz, 7 dni)</div><div class="mono" style="overflow-wrap:anywhere">${esc(PLNOWY.link)}</div><div class="row2"><button type="button" class="b-main" id="plkop">${PLNOWY.ja?"Kopiuj link":"Kopiuj wiadomość"}</button><button type="button" class="b-out" id="plzam">Zamknij</button></div><p class="note">Po zamknięciu linku już nie zobaczysz. Zawsze możesz zrobić nowy.</p></div>`;
+ h+=`</section><section class="card"><div class="ch"><h2>W planerze</h2><span class="note">${PLN.ludzie.length}</span></div>`;
+ h+=PLN.ludzie.length?'<div class="list">'+PLN.ludzie.map(o=>{const u=o.urzadzenia||[];return `<div class="row"><span style="flex:1 1 220px"><b>${esc(o.imie)}</b> ${o.pin?tg("ok","ma PIN"):o.link?tg("w","czeka na ustawienie PIN-u"):tg("bad","bez PIN-u, link wygasł")}${o.admin?" "+tg("","to Ty"):""}<br><span class="note">${u.length?"Apex: "+u.map(x=>esc(x.nazwa)+", "+esc(kiedyTs(x.ostatnio))).join("; "):"bez powiązanego Apex"} · tras pokazanych ekipie: ${esc(o.tras)}${o.link?" · link ważny do "+esc(kiedyTs(o.link)):""}</span></span>${PLUSUN===o.id?`<span class="note" style="flex-basis:100%">Usunąć: ${esc(o.imie)}? Prywatne trasy znikną. Trasy pokazane ekipie zostaną z podpisem.</span><button type="button" class="b-out" data-pl="nie" data-id="${esc(o.id)}">Zostaw</button><button type="button" class="b-out" style="color:var(--bad)" data-pl="usun" data-id="${esc(o.id)}">Usuń</button>`:`<button type="button" class="b-link" data-pl="link" data-id="${esc(o.id)}">Nowy link</button>${o.link?`<button type="button" class="b-link" data-pl="cofnij" data-id="${esc(o.id)}">Wycofaj link</button>`:""}<button type="button" class="b-link" style="color:var(--bad)" data-pl="pytaj" data-id="${esc(o.id)}">Usuń</button>`}</div>`}).join("")+"</div>":'<p class="note">Nikogo jeszcze nie ma. Zacznij od siebie.</p>';
  return h+"</section>"}
 function widokUwag(){let h=`<section class="card"><div class="ch"><h2>Uwagi</h2><span class="row2"><label class="row2 note" style="min-height:44px"><input type="checkbox" id="uwwsz" ${WSZ?"checked":""}> pokaż załatwione</label><button type="button" class="b-out" id="uwodsw">Odśwież</button></span></div>`;
  if(UWB)h+=`<p class="msg bad">${esc(UWB)}</p>`;

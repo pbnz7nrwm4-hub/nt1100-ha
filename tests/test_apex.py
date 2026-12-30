@@ -76,6 +76,7 @@ UWAGI = [{"id": "1764357000-aaaa1111", "tekst": "Za mały przycisk", "wersja": "
 
 class Obca(BaseHTTPRequestHandler):
     """Udaje serwis Ekipy (POST /v1/uwagi, /v1/uwaga-plik z X-Admin) i silnik map (GET /apex/manifest.json)."""
+    adres, dodane = "https://ekipa.example.org", []
 
     def log_message(self, *a):
         pass
@@ -108,6 +109,15 @@ class Obca(BaseHTTPRequestHandler):
                 {"id": "p2", "displayName": {"text": "Stacja B"}, "location": {"latitude": 50.2, "longitude": 19.1}}]}).encode())
         if self.headers.get("X-Admin") != "adm-ekipy":
             return self.odp(401, b"{}")
+        if self.path == "/v1/planer-ludzie":
+            return self.odp(200, json.dumps({"adres": Obca.adres, "ludzie": [{"id": "a" * 24, "imie": "Marek"}]}).encode())
+        if self.path == "/v1/planer-dodaj" and d == {"imie": "Marek", "admin": False}:
+            return self.odp(409, b'{"error":"taken"}')
+        if self.path == "/v1/planer-dodaj":
+            Obca.dodane.append(d)
+            return self.odp(200, json.dumps({"id": "b" * 24, "kod": "ABCDEFGH2345", "do": 1800000000}).encode())
+        if self.path == "/v1/planer-usun" and d == {"id": "a" * 24}:
+            return self.odp(200, b"{}")
         if self.path == "/v1/uwagi":
             return self.odp(200, json.dumps({"uwagi": UWAGI}).encode())
         if self.path == "/v1/uwaga-plik" and d == {"id": UWAGI[0]["id"], "plik": "0.png"}:
@@ -316,6 +326,21 @@ class Apex(unittest.TestCase):
             self.assertEqual([bool(u["zalatwiona"]) for u in lst], [False, True])
             self.js("POST", "/api/apex/uwaga-status", {"id": UWAGI[0]["id"], "zalatwiona": False}, G)
             self.assertFalse(any(u["zalatwiona"] for u in self.js("GET", "/api/apex/uwagi", naglowki=G)[1]["uwagi"]))
+            # planer: imię wchodzi, wychodzi gotowy link; kod sam w sobie nigdzie nie zostaje
+            self.assertEqual(self.zadaj("GET", "/api/apex/planer")[0], 401)
+            self.assertEqual(self.zadaj("POST", "/api/apex/planer-dodaj", {"imie": "Tomek"})[0], 401)
+            self.assertEqual(self.js("GET", "/api/apex/planer", naglowki=G)[1]["ludzie"][0]["imie"], "Marek")
+            s, j = self.js("POST", "/api/apex/planer-dodaj", {"imie": "Tomek", "admin": "tak", "obce": 1}, G)
+            self.assertEqual((s, j["link"], j["do"]), (200, "https://ekipa.example.org/planer#zapros=ABCDEFGH2345", 1800000000))
+            self.assertEqual(Obca.dodane, [{"imie": "Tomek", "admin": False}])
+            s, j = self.js("POST", "/api/apex/planer-dodaj", {"imie": "Marek"}, G)
+            self.assertEqual(s, 409)
+            self.assertIn("już w planerze", j["blad"])
+            self.assertEqual(self.js("POST", "/api/apex/planer-usun", {"id": "a" * 24}, G)[0], 200)
+            self.assertIn("nie ma jeszcze planera", self.js("POST", "/api/apex/planer-link", {"id": "a" * 24}, G)[1]["blad"])
+            Obca.adres = "javascript:alert(1)"
+            self.assertIn("EKIPA_ADRES", self.js("POST", "/api/apex/planer-dodaj", {"imie": "Tomek"}, G)[1]["blad"])
+            Obca.adres = "https://ekipa.example.org"
             # serwis Ekipy wyłączony = czytelny błąd, nie awaria
             apex.EKIPA_URL = "http://127.0.0.1:1"
             self.assertEqual(self.js("GET", "/api/apex/uwagi", naglowki=G)[0], 502)

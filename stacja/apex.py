@@ -40,6 +40,8 @@ MAX_DZIENNIKOW = 200
 SESJA_S = 12 * 3600
 PODGLAD_B = 200 * 1024
 EKIPA_URL = os.environ.get("STACJA_EKIPA_URL", "http://127.0.0.1:8765")  # serwis Ekipy w tym samym kontenerze
+EKIPA_BLEDY = {"taken": "To imię jest już w planerze. Dopisz coś, żeby odróżnić, na przykład pierwszą literę nazwiska.", "capacity": "Planer ma już najwięcej osób, ile się mieści.",
+               "person": "Tej osoby nie ma już w planerze.", "title": "Wpisz imię, najwyżej 32 znaki."}
 PLACES_URL = os.environ.get("STACJA_PLACES_URL", "https://places.googleapis.com/v1/places:searchNearby")
 MAX_KOPIA = 2 << 20
 KOPII = 10
@@ -747,9 +749,29 @@ class Apex:
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 raise BladApex("Serwis Ekipy odrzucił klucz administratora – sprawdź EKIPA_ADMIN.", 409)
+            try:
+                powod = json.loads(e.read(4096)).get("error")
+            except (ValueError, AttributeError, OSError):
+                powod = ""
+            if powod in EKIPA_BLEDY:
+                raise BladApex(EKIPA_BLEDY[powod], 409)
+            if sciezka.startswith("/v1/planer-") and e.code == 404:
+                raise BladApex("Serwis Ekipy nie ma jeszcze planera. Najpierw trzeba go zaktualizować.", 409)
             raise BladApex("Serwis Ekipy: błąd %d." % e.code, 502)
         except (urllib.error.URLError, OSError):
             raise BladApex("Serwis Ekipy nie odpowiada (%s)." % EKIPA_URL.split("//")[-1], 502)
+
+    # ---- planer ekipy (GR20): kto ma dostęp i linki, z których kolega ustawia swój PIN
+    def planer(self, akcja, dane=None):
+        adres = str(self.planer("ludzie").get("adres") or "") if akcja in ("dodaj", "link") else None
+        if adres is not None and not re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]+)?", adres):
+            raise BladApex("Serwis Ekipy nie zna swojego adresu z internetu (EKIPA_ADRES w jego pliku env), więc nie ma z czego zrobić linku.", 409)
+        _, t = self.ekipa("/v1/planer-" + akcja, dane)
+        try:
+            odp = json.loads(t)
+        except ValueError:
+            raise BladApex("Serwis Ekipy nie ma jeszcze planera. Najpierw trzeba go zaktualizować.", 409)
+        return odp if adres is None else {"id": odp["id"], "link": adres + "/planer#zapros=" + odp["kod"], "do": odp["do"]}
 
     def uwagi(self):
         _, t = self.ekipa("/v1/uwagi")
@@ -2475,6 +2497,12 @@ def _gui(h, metoda, path, q):
         h.end_headers()
         h.wfile.write(dane)
         return
+    if metoda == "GET" and r == "/planer":
+        return _json(h, 200, A.planer("ludzie"))
+    m = re.fullmatch(r"/planer-(dodaj|link|cofnij|usun)", r)
+    if metoda == "POST" and m:
+        d = _cialo(h)
+        return _json(h, 200, A.planer(m.group(1), {"imie": str(d.get("imie") or ""), "admin": d.get("admin") is True} if m.group(1) == "dodaj" else {"id": str(d.get("id") or "")}))
     if metoda == "POST" and r == "/uwaga-status":
         d = _cialo(h)
         A.uwaga_status(str(d.get("id") or ""), d.get("zalatwiona") is True)

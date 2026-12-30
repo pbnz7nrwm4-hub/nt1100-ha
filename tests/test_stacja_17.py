@@ -161,10 +161,10 @@ class Podstawa(unittest.TestCase):
 # ---------------------------------------------------------------- B1: uwierzytelnianie i sesje
 
 class Autoryzacja(Podstawa):
-    GET_Z_SESJA = ["/api/apex/sekrety", "/api/apex/koledzy", "/api/apex/uwagi", "/api/apex/uslugi", "/api/apex/diagnostyka", "/api/apex/ustawienia-app",
+    GET_Z_SESJA = ["/api/apex/sekrety", "/api/apex/planer", "/api/apex/koledzy", "/api/apex/uwagi", "/api/apex/uslugi", "/api/apex/diagnostyka", "/api/apex/ustawienia-app",
                    "/api/apex/paliwo-test?lat=50&lon=19", "/api/apex/kopia/kopia-20260101-000000.json", "/api/apex/agent-status", "/api/apex/mapy",
                    "/api/apex/mapa", "/api/apex/aplikacja-kolegow", "/api/apex/uwaga-plik/1234567890-abcdef12/0.jpg", "/api/apex/dziennik/apex-x.txt"]
-    POST_Z_SESJA = ["/api/apex/koledzy-dodaj", "/api/apex/koledzy-odwolaj", "/api/apex/ustawienia-app", "/api/apex/mapy-profil", "/api/apex/mapy-akcja",
+    POST_Z_SESJA = ["/api/apex/planer-dodaj", "/api/apex/planer-link", "/api/apex/planer-cofnij", "/api/apex/planer-usun", "/api/apex/koledzy-dodaj", "/api/apex/koledzy-odwolaj", "/api/apex/ustawienia-app", "/api/apex/mapy-profil", "/api/apex/mapy-akcja",
                     "/api/apex/mapy-polecenie", "/api/apex/mapa-pobierz", "/api/apex/uwaga-status", "/api/apex/wgraj", "/api/apex/biezaca",
                     "/api/apex/usun", "/api/apex/aplikacja-opublikuj", "/api/apex/z-dodatku", "/api/apex/ustawienia", "/api/aktualizuj"]
 

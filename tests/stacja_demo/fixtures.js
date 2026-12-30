@@ -72,6 +72,7 @@ const stan={zalogowany:true,pin_ustawiony:true,biezaca:null,wersje:[],apk_aktywn
 const uslugi={ekipa:true,mapa:true,places_dzis:12,tomtom:true,here:true,korki:{app_kiedy:"2026-12-13T17:31:00",app:{"TOMTOM.INCIDENTS":412,"TOMTOM.ROUTING":1830,"HERE.INCIDENTS":95,"HERE.ROUTING":210},dodatek:{tomtom:118,here:40}}};
 const uwagi=[{id:"u1",czas:1797183000,kto:"Paweł",wersja:"1.0.0",mapa:"2026-12-01",urzadzenie:"OPPO A79",tekst:"Na rondzie w Mikołowie strzałka pokazuje trzeci zjazd, a powinien być drugi.",obrazy:[]},{id:"u2",czas:1797096600,kto:"Adrian",wersja:"1.0.1",mapa:"2026-12-01",urzadzenie:"Navitel T797",tekst:"Brakuje stacji paliw przy DK81 za Skoczowem.",obrazy:[]},{id:"u3",czas:1796900000,kto:"Marek",wersja:"1.0.0",tekst:"Super działa pętla „mam 2 godziny”.",zalatwiona:"10.12",obrazy:[]}];
 const koledzy={adres_map:"https://stacja.przyklad.ts.net",koledzy:[{id:"k1",imie:"Paweł",stan:"aktywny",trasy:"osobny",utworzony:"2026-11-30",ostatnio:"2026-12-13 08:12",pobran:3,bajtow:10936369767},{id:"k2",imie:"Marek",stan:"aktywny",trasy:"osobny",utworzony:"2026-12-02",ostatnio:"2026-12-11 20:40",pobran:1,bajtow:3645456589},{id:"k3",imie:"Test-Mac",stan:"odwołany",odwolany:true,utworzony:"2026-11-29",ostatnio:"2026-11-29 23:10",pobran:1,bajtow:1048576}]};
+const planer={adres:"https://ekipa.example.org",ludzie:[{id:"p1",imie:"Adam",pin:true,admin:true,link:null,urzadzenia:[{nazwa:"Navitel T797",ostatnio:1797183000}],tras:3},{id:"p2",imie:"Marek",pin:false,admin:false,link:1797700000,urzadzenia:[],tras:0},{id:"p3",imie:"Tomek",pin:false,admin:false,link:null,urzadzenia:[],tras:0}]};
 let wybor={},ustApp={"pokazujKorki":"tak","limitPredkosciOstrzezenie":"10"};
 const APKK={biezaca:null,u_kolegow:{versionCode:510,versionName:"1.0.0",sha256:"cd".repeat(32)},mozna:false,powody:["na Stacji nie ma żadnej wersji aplikacji"],kontrole:[],zmiany:[],zrodla:"",stan:{status:"brak"}};
 const mapy=()=>{const a=SC[scen],o={wybor,regiony:["polska"],warstwy:WARSTWY,stacja_mapa:{mapa:{region:"polska",built:"2026-12-01",bytes:3640395585,sha256:"8100d12a6f0b4c1e9d7a3b5c2e4f60718293a4b5c6d7e8f9012a3b4c5d6e32a6"},pobieranie:{},powiaty:{liczba:380,data:"2026-11-29",bytes:314368}},harmonogram,parametry,
@@ -110,6 +111,11 @@ window.fetch=async(u,opt)=>{u=String(u);const body=opt&&opt.body&&typeof opt.bod
  if(u.includes("/api/apex/sekrety"))return J({kluczApp:"PRZYKLAD-KLUCZ-0000",tomtomKey:"PRZYKLAD-TOMTOM",hereKey:"PRZYKLAD-HERE",googlePlacesKey:"PRZYKLAD-GOOGLE",ekipaAdmin:"PRZYKLAD-EKIPA",dodatekKlucz:"PRZYKLAD-EKRAN"});
  if(u.includes("/api/apex/uwaga-status")){const x=uwagi.find(y=>y.id===body.id);if(x)x.zalatwiona=body.zalatwiona?"dziś":"";return J({ok:true})}
  if(u.includes("/api/apex/uwagi"))return J({uwagi});
+ if(u.includes("/api/apex/planer-dodaj")){planer.ludzie.push({id:"p"+Date.now(),imie:body.imie,pin:false,admin:!!body.admin,link:1799300000,urzadzenia:[],tras:0});return J({id:"p",link:"https://ekipa.example.org/planer#zapros=ABCDEFGH2345",do:1799300000})}
+ if(u.includes("/api/apex/planer-link")){const x=planer.ludzie.find(y=>y.id===body.id);if(x)x.link=1799300000;return J({id:body.id,link:"https://ekipa.example.org/planer#zapros=ABCDEFGH2345",do:1799300000})}
+ if(u.includes("/api/apex/planer-cofnij")){const x=planer.ludzie.find(y=>y.id===body.id);if(x)x.link=null;return J({})}
+ if(u.includes("/api/apex/planer-usun")){planer.ludzie=planer.ludzie.filter(y=>y.id!==body.id);return J({})}
+ if(u.includes("/api/apex/planer"))return J(planer);
  if(u.includes("/api/apex/koledzy-dodaj")){koledzy.koledzy.unshift({id:"k"+Date.now(),imie:body.imie||"?",stan:"czeka na kod",utworzony:"dziś",pobran:0,bajtow:0});return J({kod:"4827-1693"})}
  if(u.includes("/api/apex/koledzy-odwolaj")){const x=koledzy.koledzy.find(y=>y.id===body.id);if(x){x.odwolany=true;x.stan="odwołany"}return J({ok:true})}
  if(u.includes("/api/apex/koledzy"))return J(koledzy);
