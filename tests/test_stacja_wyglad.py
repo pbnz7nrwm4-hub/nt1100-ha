@@ -43,7 +43,7 @@ class NicNieZginelo(unittest.TestCase):
 
 class Wyglad(unittest.TestCase):
     def test_cztery_obszary_i_ekrany(self):
-        for e in ("stan", "tablet", "mapy", "zawartosc", "zrodla", "budowa", "wydania", "koledzy", "uwagi", "polaczenia", "uslugi", "aplikacja", "system"):
+        for e in ("stan", "tablet", "mapy", "zawartosc", "zrodla", "budowa", "wydania", "koledzy", "planer", "uwagi", "polaczenia", "uslugi", "aplikacja", "system"):
             self.assertIn('["%s",' % e, HTML, e)
         for n in ('"Stan"', '"Mapy"', '"Ekipa"', '"Ustawienia"'):
             self.assertIn(n, HTML)
