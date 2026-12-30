@@ -172,3 +172,11 @@ Karta w zakładce Stan (nad „Wersje APK ze Stacji”) pokazuje, jaką wersję 
 - Wydanej wersji nie cofa się; można wydać nowszą.
 - `GET /api/apex/aplikacja-kolegow`, `POST /api/apex/aplikacja-opublikuj {versionCode, sha256, potwierdz: true}` (oba za PIN-em).
 - Wymaga panelu Maca z 28.12.2026 lub nowszego. Testy: `tests/test_stacja_aplikacja.py`, cała droga: `lokalne-ai/studio/bin/test_apex_aplikacja.py`.
+
+## 1.9.0: „Planer” w ekranie Ekipa
+
+Tu dodaje się osoby do planera tras (`https://ekipa.smartassistant.ovh/planer`): imię, jednorazowy link, z którego kolega ustawia swój PIN,
+nowy link po zgubionym PIN-ie, cofnięcie linku i usunięcie osoby. PIN-u Stacja nie zna.
+
+- Wymaga serwisu Ekipy z planerem i zmienną `EKIPA_ADRES` (nt1100-firmware, `tools/apex-ekipa`); starszy serwis daje czytelną odmowę.
+- `GET /api/apex/planer`, `POST /api/apex/planer-dodaj|planer-link|planer-cofnij|planer-usun` (za PIN-em Stacji, klucz administratora Ekipy zostaje po stronie serwera).
