@@ -51,6 +51,12 @@ async function scenario(browser, name, viewport) {
   page.on('pageerror', e => errs.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/i.test(m.text())) errs.push(m.text()); });
   page.on('request', r => { const u = new URL(r.url()); if (u.hostname === '127.0.0.1') reqs.push({ m: r.method(), p: u.pathname, h: r.headers() }); });
+  // Po każdej akcji strona dociąga bibliotekę i rysuje listę od nowa, ze zwiniętymi grupami. Czekamy, aż skończy, a nie stały czas:
+  // na wolnym komputerze lista rysowała się po rozwinięciu grup i kliknięcie nie miało w co trafić.
+  let pending = 0, last = 0; const mine = r => new URL(r.url()).pathname.startsWith('/api/nav/') && new URL(r.url()).hostname === '127.0.0.1';
+  page.on('request', r => { if (mine(r)) pending++; });
+  for (const e of ['requestfinished', 'requestfailed']) page.on(e, r => { if (mine(r)) { pending--; last = Date.now(); } });
+  const settled = async () => { for (const end = Date.now() + 15000; Date.now() < end && (pending > 0 || Date.now() - last < 200);) await sleep(25); };
   // ONLY third-party hosts are replaced; no /api/ route is ever registered (asserted below via apiRoutes)
   await page.route(u => u.hostname !== '127.0.0.1', async r => {
     const u = r.request().url(); intercepted.push(u);
@@ -61,10 +67,10 @@ async function scenario(browser, name, viewport) {
   const shot = async n => { await page.screenshot({ path: path.join(SHOTS, name + '-' + n + '.png'), fullPage: false }); };
   const card = () => page.locator('.card', { hasText: 'Zapisane trasy' }).first();
   const rowL = key => page.locator('[data-key="' + key + '"]');
-  const openGroups = async () => { await page.evaluate(() => { for (const g of document.querySelectorAll('details.ngrp')) { if (!g.open) g.open = true; g.dispatchEvent(new Event('toggle')); } }); await sleep(150); };
+  const openGroups = async () => { await settled(); await page.evaluate(() => { for (const g of document.querySelectorAll('details.ngrp')) { if (!g.open) g.open = true; g.dispatchEvent(new Event('toggle')); } }); await sleep(150); };
   const act = async (key, label) => { await rowL(key).locator('button[aria-label="więcej"]').click(); await page.locator('.npick .opt', { hasText: label }).first().click(); };
   const actions = async key => { await rowL(key).locator('button[aria-label="więcej"]').click(); const t = await page.locator('.npick .opt').allInnerTexts(); await page.locator('.npick button', { hasText: 'Anuluj' }).click(); return t; };
-  const unlock = async k => { const inp = page.locator('input[name="apex-owner-key"]'); await inp.fill(k); const w = page.waitForResponse(r => r.url().endsWith('/api/nav/p1/library')); await page.getByText('Odblokuj zapisy v2').click(); return (await w); };
+  const unlock = async k => { const inp = page.locator('input[name="apex-owner-key"]'); await inp.fill(k); const w = page.waitForResponse(r => r.url().endsWith('/api/nav/p1/library')); await page.getByText('Odblokuj zapisy v2').click(); const r = await w; await settled(); return r; };
 
   await page.goto(pageUrl(info) + '/'); await sleep(1200);
   await page.getByText('Trasy', { exact: true }).last().click(); await sleep(400);
