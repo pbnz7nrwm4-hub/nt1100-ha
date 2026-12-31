@@ -111,6 +111,9 @@ def wykonaj(ctx):
             uwagi.append('extra_dir (%s) zawiera %d plików dodatkowych (np. %s) policzonych dla konkretnego grafu: przy świeżych danych OSM '
                          'graf będzie inny i etap „Składanie paczki” odmówi. Dla budowy od zera usuń extra_dir z params.json.'
                          % (P['extra_dir'], len(dod), dod[0]))
+    alt = os.path.expanduser(P.get('narzedzie_alt') or os.path.join(ctx.base, 'narzedzia', 'nt-altbuild'))
+    if not os.path.isfile(alt):
+        uwagi.append('brak %s: mapa powstanie, ale bez pliku przyspieszającego, więc trasy offline będą liczyć się dłużej' % alt)
     # narzędzia
     wersje = {'python3': sys.version.split()[0]}
     for n, arg, skad in NARZEDZIA:

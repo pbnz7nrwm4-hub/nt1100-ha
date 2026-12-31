@@ -20,7 +20,15 @@ w Terminalu tylko awaryjnie:
 Pliki kodu: `mapgen.py` (polecenia), `silnik.py` (etapy, blokada, `stan.json`, STOP), `pakiet.py` (układ końcowy, walidacja, podpis
 w schemacie Apex 1.0.3), `tablet.py` (wysyłka przez adb), `porzadki.py` (historia budów, usuwanie, sprzątanie, rozmiary), `etapy/` (po jednym module na etap), `operator/` (kod operatora, bez zmian). Konfiguracja:
 `~/apex-map-mac/mapgen/params.json` (`approval_id`, `integration_only`, `key`, opcjonalnie `overture_release`, `osm_url`,
-`drzewa_las_mb` (budżet drzew w kaflach, domyślnie 150, 0 = bez drzew leśnych), `zachowaj_budowy`, `extra_dir` – katalog z `shortcuts-*.apxcch`/`landmarks-*.apxalt` i `SHA256.txt`).
+`drzewa_las_mb` (budżet drzew w kaflach, domyślnie 150, 0 = bez drzew leśnych), `zachowaj_budowy`, `extra_dir` – katalog z `shortcuts-*.apxcch`/`landmarks-*.apxalt` i `SHA256.txt`,
+`narzedzie_alt` – program `nt-altbuild`, domyślnie `~/apex-map-mac/narzedzia/nt-altbuild`).
+
+**Plik przyspieszający trasy offline** (od 31.12): etap „Składanie paczki” sam buduje `landmarks-<graf>-v2.apxalt` programem `nt-altbuild`
+(ok. 10 s, 134 MB; na Macu liczenie trasy 2,5–3 razy szybsze). Bez programu mapa powstaje, a etap zapisuje uwagę. Program buduje się z nt1100-firmware:
+`cmake -DCMAKE_BUILD_TYPE=Release -DNT_EKRAN=…/firmware/ekran …/firmware/android-natywny/rdzen && make nt-altbuild nt-trasa-json`.
+
+**Przed `send`** porównaj nową mapę z silnikiem tras (tylko czyta; kod 3 = WSTRZYMAJ, nie wysyłać):
+`python3 silnik-tras/par_tras.py --graph2 ~/apex-map-mac/budowy/<ID>/praca/offline-map --narzedzie …/nt-trasa-json --silnik http://<LXC 100>:8988 --wynik <katalog>`.
 
 Jednorazowo na Macu: `brew install osmium-tool tippecanoe`; SDK Overture wymaga Pythona ≥ 3.11, więc osobno:
 `brew install python@3.12 && /opt/homebrew/bin/python3.12 -m venv ~/apex-map-mac/venv && ~/apex-map-mac/venv/bin/pip install overturemaps`

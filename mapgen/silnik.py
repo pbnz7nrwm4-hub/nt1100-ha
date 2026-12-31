@@ -45,6 +45,7 @@ DOMYSLNE_PARAMS = {
     'osm_url': 'https://download.geofabrik.de/europe/poland-latest.osm.pbf',
     'zachowaj_budowy': 2,
     'extra_dir': None,
+    'narzedzie_alt': None,
 }
 
 KOD_OK, KOD_BLAD, KOD_ZATRZYMANA, KOD_ZAJETE, KOD_HASLO = 0, 2, 3, 4, 5

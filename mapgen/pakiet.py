@@ -261,7 +261,7 @@ def zloz(lab_zip, paczka_dir, approval_id, integration_only=True, extra_dir=None
                 if not g0 or g0 != gid.get('core/manifest.json'):
                     raise BladPakietu('ODMOWA: graph_generation_id niezgodny: %s %s' % (g0, gid.get('core/manifest.json')))
                 if extra_dir:
-                    for fn, b, hx in _pliki_dodatkowe(extra_dir, g0):
+                    for fn, b, hx in (x for kat in ([extra_dir] if isinstance(extra_dir, str) else extra_dir) for x in _pliki_dodatkowe(kat, g0)):
                         if fn in [i[0] for i in items]:
                             raise BladPakietu('plik dodatkowy %s koliduje z plikiem mapy' % fn)
                         zo.writestr(zipfile.ZipInfo(fn, DATA_DODATKOWYCH), b)

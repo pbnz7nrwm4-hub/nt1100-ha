@@ -7,6 +7,11 @@ Tylko czyta: niczego nie zmienia w silniku ani w paczce.
 Użycie:
   par_tras.py --core KATALOG_core --narzedzie ŚCIEŻKA/nt-trasa-json [--silnik http://127.0.0.1:8988]
               [--ile 50] [--ziarno 1] [--wynik KATALOG]
+  par_tras.py --graph2 KATALOG_offline-map --narzedzie … [--silnik …]     mapa GRAPH2 (mapgen 2), przed wysłaniem na tablet
+
+Z --graph2 każda para liczy się w rdzeniu dwa razy: bez zakazów i z fabrycznym Zakazem dróg gruntowych i szutrów w samochodzie, a na końcu
+jest ocena mapy (OF12, 31.12: mapa z 25.12 przy tym zakazie odmawiała tras i omijała A4, a nikt tego nie porównał przed wysłaniem).
+Kod wyjścia: 0 = mapa zgodna z silnikiem, 3 = WSTRZYMAJ (nie wysyłać, najpierw wyjaśnić).
 
 nt-trasa-json buduje się z nt1100-firmware:
   cd firmware/ekran && g++ -std=c++17 -O2 -Isrc/core ../android-natywny/rdzen/trasa_json.cpp src/core/*.cpp -o nt-trasa-json
@@ -30,6 +35,11 @@ STALE = [
     ("Tychy → Katowice", 50.1218, 18.9864, 50.2599, 19.0216),
     ("Gliwice → Kraków", 50.2945, 18.6714, 50.0614, 19.9366),
 ]
+ZAKAZ = "0,0,5,5"    # fabryczne ustawienie Samochodu: autostrady, płatne, gruntowe, szutry (5 = Zakaz)
+# Progi oceny mapy. HIPOTEZA robocza: po poprawce z 31.12 rdzeń był 13–15% wolniejszy od silnika, przed nią 56–94%.
+MAKS_ODMOW = 0.02    # część par, dla których silnik ma trasę, a rdzeń nie
+MAKS_CZAS = 0.25     # mediana różnicy czasu rdzeń – silnik
+MAKS_ZAKAZ = 0.10    # część par, które przez sam zakaz szutrów są dłuższe w czasie o ponad 25%
 PRZEDZIALY_KM = ((5, 15), (15, 50), (50, 150))
 PROG = 0.10          # różnica długości albo czasu, od której para trafia na listę „do wyjaśnienia”
 BLISKO_M = 60        # punkt trasy rdzenia „na trasie silnika”, gdy bliżej niż tyle
@@ -86,9 +96,12 @@ def przyciagnij(url, p, timeout=15):
         return p
 
 
-def rdzen(narzedzie, core, a, b, timeout=120):
+def rdzen(narzedzie, core, a, b, timeout=120, graph2=None, zakaz=None):
+    opcje = []
+    if graph2:
+        opcje = ["--graph2-dir", graph2, "--vehicle", "auto", "--departure-utc", str(int(time.time()))] + (["--avoid-levels", zakaz] if zakaz else [])
     try:
-        w = subprocess.run([narzedzie, core, str(a[0]), str(a[1]), str(b[0]), str(b[1]), "1"],
+        w = subprocess.run([narzedzie] + opcje + [core, str(a[0]), str(a[1]), str(b[0]), str(b[1]), "1"],
                            capture_output=True, timeout=timeout, check=False)
         return json.loads(w.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
     except Exception as ex:  # noqa: BLE001
@@ -125,6 +138,26 @@ def porownaj(nazwa, a, b, g, r):
     w["wspolne"] = wspolne(r["pts"], g["pts"])
     w["stan"] = "różnica" if abs(w["d_km"]) > PROG or abs(w["d_min"]) > PROG else ("inny przebieg" if w["wspolne"] < 0.8 else "zgodne")
     return w
+
+
+def ocena(wyniki):
+    """(czy mapa może iść na tablet, powody). Wyniki z --graph2: pole „zakaz” = to samo z fabrycznym zakazem szutrów i dróg gruntowych."""
+    z_silnika = [w for w in wyniki if w["silnik"].get("ok")]
+    if not z_silnika:
+        return False, ["silnik tras nie policzył żadnej pary, nie ma z czym porównać"]
+    n, powody = len(z_silnika), []
+    for klucz, opis in (("rdzen", "bez zakazów"), ("zakaz", "z zakazem szutrów")):
+        brak = sum(not w[klucz].get("ok") for w in z_silnika)
+        if brak / n > MAKS_ODMOW:
+            powody.append("%s rdzeń nie znalazł %d z %d tras, które ma silnik" % (opis, brak, n))
+        r = sorted((w[klucz]["min"] - w["silnik"]["min"]) / w["silnik"]["min"] for w in z_silnika if w[klucz].get("ok") and w["silnik"]["min"])
+        if r and r[len(r) // 2] > MAKS_CZAS:
+            powody.append("%s trasy rdzenia są zwykle o %d%% dłuższe w czasie niż w silniku" % (opis, round(r[len(r) // 2] * 100)))
+    oba = [w for w in z_silnika if w["rdzen"].get("ok") and w["zakaz"].get("ok") and w["rdzen"]["min"]]
+    dluzsze = sum(w["zakaz"]["min"] / w["rdzen"]["min"] > 1.25 for w in oba)
+    if oba and dluzsze / len(oba) > MAKS_ZAKAZ:
+        powody.append("zakaz szutrów wydłuża %d z %d tras o ponad 25%%: mapa bierze zwykłe drogi za szuter" % (dluzsze, len(oba)))
+    return not powody, powody
 
 
 def opis_bledu(r):
@@ -164,7 +197,8 @@ def raport(wyniki, znaczniki):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--core", required=True)
+    ap.add_argument("--core")
+    ap.add_argument("--graph2", help="katalog offline-map mapy GRAPH2 (ma podkatalog core)")
     ap.add_argument("--narzedzie", required=True)
     ap.add_argument("--silnik", default="http://127.0.0.1:8988")
     ap.add_argument("--ile", type=int, default=50)
@@ -172,6 +206,9 @@ def main():
     ap.add_argument("--wynik", default=".")
     ap.add_argument("--znacznik-silnika", default="", help="plik dane/graf-znacznik.json silnika (jeśli jest)")
     a = ap.parse_args()
+    if not a.core and not a.graph2:
+        ap.error("podaj --core albo --graph2")
+    a.core = a.core or os.path.join(a.graph2, "core")
     with open(os.path.join(a.core, "manifest.json")) as f:
         man = json.load(f)
     zn = {"paczka": man.get("osm") or {"built": man.get("built"), "source": man.get("source")}, "silnik": None}
@@ -184,7 +221,10 @@ def main():
     wyniki = []
     for nazwa, la, lo, lb, lob in pary(man["bbox"], a.ile, a.ziarno):
         p, q = przyciagnij(a.silnik, (la, lo)), przyciagnij(a.silnik, (lb, lob))
-        w = porownaj(nazwa, p, q, silnik(a.silnik, p, q), rdzen(a.narzedzie, a.core, p, q))
+        w = porownaj(nazwa, p, q, silnik(a.silnik, p, q), rdzen(a.narzedzie, a.core, p, q, graph2=a.graph2))
+        if a.graph2:
+            w["zakaz"] = {k: v for k, v in rdzen(a.narzedzie, a.core, p, q, graph2=a.graph2, zakaz=ZAKAZ).items() if k not in ("pts", "graph2")}
+            w["rdzen"].pop("graph2", None)
         wyniki.append(w)
         print("%-45s %s" % (nazwa, w["stan"]), flush=True)
     os.makedirs(a.wynik, exist_ok=True)
@@ -192,8 +232,15 @@ def main():
         json.dump({"znaczniki": zn, "wyniki": wyniki}, f, ensure_ascii=False, indent=1)
     with open(os.path.join(a.wynik, "test-par.md"), "w") as f:
         f.write(raport(wyniki, zn))
+        if a.graph2:
+            dobra, powody = ocena(wyniki)
+            f.write("\n## Ocena mapy: %s\n\n%s\n" % ("ZGODNA z silnikiem tras" if dobra else "WSTRZYMAJ", "\n".join("- " + x for x in powody)))
     print("wynik: %s" % os.path.join(a.wynik, "test-par.md"))
+    if a.graph2:
+        print("ocena mapy: %s" % ("zgodna z silnikiem tras" if dobra else "WSTRZYMAJ: " + "; ".join(powody)))
+        return 0 if dobra else 3
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

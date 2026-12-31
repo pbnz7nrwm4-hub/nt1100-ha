@@ -27,6 +27,11 @@ Sumy: `SHA256SUMS` (format `shasum -a 256`, ścieżki względne). Etapy mapgen n
   (Pillow 13); reszta stylu 1.0.5 w etapie kafle (bajt w bajt ten sam wynik co STYLE-1.0.5.py, sprawdzone 17.12).
 - `ZASOBY.json`: sumy zasobu PRG `BASE/zasoby/prg/prg-lines.geojsonseq.gz` (57 MB, poza repozytorium).
 
+## Zmiana 31.12 (OF12, zgoda Adriana; testy/test_nawierzchnia.py)
+- `graph/code` i `graph/durable/code`: `osm_graph2.py speed()`: limit 40 km/h tylko dla szutru, gruntu i drogi polnej bez tagu. W danych nawierzchnia
+  „nieznana” zostaje zapisana jako 3 (jak dotąd), a rdzeń Apex czyta ją jak asfalt. Sumy w PINS.json i SHA256SUMS poprawione.
+- `ni_proof.py` (dowody regionalne NI) celowo bez zmian: budowa Polski go nie używa. Przed ewentualnym użyciem trzeba w nim wyrównać `road_features`.
+
 ## Celowo pominięte
 BUILD-CT100.sh, PREFLIGHT-READONLY.sh (CT100), stage_store.py (pamięć etapów CT100; mapgen ma własne zasoby), evidence/ (29 MB
 dowodów regionalnych), prg/prg-lines.geojsonseq.gz (zasób), START-HERE.md i CHECKPOINT.md (opis stanu z 13.12).

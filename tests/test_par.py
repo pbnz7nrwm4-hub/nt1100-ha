@@ -113,5 +113,52 @@ class Pary(unittest.TestCase):
         self.assertIn("brak drogi", tekst)
 
 
+
+class OcenaMapy(unittest.TestCase):
+    """OF12 (31.12): nowa mapa porównana z silnikiem tras, zanim pójdzie na tablet."""
+
+    @staticmethod
+    def _para(silnik, bez, zakaz):
+        o = lambda m: {"ok": True, "min": m, "km": m} if m else {"ok": False, "error": "brak trasy"}  # noqa: E731
+        return {"nazwa": "x", "silnik": o(silnik), "rdzen": o(bez), "zakaz": o(zakaz)}
+
+    def test_zdrowa_mapa_przechodzi(self):
+        self.assertEqual(par_tras.ocena([self._para(106, 122, 122), self._para(135, 152, 152)]), (True, []))
+
+    def test_mapa_z_25_12_jest_wstrzymana(self):
+        # pomiar z Maca: Katowice, Oświęcim, Bieruń → Wrocław (silnik, rdzeń bez zakazów, rdzeń z Zakazem)
+        ok, powody = par_tras.ocena([self._para(106, 132, 206), self._para(135, 161, 245), self._para(130, 151, None)])
+        self.assertFalse(ok)
+        self.assertTrue(any("nie znalazł 1 z 3" in x for x in powody))
+        self.assertTrue(any("zwykłe drogi za szuter" in x for x in powody))
+
+    def test_bez_silnika_nie_ma_oceny_pozytywnej(self):
+        self.assertFalse(par_tras.ocena([self._para(None, 100, 100)])[0])
+        self.assertFalse(par_tras.ocena([])[0])
+
+    def test_polecenie_i_kod_wyjscia(self):
+        """Narzędzie-atrapa: z --avoid-levels odmawia, więc całość kończy się kodem 3 i oceną w raporcie."""
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "core"))
+            with open(os.path.join(d, "core", "manifest.json"), "w") as f:
+                json.dump({"bbox": [50.0, 18.0, 51.0, 20.0]}, f)
+            n = os.path.join(d, "atrapa")
+            with open(n, "w") as f:
+                f.write('#!/bin/sh\ncase "$*" in *"--graph2-dir"*"--vehicle auto"*) ;; *) exit 2;; esac\n'
+                        'case "$*" in *"--avoid-levels 0,0,5,5"*) echo \'{"ok":false,"error":"brak trasy"}\'; exit 1;; esac\n'
+                        'echo \'{"ok":true,"km":10,"min":10,"ms":1,"pts":[[50.1,18.9],[50.2,18.9]],"graph2":{}}\'\n')
+            os.chmod(n, 0o755)
+            stare = par_tras.silnik, par_tras.przyciagnij, par_tras.sys.argv
+            par_tras.silnik = lambda *a, **k: {"ok": True, "km": 10, "min": 10, "ms": 1, "pts": [[50.1, 18.9], [50.2, 18.9]], "manewry": []}
+            par_tras.przyciagnij = lambda url, p, timeout=15: p
+            par_tras.sys.argv = ["par_tras.py", "--graph2", d, "--narzedzie", n, "--ile", "3", "--wynik", d]
+            try:
+                self.assertEqual(par_tras.main(), 3)
+            finally:
+                par_tras.silnik, par_tras.przyciagnij, par_tras.sys.argv = stare
+            with open(os.path.join(d, "test-par.md")) as f:
+                self.assertIn("Ocena mapy: WSTRZYMAJ", f.read())
+
+
 if __name__ == "__main__":
     unittest.main()

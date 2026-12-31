@@ -59,7 +59,9 @@ def speed(t,cls,s,direction):
     raw=t.get('maxspeed:'+direction,t.get('maxspeed',''));m=re.fullmatch(r'(\d+(?:\.\d+)?)\s*(mph|km/h)?',raw.strip());v=KMH[cls]
     if m:v=.9*float(m[1])*(1.609344 if m[2]=='mph' else 1)
     if cls==1:v=min(v,130)
-    if s!=0:v=min(v,40)
+    # OF12 (31.12.2026): brak tagu surface (3) to zwykła droga utwardzona, jak w silniku tras i build_map.py do 7.12; wolna jest tylko polna (klasa 9).
+    # Limit 40 km/h dla każdej „nieznanej” zwalniał kawałki autostrad i co drugą ulicę.
+    if s in (1,2) or s==3 and cls==9:v=min(v,40)
     return max(5,min(140,round(v)))
 
 def access_effect(v):
