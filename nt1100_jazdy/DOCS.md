@@ -1,3 +1,11 @@
+## Zmiany w 1.8.10 – zabezpieczenia
+
+- Biblioteki map są w dodatku, w nowej wersji (MapLibre 5.24.1 z poprawką bezpieczeństwa). Panel nie pobiera już programów z obcych stron.
+  Same kafelki map, gdy nie masz własnych, dalej przychodzą z internetu.
+- Po 20 różnych złych kluczach z jednego adresu w 10 minut dodatek robi dla niego 5 minut przerwy. Skrzynka i Apex, które wcześniej
+  połączyły się z tego adresu, działają w tym czasie dalej. Urządzenie ze starym kluczem przerwy nie wywoła.
+- Przy budowie dodatek pobiera najnowsze poprawki systemu.
+
 ## Zmiany w 1.8.9 – szyfrowane połączenie z Apex w domu
 
 - Apex od 1.0.40 łączy się z dodatkiem w domowym Wi-Fi po szyfrowanym połączeniu i sprawdza najpierw, czy to na pewno Twój dodatek.

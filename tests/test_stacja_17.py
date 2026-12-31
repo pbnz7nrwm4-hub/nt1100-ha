@@ -29,6 +29,8 @@ os.environ.setdefault("STACJA_KATALOG", os.path.join(_T, "st"))
 os.makedirs(os.environ["STACJA_KATALOG"], exist_ok=True)
 os.environ.setdefault("STACJA_AKT_JEDNOSTKA", os.path.join(_T, "brak.path"))
 sys.path.insert(0, os.path.join(HERE, "..", "stacja"))
+sys.path.insert(0, HERE)
+import dodatek_zastepczy  # noqa: E402
 _spec = importlib.util.spec_from_file_location("stacja_17", os.path.join(HERE, "..", "stacja", "stacja.py"))
 S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
@@ -808,7 +810,7 @@ class Diagnostyka(Podstawa):
                 h.send_header("Content-Length", str(len(c)))
                 h.end_headers()
                 h.wfile.write(c)
-        dsrv = serwer(Dod)
+        dsrv = dodatek_zastepczy.uruchom(Dod, "klucz-ekranu")
         self.addCleanup(dsrv.shutdown)
         u = self.A.ust()
         u.update(dodatekUrl="http://127.0.0.1:%d" % dsrv.server_port, dodatekKlucz="klucz-ekranu")
@@ -994,7 +996,7 @@ class MapyIKoledzy(Podstawa):
         self.zadaj("POST", "/api/apex/ustawienia", {"kluczApp": "generuj", "tomtomKey": "TT"})
         klucz = self.zadaj("GET", "/api/apex/sekrety")[1]["kluczApp"]
         K = {"X-Klucz": klucz, "User-Agent": "Apex/1.0.11"}
-        self.assertEqual(401, self.zadaj("GET", "/api/nav/apex/config", naglowki={"X-Klucz": klucz[:-1] + "x"}, sesja=False)[0])
+        self.assertEqual(401, self.zadaj("GET", "/api/nav/apex/config", naglowki={"X-Klucz": klucz[:-1] + ("y" if klucz.endswith("x") else "x")}, sesja=False)[0])
         self.assertEqual(401, self.zadaj("GET", "/api/nav/apex/config", naglowki={"X-Sesja": self.sesja}, sesja=False)[0])     # sesja panelu to nie klucz aplikacji
         kod, j, _ = self.zadaj("GET", "/api/nav/apex/config", naglowki=K, sesja=False)
         self.assertEqual((200, "TT"), (kod, j["tomtomKey"]))

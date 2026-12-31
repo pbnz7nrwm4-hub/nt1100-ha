@@ -1,0 +1,3 @@
+Biblioteki podglądu mapy, pobrane z registry.npmjs.org 31.12.2026 (sumy sha512 zgodne z rejestrem), bez wiersza sourceMappingURL:
+MapLibre GL JS 5.24.1 (maplibre-gl.css, maplibre-gl-csp.js, maplibre-gl-csp-worker.js): BSD-3-Clause, https://github.com/maplibre/maplibre-gl-js
+PMTiles 3.2.1 (pmtiles.js): BSD-3-Clause, https://github.com/protomaps/PMTiles

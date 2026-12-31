@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Stacja – podgląd mapy Apex</title>
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+<link rel="stylesheet" href="/bib/maplibre-gl.css">
+<script src="/bib/maplibre-gl-csp.js"></script>
+<script src="/bib/pmtiles.js"></script>
 <style>
 :root{--bg:#F4F5F7;--card:#FFFFFF;--line:#DDE1E7;--ink:#15191F;--mut:#4A5260;--acc:#1D5FD1;--bad:#B3261E}
 @media(prefers-color-scheme:dark){:root{--bg:#111418;--card:#1B1F25;--line:#2C323B;--ink:#EEF1F5;--mut:#9AA3B0;--acc:#7EA8F5;--bad:#F2B8B5}}
@@ -44,6 +44,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let NOC=false,TRYB="moto",map=null,UKRYTE=new Set();
 try{UKRYTE=new Set(JSON.parse(localStorage.getItem("podgladUkryte")||"[]"))}catch(e){}
+maplibregl.setWorkerUrl("/bib/maplibre-gl-csp-worker.js");
 const proto=new pmtiles.Protocol();maplibregl.addProtocol("pmtiles",proto.tile);
 // Drzewo jak w aplikacji (addTrees): pionowy znaczek z punktów warstwy „tree”, od zbliżenia 15,5.
 function drzewo(){const c=document.createElement("canvas");c.width=c.height=80;const g=c.getContext("2d");

@@ -14,6 +14,7 @@ Entities go to Home Assistant over MQTT discovery (device "NT1100"); without
 MQTT they are set over the REST API like before.
 """
 
+import hashlib
 import hmac
 import json
 import math
@@ -37,7 +38,7 @@ import tozsamosc  # noqa: E402
 
 # 1.5.44: the number comes from the add-on build (BUILD_VERSION from config.yaml), so the page footer
 # never shows a stale version again; the literal is only a fallback for tests and local runs.
-VERSION = os.environ.get("NT1100_VERSION") or "1.8.9"
+VERSION = os.environ.get("NT1100_VERSION") or "1.8.10"
 SHARE = os.environ.get("NT_SHARE", "/share/nt1100")
 DATA = os.environ.get("NT_DATA", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1638,8 +1639,82 @@ class Base(BaseHTTPRequestHandler):
         return b"".join(self.body_chunks(limit))
 
 
+class Zgadywanie:
+    """1.8.10 (audyt N-10): przerwa po wielu RÓŻNYCH złych kluczach z jednego adresu.
+    Urządzenie ze starym kluczem, które próbuje w kółko tego samego, przerwy nie wywoła, a klucz przyjęty wcześniej spod tego adresu
+    działa także w czasie przerwy, więc skrzynka i Apex nie tracą połączenia przez kogoś, kto zgaduje z tego samego miejsca."""
+    PROB, OKNO_S, PRZERWA_S, ADRESOW = 20, 600, 300, 500
+
+    def __init__(self):
+        self.blokada = threading.Lock()
+        self.d = {}                 # adres -> {"zle": {skrót: czas}, "dobre": {skróty}, "do": koniec przerwy, "t": ostatnio}
+
+    @staticmethod
+    def _skrot(klucz):
+        return hashlib.sha256(klucz.encode("utf-8", "replace")).digest()
+
+    def _wpis(self, adres, t):
+        w = self.d.get(adres)
+        if w is None:
+            if len(self.d) >= self.ADRESOW:      # najdawniej widziany adres bez trwającej przerwy, a gdy takiego nie ma: najdawniejszy
+                del self.d[min(self.d, key=lambda a: (self.d[a]["do"] > t, self.d[a]["t"]))]
+            w = self.d[adres] = {"zle": {}, "dobre": set(), "do": 0, "t": t}
+        w["t"] = t
+        return w
+
+    def wstrzymany(self, adres, klucze):
+        t = time.monotonic()
+        with self.blokada:
+            w = self.d.get(adres)
+            return bool(w) and w["do"] > t and not any(self._skrot(k) in w["dobre"] for k in klucze)
+
+    def zanotuj(self, adres, klucze, dobry):
+        """Zwraca True, gdy właśnie zaczęła się przerwa."""
+        t = time.monotonic()
+        with self.blokada:
+            w = self._wpis(adres, t)
+            if dobry:
+                if len(w["dobre"]) < 50:
+                    w["dobre"].update(self._skrot(k) for k in klucze)
+                return False
+            w["zle"] = {s: c for s, c in w["zle"].items() if t - c < self.OKNO_S}
+            for k in klucze:
+                s = self._skrot(k)
+                if s not in w["dobre"]:
+                    w["zle"][s] = t
+            if len(w["zle"]) < self.PROB:
+                return False
+            w["zle"] = {}
+            w["do"] = t + self.PRZERWA_S
+            return True
+
+
+ZGADYWANIE = Zgadywanie()
+
+
 class Ingest(Base):
     """Port 8098: the box sends rides here (home network or Cloudflare)."""
+
+    def _klucze(self):
+        return [k for k in {(self.headers.get("X-Klucz") or "").strip(), (self.query()[1].get("klucz") or "").strip()} if k]
+
+    def _adres(self):
+        return self.client_address[0] + "|" + (self.headers.get("CF-Connecting-IP") or "")[:64]
+
+    def wstrzymane(self):
+        k = self._klucze()
+        if not k or not ZGADYWANIE.wstrzymany(self._adres(), k):
+            return False
+        self.close_connection = True
+        self._bez_notatki = True
+        self.send(429, {"ok": False, "error": "za duzo zlych kluczy, sprobuj za 5 minut"}, extra={"Retry-After": str(Zgadywanie.PRZERWA_S)})
+        return True
+
+    def send(self, code, body, ctype="application/json", extra=None):
+        k = [] if getattr(self, "_bez_notatki", False) else self._klucze()
+        if k and code in (200, 401) and self.query()[0] != tozsamosc.SCIEZKA and ZGADYWANIE.zanotuj(self._adres(), k, code == 200):
+            log("Przerwa 5 min: wiele roznych zlych kluczy (", self.client_address[0], ")")
+        return super().send(code, body, ctype, extra)
 
     def authorized(self):
         got = (self.headers.get("X-Klucz") or "").strip()
@@ -1682,6 +1757,8 @@ class Ingest(Base):
                 threading.Thread(target=MQTT.announce, daemon=True).start()  # device firmware shown in HA
 
     def do_GET(self):
+        if self.wstrzymane():
+            return
         path, q = self.query()
         if path == tozsamosc.SCIEZKA:      # 1.8.9 (SEC-02): bez klucza; Apex sprawdza, czy to na pewno ten dodatek
             return self.send(*tozsamosc.odpowiedz(self.headers, q.get("n"), navapi.skroty_kluczy))
@@ -1751,6 +1828,8 @@ class Ingest(Base):
         return self.send_path(p, "text/csv; charset=utf-8")
 
     def do_PUT(self):
+        if self.wstrzymane():
+            return
         path, q = self.query()
         if navapi.route_v2_device(self, "PUT", path, q):
             return
@@ -1758,6 +1837,8 @@ class Ingest(Base):
         return self.send(405, {"ok": False, "code": "method_not_allowed"})
 
     def do_POST(self):
+        if self.wstrzymane():
+            return
         path, q = self.query()
         if navapi.route_v2_device(self, "POST", path, q):
             return
@@ -1902,6 +1983,9 @@ def apply_settings(j):
     return ""
 
 
+BIBLIOTEKI = ("maplibre-gl.js", "maplibre-gl.css", "leaflet.js", "leaflet.css", "leaflet-maplibre-gl.js")
+
+
 class Page(Base):
     """Port 8099 (Ingress): the ride page and its API."""
 
@@ -1984,6 +2068,9 @@ class Page(Base):
                     return self.send(200, f.read(), "text/html")
             except FileNotFoundError:
                 return self.send(500, "brak strony", "text/plain")
+        if path.startswith("/bib/") and path[5:] in BIBLIOTEKI:      # 1.8.10 (N-05): biblioteki map są w dodatku, nie w obcej sieci
+            typ = "text/css" if path.endswith(".css") else "application/javascript"
+            return self.send_path(os.path.join(WWW, "bib", path[5:]), typ + "; charset=utf-8", {"Cache-Control": "max-age=604800"})
         if path == "/p1-library":
             return self.send_path(os.path.join(WWW, "p1-library.html"), "text/html; charset=utf-8")
         if navapi.route_v2_owner(self, "GET", path):

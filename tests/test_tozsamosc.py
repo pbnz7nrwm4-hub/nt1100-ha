@@ -184,6 +184,30 @@ class Dodatek(Wspolne, unittest.TestCase):
         cls.p.wait(10)
         cls.log.close()
 
+    def test_klient_stacji_z_prawdziwym_dodatkiem(self):
+        """N-03: Stacja pyta prawdziwy dodatek; zły klucz nie wychodzi, bo dodatek nie umie go potwierdzić."""
+        kod, b = S.apex.dodatek_http.zapytaj(self.http, "/api/nav/ping?k=ekran5", self.klucz, 5)
+        self.assertEqual((kod, json.loads(b)["ok"]), (200, True))
+        with self.assertRaises(S.apex.dodatek_http.Niepotwierdzony):
+            S.apex.dodatek_http.zapytaj(self.http, "/api/nav/ping", "inny-klucz-ktorego-nie-ma", 5)
+
+    def test_przerwa_po_wielu_roznych_zlych_kluczach(self):
+        """N-10. Osobny „adres” przez nagłówek tunelu, żeby nie wstrzymać pozostałych testów."""
+        def proba(klucz, adres="203.0.113.7", w_adresie=False):
+            if w_adresie:
+                return pobierz(self.http + "/api/nav/ping?k=ekran5&klucz=" + klucz, {"CF-Connecting-IP": adres})[0]
+            return pobierz(self.http + "/api/nav/ping?k=ekran5", {"X-Klucz": klucz, "CF-Connecting-IP": adres})[0]
+        self.assertEqual({proba("stary-klucz-urzadzenia") for _ in range(40)}, {401})      # ten sam zły klucz w kółko: bez przerwy
+        self.assertEqual(proba(self.klucz), 200)
+        kody = [proba("zgaduje-%d" % i, w_adresie=i % 2 == 0) for i in range(30)]
+        self.assertEqual((kody[:19], kody[19:]), ([401] * 19, [429] * 11))
+        self.assertEqual(proba(self.klucz), 200)                     # klucz znany spod tego adresu działa mimo przerwy
+        self.assertEqual(proba("cokolwiek", "203.0.113.8"), 401)     # inny adres nie jest objęty przerwą
+        for i in range(25):
+            proba("zgaduje-%d" % i, "203.0.113.9")
+        self.assertEqual(proba(self.klucz, "203.0.113.9"), 429)      # trafienie w czasie przerwy nie zdradza się odpowiedzią
+        self.assertEqual(pobierz(self.http + "/api/nav/apex/tozsamosc?n=" + N, {"X-Forwarded-For": "1"})[0], 403)
+
 
 class TenSamPlik(unittest.TestCase):
     def test_wzor_taki_sam_jak_w_apex(self):

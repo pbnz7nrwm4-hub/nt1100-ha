@@ -1,6 +1,6 @@
 /* R8.2.1 F01/F02: Chromium against the REAL add-on listener (server.Page) and the REAL device listener (server.Ingest, TLS).
    Nothing under /api/ is intercepted: library, routes, archive, blob, deliver, promote all hit the real handlers.
-   Only third-party hosts (map libraries/tiles) are replaced: Leaflet is served from tests/vendor, everything else is aborted.
+   Map libraries come from the add-on itself (1.8.10, /bib/); third-party hosts (map tiles) are aborted.
    Runs the complete scenario of tests/r821_env.py once per viewport (desktop + mobile), on a fresh server each.
    Evidence: PNG screenshots in $R821_SHOTS (default: a temp dir printed at the end). Browser: playwright chromium. */
 const assert = require('node:assert/strict');
@@ -17,7 +17,6 @@ if (!chromium) { console.error('playwright is required (no skip)'); process.exit
 const ROOT = path.join(__dirname, '..');
 const SHOTS = process.env.R821_SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'r821-shots-'));
 fs.mkdirSync(SHOTS, { recursive: true });
-const LEAF = path.join(__dirname, 'vendor/leaflet');
 let checks = 0;
 const ok = (c, msg) => { checks++; assert.ok(c, msg); };
 const eq = (a, b, msg) => { checks++; assert.deepEqual(a, b, msg); };
@@ -49,7 +48,7 @@ async function scenario(browser, name, viewport) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, isMobile: name === 'mobile', hasTouch: name === 'mobile' });
   const page = await ctx.newPage(); const errs = [], reqs = [], intercepted = [];
   page.on('pageerror', e => errs.push(String(e)));
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/i.test(m.text())) errs.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|AJAXError: Failed to fetch \(0\): https:\/\//i.test(m.text())) errs.push(m.text()); });
   page.on('request', r => { const u = new URL(r.url()); if (u.hostname === '127.0.0.1') reqs.push({ m: r.method(), p: u.pathname, h: r.headers() }); });
   // Po każdej akcji strona dociąga bibliotekę i rysuje listę od nowa, ze zwiniętymi grupami. Czekamy, aż skończy, a nie stały czas:
   // na wolnym komputerze lista rysowała się po rozwinięciu grup i kliknięcie nie miało w co trafić.
@@ -60,8 +59,6 @@ async function scenario(browser, name, viewport) {
   // ONLY third-party hosts are replaced; no /api/ route is ever registered (asserted below via apiRoutes)
   await page.route(u => u.hostname !== '127.0.0.1', async r => {
     const u = r.request().url(); intercepted.push(u);
-    if (/leaflet\.min\.css/.test(u)) return r.fulfill({ status: 200, contentType: 'text/css', body: fs.readFileSync(path.join(LEAF, 'leaflet.css')) });
-    if (/leaflet\.min\.js/.test(u)) return r.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(path.join(LEAF, 'leaflet.js')) });
     return r.abort();
   });
   const shot = async n => { await page.screenshot({ path: path.join(SHOTS, name + '-' + n + '.png'), fullPage: false }); };
@@ -187,7 +184,8 @@ async function scenario(browser, name, viewport) {
   ok(!errs.length, name + ' no page errors: ' + JSON.stringify(errs.slice(0, 3)));
   ok(!S.stderr().includes(KEY), name + ' secret not in server log');
   ok(!reqs.some(q => q.p.includes(KEY)), name + ' secret not in any URL');
-  ok(intercepted.length > 0 && intercepted.every(u => new URL(u).hostname !== '127.0.0.1'), name + ' only third-party hosts were intercepted (' + intercepted.length + '), no add-on endpoint');
+  ok(intercepted.every(u => !/\.(js|css)(\?|$)/.test(u)), name + ' no script or style comes from a third-party host');
+  ok(intercepted.every(u => new URL(u).hostname !== '127.0.0.1'), name + ' only third-party hosts were intercepted (' + intercepted.length + '), no add-on endpoint');
   const owned = reqs.filter(q => q.p.startsWith('/api/nav/p1/')); ok(owned.length >= 8 && owned.every(q => q.h['x-apex-owner'] === KEY || q.h['x-apex-owner'] === 'x'.repeat(43)), name + ' every owner request used the in-memory key header');
   await ctx.close(); await S.stop();
 }

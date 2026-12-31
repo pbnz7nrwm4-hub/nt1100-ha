@@ -13,7 +13,8 @@ stages=[
  # repo = 358 (R8.2) + 36 (R8.2.1 HA-D) + 23 (R8.2.1 HA-C test_r821_library_contract); sum on merge
  # 28.12: 512 na main 1.8.5 (licznik nie był podnoszony od 12.12, bo plik CI miał błąd składni i bramka się nie uruchamiała) + 7 (zakazy, koledzy) + 7 (Stacja 1.8: aplikacja dla kolegów)
  # 31.12: + 17 (test_tozsamosc: szyfrowane wejście, SEC-02)
- ('repo',543,['-m','unittest','discover','-s','tests','-v']),
+ # 31.12: + 12 (audyt N-03, N-04, N-05, N-10: test_dodatek_http 7, test_tozsamosc 2, test_biblioteki_map 3)
+ ('repo',555,['-m','unittest','discover','-s','tests','-v']),
  ('r821-reroute',23,['-m','unittest','discover','-s','tests','-p','test_r821_reroute_*.py','-v']),
  ('r821-disabled',13,['-m','unittest','discover','-s','tests','-p','test_r821_disabled_*.py','-v']),
 ]

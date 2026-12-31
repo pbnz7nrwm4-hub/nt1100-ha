@@ -1,0 +1,4 @@
+Biblioteki map w panelu, pobrane z registry.npmjs.org 31.12.2026 (sumy sha512 zgodne z rejestrem), bez wiersza sourceMappingURL:
+MapLibre GL JS 5.24.1 (maplibre-gl.js, maplibre-gl.css): BSD-3-Clause, https://github.com/maplibre/maplibre-gl-js
+maplibre-gl-leaflet 0.1.4 (leaflet-maplibre-gl.js): ISC, https://github.com/maplibre/maplibre-gl-leaflet
+Leaflet 1.9.4 (leaflet.js, leaflet.css): BSD-2-Clause, https://github.com/Leaflet/Leaflet

@@ -33,6 +33,7 @@ import urllib.request
 import zipfile
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import dodatek_http
 import tozsamosc
 
 PAKIET = "pl.nt1100"
@@ -52,6 +53,10 @@ RE_KLUCZ_USTAWIEN = re.compile(r"[A-Za-z0-9_.\-]{1,60}")
 RE_UWAGA = re.compile(r"[0-9]{10}-[0-9a-f]{8}")
 
 A = None  # jedyna instancja (otwiera ją main Stacji albo test)
+
+
+DODATEK_NIEPOTWIERDZONY = ("Dodatek nie potwierdził, że zna ten klucz, więc klucz nie został wysłany. Sprawdź adres i klucz ekranu "
+                           "(co najmniej 12 znaków), a dodatek zaktualizuj do 1.8.9 lub nowszego.")
 
 
 class BladApex(Exception):
@@ -438,16 +443,16 @@ class Apex:
         adres, klucz = (u.get("dodatekUrl") or "").rstrip("/"), u.get("dodatekKlucz") or ""
         if not adres or not klucz:
             raise BladApex("Adres i klucz dodatku nie są ustawione w sekcji Klucze.", 409)
-        r = urllib.request.Request(adres + sciezka, data=json.dumps(cialo).encode(), method="POST",
-                                   headers={"Content-Type": "application/json", "X-Klucz": klucz})
         try:
-            with urllib.request.urlopen(r, timeout=10) as f:
-                return json.loads(f.read(65536) or b"{}")
-        except urllib.error.HTTPError as e:
-            if e.code == 404 and sciezka.endswith("odwolaj"):
+            kod, b = dodatek_http.zapytaj(adres, sciezka, klucz, 10, cialo)
+            if kod == 404 and sciezka.endswith("odwolaj"):
                 return {"ok": True}                        # dodatek nie zna tego klucza: i tak nie działa
-            raise BladApex("Dodatek odrzucił polecenie (HTTP %d)." % e.code, 503)
-        except (urllib.error.URLError, OSError, ValueError):
+            if not 200 <= kod < 300:
+                raise BladApex("Dodatek odrzucił polecenie (HTTP %d)." % kod, 503)
+            return json.loads(b or b"{}")
+        except dodatek_http.Niepotwierdzony:
+            raise BladApex(DODATEK_NIEPOTWIERDZONY, 503)
+        except (OSError, ValueError):
             raise BladApex("Dodatek nie odpowiada (spróbuj za chwilę).", 503)
 
     def kolega_odwolaj(self, kid):
@@ -819,13 +824,14 @@ class Apex:
         adres, klucz = (u.get("dodatekUrl") or "").rstrip("/"), u.get("dodatekKlucz") or ""
         if not adres or not klucz:
             raise BladApex("Najpierw wpisz adres dodatku w domu i klucz ekranu.")
-        r = urllib.request.Request(adres + "/api/nav/apex-para", headers={"X-Klucz": klucz})
         try:
-            with urllib.request.urlopen(r, timeout=8) as f:
-                d = json.loads(f.read(65536))
-        except urllib.error.HTTPError as e:
-            raise BladApex({401: "Dodatek: zły klucz ekranu.", 404: "Dodatek za stary (potrzebny 1.7.7, HERE od 1.7.8)."}.get(e.code, "Dodatek: HTTP %d." % e.code))
-        except (urllib.error.URLError, OSError, ValueError):
+            kod, b = dodatek_http.zapytaj(adres, "/api/nav/apex-para", klucz, 8)
+            if kod != 200:
+                raise BladApex({401: "Dodatek: zły klucz ekranu.", 404: "Dodatek za stary (potrzebny 1.7.7, HERE od 1.7.8)."}.get(kod, "Dodatek: HTTP %d." % kod))
+            d = json.loads(b)
+        except dodatek_http.Niepotwierdzony:
+            raise BladApex(DODATEK_NIEPOTWIERDZONY)
+        except (OSError, ValueError):
             raise BladApex("Dodatek nie odpowiada pod adresem w domu.")
         with self.blokada_ust:
             return self._z_dodatku_zapisz(d)
@@ -887,12 +893,11 @@ class Apex:
         adres, klucz = (u.get("dodatekUrl") or "").rstrip("/"), u.get("dodatekKlucz") or ""
         if adres and klucz:
             try:
-                r = urllib.request.Request(adres + "/api/nav/apex-para", headers={"X-Klucz": klucz})
-                with urllib.request.urlopen(r, timeout=4) as f:
-                    z = json.loads(f.read(65536)).get("zuzycie") or {}
+                kod, b = dodatek_http.zapytaj(adres, "/api/nav/apex-para", klucz, 4)
+                z = (json.loads(b).get("zuzycie") or {}) if kod == 200 else {}
                 if z.get("month") == miesiac:
                     out["dodatek"] = {"tomtom": int(z.get("tomtom") or 0), "here": int(z.get("here") or 0)}
-            except (urllib.error.URLError, OSError, ValueError, AttributeError):
+            except (OSError, ValueError, AttributeError):
                 pass
         return out
 
@@ -1850,18 +1855,18 @@ class Apex:
         adres, klucz = (u.get("dodatekUrl") or "").rstrip("/"), u.get("dodatekKlucz") or ""
         if not adres or not klucz:
             return {"status": "DISABLED", "zrodlo": z, "komunikat": "adres albo klucz dodatku nie są ustawione (trasy online dla kolegów wyłączone)"}
-        r = urllib.request.Request(adres + "/api/nav/apex-para", headers={"X-Klucz": klucz})
         try:
-            with urllib.request.build_opener(_BezPrzekierowan).open(r, timeout=5) as f:
-                d = json.loads(f.read(65536))
-            if not isinstance(d, dict):
-                raise ValueError
-        except urllib.error.HTTPError as e:
-            if e.code == 401:
+            kod, b = dodatek_http.zapytaj(adres, "/api/nav/apex-para", klucz, 5)
+            if kod == 401:
                 return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "blad": "HTTP 401", "komunikat": "dodatek odpowiada, ale odrzuca klucz ekranu"}
-            return {"status": "ERROR", "zrodlo": z, "dostepna": True, "blad": "HTTP %d" % e.code,
-                    "komunikat": "dodatek odpowiada błędem HTTP %d%s" % (e.code, " (za stara wersja?)" if e.code == 404 else "")}
-        except (urllib.error.URLError, OSError):
+            if kod != 200:
+                return {"status": "ERROR", "zrodlo": z, "dostepna": True, "blad": "HTTP %d" % kod,
+                        "komunikat": "dodatek odpowiada błędem HTTP %d%s" % (kod, " (za stara wersja?)" if kod == 404 else "")}
+            if not isinstance(json.loads(b), dict):
+                raise ValueError
+        except dodatek_http.Niepotwierdzony:
+            return {"status": "ERROR", "zrodlo": z, "dostepna": True, "blad": "brak dowodu tożsamości", "komunikat": DODATEK_NIEPOTWIERDZONY}
+        except OSError:
             return {"status": "ERROR", "zrodlo": z, "dostepna": False, "blad": "brak odpowiedzi", "komunikat": "dodatek nie odpowiada pod adresem w domu"}
         except ValueError:
             return {"status": "DEGRADED", "zrodlo": z, "dostepna": True, "blad": "zła odpowiedź", "komunikat": "dodatek odpowiada, ale nie JSON-em"}
@@ -1979,7 +1984,7 @@ def otworz(katalog):
 # ---------------------------------------------------------------- HTTP
 
 CSP_STRONY = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-              "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'")
+              "connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'")
 
 
 def naglowki_bezp(h, strona=False):
