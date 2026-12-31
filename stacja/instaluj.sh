@@ -21,7 +21,7 @@ ENV=/etc/stacja/stacja.env
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq python3 python3-venv git curl ca-certificates openssl tzdata >/dev/null
+apt-get install -y -qq python3 python3-venv git curl ca-certificates tzdata >/dev/null
 
 id stacja >/dev/null 2>&1 || useradd --system --home "$DANE" --shell /usr/sbin/nologin stacja
 mkdir -p "$DANE" /etc/stacja

@@ -178,6 +178,8 @@ Karta w zakładce Stan (nad „Wersje APK ze Stacji”) pokazuje, jaką wersję 
 - Port **8993** (TLS, własny certyfikat w `/var/lib/stacja/apex/tls`, powstaje sam przy pierwszym starcie) obsługuje tylko `/api/nav/apex/*`.
 - `GET /api/nav/apex/tozsamosc?n=…` na 8990: dowód, że to ta Stacja, bez wysyłania klucza. Zasada działania: nagłówek `tozsamosc.py`.
 - 8990 bez zmian: strona i Apex do 1.0.39 działają jak dotąd. Apex od 1.0.40 nie wysyła klucza po zwykłym http, więc Stację wdraża się pierwszą.
+- Program `openssl` jest już w kontenerze (wymaga go pakiet ca-certificates), więc `instaluj.sh` się nie zmienia. Jego zmiana uruchamia instalację
+  od nowa i kasuje z `stacja.env` linie dopisane ręcznie (`STACJA_EKIPA_URL`).
 - `STACJA_PORT_TLS=0` wyłącza wejście. Sprawdzenie: `python3 tests/test_tozsamosc.py`.
 
 ## 1.9.0: „Planer” w ekranie Ekipa
