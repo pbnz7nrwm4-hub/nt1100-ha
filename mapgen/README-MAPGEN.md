@@ -28,7 +28,7 @@ w schemacie Apex 1.0.3), `tablet.py` (wysyłka przez adb), `porzadki.py` (histor
 `cmake -DCMAKE_BUILD_TYPE=Release -DNT_EKRAN=…/firmware/ekran …/firmware/android-natywny/rdzen && make nt-altbuild nt-trasa-json`.
 
 **Przed `send`** porównaj nową mapę z silnikiem tras (tylko czyta; kod 3 = WSTRZYMAJ, nie wysyłać):
-`python3 silnik-tras/par_tras.py --graph2 ~/apex-map-mac/budowy/<ID>/praca/offline-map --narzedzie …/nt-trasa-json --silnik http://<LXC 100>:8988 --wynik <katalog>`.
+`python3 silnik-tras/par_tras.py --graph2 ~/apex-map-mac/budowy/<ID>/praca/offline-map --narzedzie …/nt-trasa-json --silnik http://<LXC 100>:8989 --wynik <katalog>`.
 
 Jednorazowo na Macu: `brew install osmium-tool tippecanoe`; SDK Overture wymaga Pythona ≥ 3.11, więc osobno:
 `brew install python@3.12 && /opt/homebrew/bin/python3.12 -m venv ~/apex-map-mac/venv && ~/apex-map-mac/venv/bin/pip install overturemaps`

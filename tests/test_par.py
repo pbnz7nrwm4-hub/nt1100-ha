@@ -136,6 +136,14 @@ class OcenaMapy(unittest.TestCase):
         self.assertFalse(par_tras.ocena([self._para(None, 100, 100)])[0])
         self.assertFalse(par_tras.ocena([])[0])
 
+    def test_zly_adres_silnika_konczy_od_razu(self):
+        stare = par_tras.sys.argv
+        par_tras.sys.argv = ["par_tras.py", "--graph2", "/nie-ma", "--narzedzie", "x", "--silnik", "http://127.0.0.1:9"]
+        try:
+            self.assertEqual(par_tras.main(), 2)
+        finally:
+            par_tras.sys.argv = stare
+
     def test_polecenie_i_kod_wyjscia(self):
         """Narzędzie-atrapa: z --avoid-levels odmawia, więc całość kończy się kodem 3 i oceną w raporcie."""
         with tempfile.TemporaryDirectory() as d:
@@ -148,14 +156,15 @@ class OcenaMapy(unittest.TestCase):
                         'case "$*" in *"--avoid-levels 0,0,5,5"*) echo \'{"ok":false,"error":"brak trasy"}\'; exit 1;; esac\n'
                         'echo \'{"ok":true,"km":10,"min":10,"ms":1,"pts":[[50.1,18.9],[50.2,18.9]],"graph2":{}}\'\n')
             os.chmod(n, 0o755)
-            stare = par_tras.silnik, par_tras.przyciagnij, par_tras.sys.argv
+            stare = par_tras.silnik, par_tras.przyciagnij, par_tras.sys.argv, par_tras.silnik_dziala
+            par_tras.silnik_dziala = lambda url: None
             par_tras.silnik = lambda *a, **k: {"ok": True, "km": 10, "min": 10, "ms": 1, "pts": [[50.1, 18.9], [50.2, 18.9]], "manewry": []}
             par_tras.przyciagnij = lambda url, p, timeout=15: p
             par_tras.sys.argv = ["par_tras.py", "--graph2", d, "--narzedzie", n, "--ile", "3", "--wynik", d]
             try:
                 self.assertEqual(par_tras.main(), 3)
             finally:
-                par_tras.silnik, par_tras.przyciagnij, par_tras.sys.argv = stare
+                par_tras.silnik, par_tras.przyciagnij, par_tras.sys.argv, par_tras.silnik_dziala = stare
             with open(os.path.join(d, "test-par.md")) as f:
                 self.assertIn("Ocena mapy: WSTRZYMAJ", f.read())
 

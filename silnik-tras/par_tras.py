@@ -5,7 +5,7 @@ Pokazuje, gdzie oba liczenia dają inną trasę (długość, czas, przebieg) i i
 Tylko czyta: niczego nie zmienia w silniku ani w paczce.
 
 Użycie:
-  par_tras.py --core KATALOG_core --narzedzie ŚCIEŻKA/nt-trasa-json [--silnik http://127.0.0.1:8988]
+  par_tras.py --core KATALOG_core --narzedzie ŚCIEŻKA/nt-trasa-json [--silnik http://127.0.0.1:8989]
               [--ile 50] [--ziarno 1] [--wynik KATALOG]
   par_tras.py --graph2 KATALOG_offline-map --narzedzie … [--silnik …]     mapa GRAPH2 (mapgen 2), przed wysłaniem na tablet
 
@@ -83,6 +83,16 @@ def silnik(url, a, b, timeout=40):
             "pts": [[c[1], c[0]] for c in p["points"]["coordinates"]],
             "manewry": [{"opis": i.get("text", ""), "droga": i.get("street_name", ""), "znak": i.get("sign")}
                         for i in p.get("instructions", []) if i.get("sign") not in (0, 4, 5)]}
+
+
+def silnik_dziala(url, timeout=10):
+    """None, gdy pod adresem odpowiada GraphHopper, inaczej powód. 31.12: pod :8988 jest strona „Mapa tras” i test cicho pokazywał „brak”."""
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/health", timeout=timeout) as f:
+            t = f.read(200).decode("utf-8", "replace").strip()
+        return None if t == "OK" else "odpowiedź /health: %r" % t[:80]
+    except Exception as ex:  # noqa: BLE001
+        return str(ex)[:200]
 
 
 def przyciagnij(url, p, timeout=15):
@@ -200,7 +210,7 @@ def main():
     ap.add_argument("--core")
     ap.add_argument("--graph2", help="katalog offline-map mapy GRAPH2 (ma podkatalog core)")
     ap.add_argument("--narzedzie", required=True)
-    ap.add_argument("--silnik", default="http://127.0.0.1:8988")
+    ap.add_argument("--silnik", default="http://127.0.0.1:8989")
     ap.add_argument("--ile", type=int, default=50)
     ap.add_argument("--ziarno", type=int, default=1)
     ap.add_argument("--wynik", default=".")
@@ -208,6 +218,10 @@ def main():
     a = ap.parse_args()
     if not a.core and not a.graph2:
         ap.error("podaj --core albo --graph2")
+    powod = silnik_dziala(a.silnik)
+    if powod:
+        print("silnik tras %s nie odpowiada (GraphHopper w LXC 100 to port 8989): %s" % (a.silnik, powod), file=sys.stderr)
+        return 2
     a.core = a.core or os.path.join(a.graph2, "core")
     with open(os.path.join(a.core, "manifest.json")) as f:
         man = json.load(f)
