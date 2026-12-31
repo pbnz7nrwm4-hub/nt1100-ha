@@ -262,9 +262,9 @@ if(m.V!==undefined){dot(m.V,'#1971c2');lab(m.V,fmt(pts[m.V][3])+' km/h')}svg._p=
 let MLP=null,MSTY={};
 function loadVector(){if(MLP)return MLP;MLP=new Promise(res=>{try{const c=document.createElement('canvas');if(!(c.getContext('webgl2')||c.getContext('webgl')))return res(false)}catch(e){return res(false)}
 const add=(t,a)=>{const e=document.createElement(t);Object.assign(e,a);document.head.append(e);return e};
-add('link',{rel:'stylesheet',href:'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.6.0/maplibre-gl.min.css'});
-const s=add('script',{src:'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.6.0/maplibre-gl.min.js'});s.onerror=()=>res(false);
-s.onload=()=>{const p=add('script',{src:'https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js'});p.onload=()=>res(!!(window.L&&L.maplibreGL));p.onerror=()=>res(false)};setTimeout(()=>res(false),9000)});return MLP}
+add('link',{rel:'stylesheet',href:'bib/maplibre-gl.css?v=5.24.1'});
+const s=add('script',{src:'bib/maplibre-gl.js?v=5.24.1'});s.onerror=()=>res(false);
+s.onload=()=>{const p=add('script',{src:'bib/leaflet-maplibre-gl.js?v=0.1.4'});p.onload=()=>res(!!(window.L&&L.maplibreGL));p.onerror=()=>res(false)};setTimeout(()=>res(false),9000)});return MLP}
 function lightTheme(){const t=document.documentElement.dataset.theme;return t==='light'||(t==='auto'&&matchMedia('(prefers-color-scheme: light)').matches)}
 async function mapStyle(){const light=lightTheme(),k=light?'l':'d';if(MSTY[k])return MSTY[k];
 const base=location.href.replace(/[?#].*$/,'').replace(/[^/]*$/,'');const s=await (await fetch(light?'mapa-jasna.json':'mapa-ciemna.json')).json();
@@ -275,8 +275,8 @@ s.glyphs=base+'fonty/{fontstack}/{range}.pbf';return MSTY[k]=s}
 async function baseLayer(map,onErr){if(await loadVector()){try{const st=await mapStyle();return L.maplibreGL({style:st}).addTo(map)}catch(e){}}
 const tl=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);if(onErr)tl.once('tileerror',onErr);return tl}
 function loadLeaflet(){if(LEAF)return LEAF;LEAF=new Promise(res=>{if(window.L)return res(true);let done=false,left=2;const cssOk=()=>{const d=document.createElement('div');d.className='leaflet-pane';document.body.append(d);const ok=getComputedStyle(d).position==='absolute';d.remove();return ok};const fin=v=>{if(!done){done=true;res(v&&!!window.L&&cssOk())}};const one=()=>{if(--left===0)fin(true)};
-const c=document.createElement('link');c.rel='stylesheet';c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';c.onload=one;c.onerror=()=>fin(false);document.head.append(c);
-const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=one;s.onerror=()=>fin(false);document.head.append(s);setTimeout(()=>fin(false),6000)});return LEAF}
+const c=document.createElement('link');c.rel='stylesheet';c.href='bib/leaflet.css?v=1.9.4';c.onload=one;c.onerror=()=>fin(false);document.head.append(c);
+const s=document.createElement('script');s.src='bib/leaflet.js?v=1.9.4';s.onload=one;s.onerror=()=>fin(false);document.head.append(s);setTimeout(()=>fin(false),6000)});return LEAF}
 /* 1.5.26: indeksy punktów do rysowania bez „gwiazdy” z dryfu GPS na postoju: przy prędkości poniżej 5 km/h
    pozycja stoi w miejscu, a skoki szybsze niż 250 km/h (błąd pozycji) są pomijane. Liczby jazdy się nie zmieniają. */
 function drawIdx(pts){const out=[];let lk=-1,still=false;for(let i=0;i<pts.length;i++){const p=pts[i];if(lk<0){out.push(i);lk=i;continue}const q=pts[lk];

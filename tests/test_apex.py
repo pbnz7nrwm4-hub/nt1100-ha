@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "stacja"))
 import apex  # noqa: E402
+import dodatek_zastepczy  # noqa: E402
 
 # osobna kopia modułu stacja (własny katalog), żeby nie kolidować z innymi testami, które ustawiają środowisko przy imporcie
 _T = tempfile.mkdtemp(prefix="apex-test-")
@@ -358,7 +359,9 @@ class Apex(unittest.TestCase):
             self.assertNotIn("klucz123", json.dumps(st))
             self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["dodatekKlucz"], "klucz123")
             # 1.4.4: Stacja pobiera z dodatku adres spoza domu i TomTom (bez przeklejania)
-            self.js("POST", "/api/apex/ustawienia", {"dodatekUrl": adres}, G)
+            dod = dodatek_zastepczy.uruchom(Obca, "klucz123")
+            self.addCleanup(dod.shutdown)
+            self.js("POST", "/api/apex/ustawienia", {"dodatekUrl": "http://127.0.0.1:%d" % dod.server_port}, G)
             s_, z = self.js("POST", "/api/apex/z-dodatku", {}, G)
             self.assertEqual((s_, z.get("dodatek_url_zew"), z.get("tomtom")), (200, "https://dodatek.example", True))
             self.assertEqual(self.js("GET", "/api/apex/sekrety", naglowki=G)[1]["tomtomKey"], "tt-z-dodatku")
@@ -374,6 +377,7 @@ class Apex(unittest.TestCase):
             k = self.js("GET", "/api/apex/uslugi", naglowki=G)[1]["korki"]
             self.assertEqual(k["app"], {"TOMTOM.INCIDENTS": 12, "HERE.ROUTING": 4})
             self.assertEqual(k["dodatek"], {"tomtom": 7, "here": 3})
+            self.assertEqual(dod.jawne, [])      # N-03: klucz ekranu ani razu nie poszedł po zwykłym http
             self.assertEqual(self.js("POST", "/api/apex/ustawienia", {"hereKey": "a b"}, G)[0], 400)
             self.assertEqual(self.js("POST", "/api/apex/z-dodatku", {})[0] in (401, 403), True)
             # adresy poza domem do QR: tylko https bez ścieżki, widoczne w stanie
@@ -567,8 +571,8 @@ class Apex(unittest.TestCase):
                     odwolane.append(c["id"])
                 b = b'{"ok": true}'
                 h.send_response(200); h.send_header("Content-Length", str(len(b))); h.end_headers(); h.wfile.write(b)
-        dod = ThreadingHTTPServer(("127.0.0.1", 0), Dodatek)
-        threading.Thread(target=dod.serve_forever, daemon=True).start()
+        dod = dodatek_zastepczy.uruchom(Dodatek, "klucz-ekranu-test")
+        self.addCleanup(lambda: self.assertEqual(dod.jawne, []))
         self.addCleanup(dod.shutdown)
         self.js("POST", "/api/apex/ustawienia", {"dodatekUrl": "http://127.0.0.1:%d" % dod.server_port}, G)
         # wymiana kodu w aplikacji: raz, z dowolnym zapisem kodu (małe litery, bez myślnika)
@@ -844,8 +848,7 @@ class KluczeTrasKolegow(unittest.TestCase):
                 (zar.__setitem__(c["id"], c["hash"]) if h.path.endswith("dodaj") else odw.append(c["id"]))
                 b = b"{}"
                 h.send_response(200); h.send_header("Content-Length", "2"); h.end_headers(); h.wfile.write(b)
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        srv = dodatek_zastepczy.uruchom(H, "kl")
         self.addCleanup(srv.shutdown)
         return srv, zar, odw
 

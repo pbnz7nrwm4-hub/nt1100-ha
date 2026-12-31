@@ -16,10 +16,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import tozsamosc  # szyfrowane wejście dla Apex w sieci domowej (SEC-02)
 import apex  # serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu, mapy, koledzy)
 
-WERSJA = "1.9.1"
+WERSJA = "1.9.2"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 AKT_JEDNOSTKA = os.environ.get("STACJA_AKT_JEDNOSTKA", "/etc/systemd/system/stacja-aktualizacja.path")
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
+BIBLIOTEKI = {"maplibre-gl.css": "text/css; charset=utf-8", "maplibre-gl-csp.js": "application/javascript; charset=utf-8",
+              "maplibre-gl-csp-worker.js": "application/javascript; charset=utf-8", "pmtiles.js": "application/javascript; charset=utf-8"}
 
 
 def aktualizacja():
@@ -75,7 +77,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", typ)
         self.send_header("Content-Length", str(len(tresc)))
         self.send_header("Cache-Control", "no-store")
-        apex.naglowki_bezp(self, strona=typ.startswith("text/html") and not getattr(self, "_bez_csp", False))
+        apex.naglowki_bezp(self, strona=typ.startswith("text/html"))
         self.end_headers()
         self.wfile.write(tresc)
 
@@ -102,6 +104,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/qrcode.js":   # biblioteka kodów QR (MIT, qrcode-generator 1.4.4), bez zależności od internetu
             with open(os.path.join(WWW, "qrcode.js"), "rb") as f:
                 return self.wyslij(200, f.read(), "application/javascript; charset=utf-8")
+        if path.startswith("/bib/") and path[5:] in BIBLIOTEKI:   # biblioteki podglądu mapy leżą na Stacji (N-04), nie w obcej sieci
+            with open(os.path.join(WWW, "bib", path[5:]), "rb") as f:
+                return self.wyslij(200, f.read(), BIBLIOTEKI[path[5:]])
         if path in ("/", "/index.html"):   # 1.5.0: dawna strona Tab5 zniknęła, strona główna to Apex
             self.send_response(302)
             self.send_header("Location", "/apex")
@@ -112,7 +117,6 @@ class H(BaseHTTPRequestHandler):
             with open(os.path.join(WWW, "apex.html"), "rb") as f:
                 return self.wyslij(200, f.read(), "text/html; charset=utf-8")
         if path == "/apex/podglad":   # podgląd mapy Apex w przeglądarce (kafle z paczki na Stacji)
-            self._bez_csp = True      # podgląd ładuje bibliotekę mapy z sieci (unpkg); panel /apex nie ładuje niczego z zewnątrz
             with open(os.path.join(WWW, "podglad.html"), "rb") as f:
                 return self.wyslij(200, f.read(), "text/html; charset=utf-8")
         if path == "/api/stan":

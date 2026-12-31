@@ -173,6 +173,15 @@ Karta w zakładce Stan (nad „Wersje APK ze Stacji”) pokazuje, jaką wersję 
 - `GET /api/apex/aplikacja-kolegow`, `POST /api/apex/aplikacja-opublikuj {versionCode, sha256, potwierdz: true}` (oba za PIN-em).
 - Wymaga panelu Maca z 28.12.2026 lub nowszego. Testy: `tests/test_stacja_aplikacja.py`, cała droga: `lokalne-ai/studio/bin/test_apex_aplikacja.py`.
 
+## 1.9.2: klucz dodatku tylko po szyfrowanym połączeniu (audyt N-03, N-04)
+
+- Stacja pyta dodatek o dowód tożsamości i łączy się po TLS, zanim wyśle klucz ekranu (`dodatek_http.py`). Dotyczy pobierania ustawień z dodatku,
+  liczników korków, diagnostyki i kluczy kolegów. Obce urządzenie pod tym adresem klucza nie dostanie.
+- Wymaga dodatku 1.8.9 lub nowszego i klucza ekranu z co najmniej 12 znakami. Bez tego Stacja mówi wprost, co zrobić, i nic nie wysyła.
+  Adres `https://` działa jak dotąd. Nic nie ustawiasz.
+- Podgląd mapy ma biblioteki na Stacji (`www/bib`, MapLibre 5.24.1) i tę samą ochronę strony (CSP) co `/apex`; działa bez internetu.
+- Testy: `tests/test_dodatek_http.py`, `tests/test_tozsamosc.py`, `tests/test_biblioteki_map.py`.
+
 ## 1.9.1: szyfrowane wejście dla Apex w sieci domowej (SEC-02)
 
 - Port **8993** (TLS, własny certyfikat w `/var/lib/stacja/apex/tls`, powstaje sam przy pierwszym starcie) obsługuje tylko `/api/nav/apex/*`.
