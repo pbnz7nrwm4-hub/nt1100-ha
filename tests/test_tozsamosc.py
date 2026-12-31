@@ -21,12 +21,17 @@ from http.server import ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _T = tempfile.mkdtemp(prefix="tozsamosc-")
+_przed = os.environ.get("STACJA_KATALOG")
 os.environ["STACJA_KATALOG"] = os.path.join(_T, "st")
 os.makedirs(os.environ["STACJA_KATALOG"], exist_ok=True)
 sys.path.insert(0, os.path.join(HERE, "..", "stacja"))
 _spec = importlib.util.spec_from_file_location("stacja_t", os.path.join(HERE, "..", "stacja", "stacja.py"))
 S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
+if _przed is None:      # inne testy w tym samym procesie mają własny katalog
+    del os.environ["STACJA_KATALOG"]
+else:
+    os.environ["STACJA_KATALOG"] = _przed
 T = S.tozsamosc
 KLUCZ = "klucz-testowy-stacji-123"
 N = "0123456789abcdef" * 2
