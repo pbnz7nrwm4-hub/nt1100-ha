@@ -9,7 +9,7 @@ PROFILE_ENVELOPES={
 }
 LIMITS=set(PROFILE_ENVELOPES['motorcar'])|{'minweight'}
 OTHER={'hgv','goods','bus','psv','coach','tourist_bus','emergency','agricultural','bicycle','foot','moped','mofa','hazmat','horse','trailer','caravan','motorhome','taxi'}
-META={'signed','source'}
+META={'signed','source','note','description','except'}   # words about the limit; except = whom it does not bind, the base limit is still checked
 
 def number(raw,key):
     s=raw.strip().lower()
@@ -28,7 +28,7 @@ PUBLIC_ROADS={h+x for h in ('motorway','trunk','primary','secondary','tertiary')
 
 def enough(raw,base,prof):
     v=raw.strip()
-    if v in ('','none','default'):return True
+    if v in ('','none','no','default'):return True
     n=number(v,base);return n is not None and n>=PROFILE_ENVELOPES[prof].get(base,Decimal('Infinity'))
 
 def every_value_enough(raw,base,ss,prof):
@@ -87,8 +87,8 @@ def physical(tags,prof,direction):
             state='PASS';reason='PUBLIC_TRANSPORT_EXCEPTION_IGNORED_KEEP_BASE_LIMIT'
         elif every_value_enough(raw,base,ss,prof):
             state='PASS';reason='EVERY_VALUE_WITHIN_LAB_ENVELOPE'
-        elif not ss-SCOPE_WORDS and (raw in NO_POSTED_VALUE and base!='minweight' or raw=='below_default' and base=='maxheight') and tags.get('highway') in PUBLIC_ROADS:
-            # OF13: below_default = a public road under a bridge lower than 4 m without a sign; 34 such roads, a motorway among them. A low one has a sign.
+        elif not ss-SCOPE_WORDS and (raw in NO_POSTED_VALUE and base!='minweight' or raw=='below_default' and base=='maxheight') and tags.get('highway') in PUBLIC_ROADS and tags.get('tunnel')!='building_passage':
+            # OF13: below_default = a public road under a bridge lower than 4 m without a sign; 34 such roads, a motorway among them. A low one has a sign; a gateway through a house does not, so it stays closed.
             state='PASS';reason='NO_POSTED_LIMIT_ON_PUBLIC_ROAD'
         elif key=='maxwidth:lanes':
             state,reason=width_lanes(tags,prof,direction,raw)

@@ -68,6 +68,10 @@ class Dostep(unittest.TestCase):
         ('wszystkie pasy za wąskie dla auta', {'highway': 'tertiary', 'oneway': 'yes', 'lanes': '2', 'maxwidth:lanes': '2|2'}, [2, 0]),
         ('A4 pod wiaduktem bez znaku', {'highway': 'motorway', 'oneway': 'yes', 'maxheight': 'below_default'}, [3, 0]),
         ('to samo na podjeździe: dalej zamknięte', {'highway': 'service', 'maxheight': 'below_default'}, [0, 0]),
+        ('brama w kamienicy bez znaku: dalej zamknięte', {'highway': 'residential', 'tunnel': 'building_passage', 'maxheight': 'below_default'}, [0, 0]),
+        ('dopisek do limitu', {'highway': 'tertiary', 'maxweight': '8', 'maxweight:note': 'Nie dotyczy dojazdu do posesji'}, [3, 3]),
+        ('nie dotyczy autobusów', {'highway': 'secondary', 'maxweight': '3.5', 'maxweight:except': 'psv'}, [3, 3]),
+        ('nie dotyczy MPK', {'highway': 'primary', 'maxweight': '3.5', 'maxweight:conditional': 'no @ "MPK"'}, [3, 3]),
         ('Karkonoska: wyjątki od zakazu ciężarówek', {'highway': 'primary', 'oneway': 'yes', 'maxweight': '18', 'maxweight:conditional':
             'none @ (04:00-06:00,09:00-13:00,19:00-22:00); none @ permit; none @ marked'}, [3, 0]),
         ('nośność w godzinach', {'highway': 'secondary', 'maxweight:conditional': '25@ (12:00-18:00;21:00-8:00)'}, [3, 3]),
