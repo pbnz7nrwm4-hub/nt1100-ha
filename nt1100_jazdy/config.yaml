@@ -1,5 +1,5 @@
 name: NT1100 Jazdy
-version: "1.8.8"
+version: "1.8.9"
 slug: nt1100_jazdy
 description: Jazdy ze skrzynki telemetrycznej Hondy NT1100 - strona jazd, urzadzenie NT1100 przez MQTT, pogoda, serwis i powiadomienia
 arch:
@@ -22,8 +22,10 @@ map:
     read_only: false
 ports:
   8098/tcp: 8098
+  18098/tcp: 18098
 ports_description:
   8098/tcp: Odbior jazd ze skrzynki (tylko z kluczem)
+  18098/tcp: Szyfrowane polaczenie Apex w sieci domowej (nie zmieniaj numeru)
 options:
   powiadomienie: ""
   telegram_chat: ""
