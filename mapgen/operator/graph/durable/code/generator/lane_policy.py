@@ -42,6 +42,21 @@ def explicit_cycle_partition(tags,key,direction,ow,modes):
     return len(bike)==len(modes) and all((v=='CLOSED')==(b=='designated') for v,b in zip(modes,bike)) and any(v=='PASS' for v in modes) and not any('conditional' in k.split(':') for k in tags)
 
 def lane_access(tags,profile,direction):
+    """OF13 (31.12.2026): a bus lane does not close the street. When the strict projection cannot line up lanes and arrows, one lane that is
+    open to this vehicle in the most specific list is enough. The route engine of the add-on does not read lane access at all."""
+    state,rows=strict_lane_access(tags,profile,direction)
+    if state!='UNKNOWN':return state,rows
+    ow,_=one_way(tags,profile);sign=1 if direction=='forward' else -1
+    if ow is None or any('lanes' in k.split(':') and ('conditional' in k.split(':') and k.split(':')[0] in SCOPES or k.startswith('oneway')) for k in tags):return state,rows
+    for scope in (profile,'motor_vehicle','vehicle','access'):
+        key=next((k for k in (scope+':lanes:'+direction,scope+':lanes') if k in tags),None)
+        if key is None or key.endswith(':lanes') and ow==-sign:continue
+        base=tags.get(scope+':'+direction,tags.get(scope,'yes'))
+        if any((v.strip() or base) in ALLOW for v in tags[key].split('|')):return 'PASS',[(key,tags[key],'ONE_OPEN_LANE')]
+        return state,rows
+    return state,rows
+
+def strict_lane_access(tags,profile,direction):
     if balanced_cycle_lanes(tags,profile):return 'PASS',[('access:lanes',tags['access:lanes'],'A01_TWO_MOTOR_LANES_BIDIRECTIONAL_CYCLE_ONLY_OUTSIDE')]
     relevant=[]; ow,_=one_way(tags,profile); sign=1 if direction=='forward' else -1
     rows=[]

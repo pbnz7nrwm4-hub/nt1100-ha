@@ -22,6 +22,27 @@ def number(raw,key):
     if mass:return n/1000 if u=='kg' else n if u in (None,'t') else None
     return n/100 if u=='cm' else n if u in (None,'m') else None
 
+NO_POSTED_VALUE={'unsigned','no_sign','no_indications'}
+SCOPE_WORDS={'physical','legal','motorcar','motorcycle','motor_vehicle','vehicle','forward','backward'}
+PUBLIC_ROADS={h+x for h in ('motorway','trunk','primary','secondary','tertiary') for x in ('','_link')}|{'unclassified','residential','living_street'}
+
+def enough(raw,base,prof):
+    v=raw.strip()
+    if v in ('','none','default'):return True
+    n=number(v,base);return n is not None and n>=PROFILE_ENVELOPES[prof].get(base,Decimal('Infinity'))
+
+def every_value_enough(raw,base,ss,prof):
+    """OF13: a limit per lane or per hour does not matter when each of its values lets this vehicle through:
+    a lorry ban with exceptions, 3.8|3.3 m of height. One value below the envelope keeps it unknown."""
+    if base=='minweight' or ss-SCOPE_WORDS-{'conditional','lanes'} or not ss&{'conditional','lanes'}:return False
+    if 'conditional' in ss:
+        clauses=re.split(r';(?![^(]*\))',raw)
+        if not all('@' in c for c in clauses if c.strip()):return False
+        values=[c.split('@',1)[0] for c in clauses if c.strip()]
+    else:values=[raw]
+    if 'lanes' in ss:values=[x for v in values for x in v.split('|')]
+    return bool(values) and all(enough(v,base,prof) for v in values)
+
 def width_lanes(tags,prof,direction,raw):
     """Ordinary legal width restriction on a single known one-way carriageway.
     No cross-scope lane intersection is inferred; physical restrictions still apply.
@@ -64,6 +85,11 @@ def physical(tags,prof,direction):
             state='PASS';reason='DELIVERY_EXCEPTION_IGNORED_KEEP_BASE_LIMIT'
         elif key=='maxweight:conditional' and raw.strip().casefold()=='nie dotyczy komunikacji miejskiej' and number(tags.get(base,''),base) is not None:
             state='PASS';reason='PUBLIC_TRANSPORT_EXCEPTION_IGNORED_KEEP_BASE_LIMIT'
+        elif every_value_enough(raw,base,ss,prof):
+            state='PASS';reason='EVERY_VALUE_WITHIN_LAB_ENVELOPE'
+        elif not ss-SCOPE_WORDS and (raw in NO_POSTED_VALUE and base!='minweight' or raw=='below_default' and base=='maxheight') and tags.get('highway') in PUBLIC_ROADS:
+            # OF13: below_default = a public road under a bridge lower than 4 m without a sign; 34 such roads, a motorway among them. A low one has a sign.
+            state='PASS';reason='NO_POSTED_LIMIT_ON_PUBLIC_ROAD'
         elif key=='maxwidth:lanes':
             state,reason=width_lanes(tags,prof,direction,raw)
         elif base=='maxheight' and raw=='below_default' and not ss-{'legal'} and number(tags.get('maxheight:physical',''),base) is not None:

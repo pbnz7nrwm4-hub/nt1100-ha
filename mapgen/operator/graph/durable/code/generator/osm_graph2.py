@@ -239,7 +239,9 @@ class Compiler:
             raw,key=directional_value(t,prof,direction);ow,owkey=one_way(t,prof)
             static=next(x for x in p['evidence'] if x['profile']==prof and x['direction']==direction)
             # Compute base class/access without directional overrides by making oneway=no for this profile.
-            tmp=dict(t);tmp['oneway:'+prof]='no';a=policy(tmp,mpf=True)[direction];base_a=2 if a['destination_mask']&bit else 1 if a['access_mask']&bit else 0
+            # OF13 (31.12.2026): the limits were judged above on the real direction (limit=='PASS'); with oneway=no a limit per lane
+            # (maxwidth:lanes) became unknown and closed the whole road, among them the A4 at Gliwice and Wrocław.
+            tmp={k:v for k,v in t.items() if k.split(':')[0] not in LIMITS};tmp['oneway:'+prof]='no';a=policy(tmp,mpf=True)[direction];base_a=2 if a['destination_mask']&bit else 1 if a['access_mask']&bit else 0
             base_d=ow is not None and (ow==0 or ow==sign)
             base=base_a if base_d else 0
             if lane=='DESTINATION' and base:base=2

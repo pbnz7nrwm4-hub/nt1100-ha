@@ -44,3 +44,10 @@ dowodów regionalnych), prg/prg-lines.geojsonseq.gz (zasób), START-HERE.md i CH
 - `patch_prep_vector_znaki.py`: podwójny STOP i przejazd = jeden znak; `eref` = numer trasy europejskiej.
 - `legacy/apex-build-prg.sh` + `legacy/kafle_punkty.py`: punkty (miejscowości, stacje, światła, znaki) nie są rozrzedzane, drzewa w osobnym
   przebiegu z15 i `tile-join`. Przyczyna: tippecanoe rozrzedza punkty z własnym minzoom także na największym zoomie.
+
+## Zmiana 31.12 wieczorem (OF13, zlecenie Adriana „to zrób of 13”; testy/test_nawierzchnia.py, klasa Dostep)
+- `osm_graph2.py`: `maxwidth:lanes` zamykał całą drogę w obu kierunkach mimo wyniku PASS (45 dróg, w tym A4 w Gliwicach i Wrocławiu); ograniczenia ocenia się raz, na prawdziwym kierunku.
+- `physical_policy.py`: ograniczenie na pas albo w godzinach nie zamyka drogi, gdy każda jego wartość przepuszcza ten pojazd; `maxheight=below_default` bez znaku na drodze publicznej przepuszcza.
+- `lane_policy.py`: buspas nie zamyka ulicy, gdy jest choć jeden pas otwarty dla pojazdu.
+- `access_policy.py`: `oneway=alternating` (ruch wahadłowy) = oba kierunki.
+Bez zmian: bramy i szlabany bez opisu dostępu, zakazy wjazdu, `oneway=reversible`, `CONDITIONAL_CONFLICT`.

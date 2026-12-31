@@ -45,7 +45,7 @@ def directional_value(tags,profile,direction):
 def one_way(tags,profile):
     for k in ('oneway:'+profile,'oneway:motor_vehicle','oneway:vehicle','oneway'):
         if k in tags:
-            v=tags[k];return (1 if v in YES else -1 if v=='-1' else 0 if v in NO else None),k
+            v=tags[k];return (1 if v in YES else -1 if v=='-1' else 0 if v in NO or v=='alternating' else None),k   # alternating = both ways in turn (lights, a narrow bridge)
     return (1 if tags.get('highway') in ('motorway','motorway_link') or tags.get('junction') in ('roundabout','circular') else 0),'class_default'
 
 def policy(tags,mpf=False):
