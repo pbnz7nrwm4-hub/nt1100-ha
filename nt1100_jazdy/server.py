@@ -33,16 +33,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import navapi  # noqa: E402
+import tozsamosc  # noqa: E402
 
 # 1.5.44: the number comes from the add-on build (BUILD_VERSION from config.yaml), so the page footer
 # never shows a stale version again; the literal is only a fallback for tests and local runs.
-VERSION = os.environ.get("NT1100_VERSION") or "1.8.8"
+VERSION = os.environ.get("NT1100_VERSION") or "1.8.9"
 SHARE = os.environ.get("NT_SHARE", "/share/nt1100")
 DATA = os.environ.get("NT_DATA", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.environ.get("NT_WWW", os.path.join(HERE, "www"))
 INGRESS_PORT = int(os.environ.get("NT_INGRESS_PORT", "8099"))
 INGEST_PORT = int(os.environ.get("NT_INGEST_PORT", "8098"))
+TLS_PORT = int(os.environ.get("NT_TLS_PORT", "18098"))      # szyfrowane wejście dla Apex (SEC-02); w config.yaml ten sam numer na zewnątrz
 # Only Home Assistant's ingress proxy may open the page (no login otherwise).
 INGRESS_PEERS = set(os.environ.get("NT_INGRESS_PEERS", "172.30.32.2").split(","))
 SUPERVISOR = os.environ.get("NT_SUPERVISOR", "http://supervisor")
@@ -1681,6 +1683,8 @@ class Ingest(Base):
 
     def do_GET(self):
         path, q = self.query()
+        if path == tozsamosc.SCIEZKA:      # 1.8.9 (SEC-02): bez klucza; Apex sprawdza, czy to na pewno ten dodatek
+            return self.send(*tozsamosc.odpowiedz(self.headers, q.get("n"), navapi.skroty_kluczy))
         if navapi.route_v2_device(self, "GET", path, q):
             return
         if navapi.screen_get(self, path, q):
@@ -2143,6 +2147,7 @@ def main():
     navapi.init(sys.modules[__name__])
     serve(INGRESS_PORT, Page)
     serve(INGEST_PORT, Ingest)
+    tozsamosc.uruchom(Ingest, os.path.join(DATA, "tls"), TLS_PORT)      # to samo wejście co 8098, tylko szyfrowane
     log("NT1100 Jazdy %s: %d jazd w %s; strona przez panel HA, odbior jazd na porcie %d" %
         (VERSION, len(ride_numbers()), RIDES, INGEST_PORT))
     threading.Thread(target=mqtt_loop, daemon=True).start()

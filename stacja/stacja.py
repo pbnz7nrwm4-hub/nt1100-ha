@@ -13,9 +13,10 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import tozsamosc  # szyfrowane wejście dla Apex w sieci domowej (SEC-02)
 import apex  # serwer aplikacji Apex (APK, konfiguracja, dziennik z tabletu, mapy, koledzy)
 
-WERSJA = "1.9.0"
+WERSJA = "1.9.1"
 KAT = os.path.expanduser(os.environ.get("STACJA_KATALOG", "/var/lib/stacja"))
 AKT_JEDNOSTKA = os.environ.get("STACJA_AKT_JEDNOSTKA", "/etc/systemd/system/stacja-aktualizacja.path")
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
@@ -136,6 +137,21 @@ class H(BaseHTTPRequestHandler):
         return self.wyslij(404, {"blad": "nie ma"})
 
 
+class HTls(H):
+    """1.9.1: wejście TLS tylko dla aplikacji Apex; strona operatora zostaje pod dotychczasowym adresem."""
+
+    def _get(self):
+        if not self._apka("GET"):
+            self.wyslij(404, {"blad": "nie ma"})
+
+    def _post(self):
+        if not self._apka("POST"):
+            self.wyslij(404, {"blad": "nie ma"})
+
+    def _apka(self, metoda):
+        return self.path.startswith("/api/nav/apex/") and apex.obsluz(self, metoda)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port-www", type=int, default=int(os.environ.get("STACJA_PORT_WWW", "8990")))
@@ -148,6 +164,10 @@ def main():
         apex.uruchom_mapy()     # 1.4.9: osobny serwer tylko do map dla kolegów (127.0.0.1:8992, wystawia go Funnel)
     except OSError as e:
         print("Serwer map dla kolegów nie wystartował: %s" % e, flush=True)
+    # 8990 strona, 8991 Caddy, 8992 mapy dla kolegów; STACJA_PORT_TLS=0 wyłącza (Apex od 1.0.40 nie połączy się wtedy adresem http)
+    port_tls = int(os.environ.get("STACJA_PORT_TLS", "8993"))
+    if port_tls:
+        tozsamosc.uruchom(HTls, os.path.join(KAT, "apex", "tls"), port_tls)
     if os.environ.get("STACJA_PETLA", "1") == "1":
         threading.Thread(target=apex.A.petla_mapy, daemon=True).start()        # 1.4.7: nowsza mapa z katalogu sama trafia na Stację
         threading.Thread(target=apex.A.petla_kolegow, daemon=True).start()     # 1.4.16: ponawianie odwołań kluczy do tras w dodatku

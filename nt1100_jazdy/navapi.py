@@ -1774,6 +1774,15 @@ def screen_authorized(h, q):
     return any(hmac.compare_digest(g.encode(), k.encode()) for g in got for k in keys)
 
 
+def skroty_kluczy():
+    """SHA-256 kluczy, które przyjmuje ekran i Apex (tozsamosc.py): klucz ekranu, klucz skrzynki, dopóki wolno, i klucze kolegów.
+    Krótkiego klucza wpisanego ręcznie nie ma na liście: z dowodu dałoby się go odgadnąć próbami."""
+    import hashlib
+    keys = [SRV.screen_key()] + ([] if SRV.settings().get("screen_key_only") else [SRV.key()])
+    return [hashlib.sha256(k.encode()).hexdigest() for k in keys if len(k) >= 12] + \
+        [k["hash"] for k in kolegi_czytaj() if not k.get("odwolany") and isinstance(k.get("hash"), str)]
+
+
 def note_screen(h, q):
     lat, lon = SRV.num(q.get("lat")), SRV.num(q.get("lon"))
     extra = {}

@@ -1,3 +1,10 @@
+## Zmiany w 1.8.9 – szyfrowane połączenie z Apex w domu
+
+- Apex od 1.0.40 łączy się z dodatkiem w domowym Wi-Fi po szyfrowanym połączeniu i sprawdza najpierw, czy to na pewno Twój dodatek.
+  W obcej sieci nie wyśle już klucza do przypadkowego urządzenia. Nic nie ustawiasz.
+- Dochodzi port 18098. Zostaw ten numer bez zmian. Port 8098 działa jak dotąd (skrzynka i starsze wersje Apex).
+- Kolejność: najpierw ta wersja dodatku, potem Apex 1.0.40. Bez niej Apex połączy się z dodatkiem tylko adresem z internetu (https).
+
 ## Zmiany w 1.8.8 – poprawka skrzynki
 
 - W dodatku jest skrzynka 1.5.1. Wersji 1.5.0 kończyła się pamięć i skrzynka traciła Wi-Fi oraz Bluetooth.

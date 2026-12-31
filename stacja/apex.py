@@ -33,6 +33,8 @@ import urllib.request
 import zipfile
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import tozsamosc
+
 PAKIET = "pl.nt1100"
 MAX_APK = 300 << 20
 MAX_LOG = 5 << 20
@@ -2223,6 +2225,8 @@ def blad_wewnetrzny(h, e):
 
 def _app(h, metoda, path, q):
     k = A.klucz_app()
+    if metoda == "GET" and path == tozsamosc.SCIEZKA:      # 1.9.1 (SEC-02): bez klucza; Apex sprawdza, czy to na pewno ta Stacja
+        return _json(h, *tozsamosc.odpowiedz(h.headers, (q.get("n") or [""])[0], lambda: [tozsamosc.skrot(k)] if k else []))
     podany = h.headers.get("X-Klucz") or ""
     if not k or not hmac.compare_digest(podany.encode(), k.encode()):
         return _json(h, 401, {"blad": "zły albo brak klucza"})

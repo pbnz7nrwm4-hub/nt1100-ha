@@ -29,4 +29,4 @@ jobs:
           node tests/test_library_ui.cjs
       - name: Stacja (serwer aplikacji Apex)
         run: |
-          for t in tests/test_stacja_17.py tests/test_apex.py tests/test_stacja_wyglad.py tests/test_stacja_aktualizacja.py tests/test_apex_paczka.py; do python3 $t; done
+          for t in tests/test_tozsamosc.py tests/test_stacja_17.py tests/test_apex.py tests/test_stacja_wyglad.py tests/test_stacja_aktualizacja.py tests/test_apex_paczka.py; do python3 $t; done
