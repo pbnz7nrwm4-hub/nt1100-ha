@@ -89,6 +89,15 @@ class Dostep(unittest.TestCase):
         ('zakaz wjazdu', {'highway': 'secondary', 'access': 'no', 'maxwidth:lanes': '2|none', 'lanes': '2', 'oneway': 'yes'}, [0, 0]),
     ]
 
+    def test_niepelny_zakaz_skretu_nie_zamyka_drogi_ktora_biegnie_dalej(self):
+        # Murckowska w Katowicach (DK86), relacja 9637955 „Na czas przebudowy”: zakaz w lewo bez „from”, a w tym miejscu nie ma skrzyżowania
+        for kod, reszta in (('code', []), ('durable/code', [os.path.join(GRAF, 'durable')])):
+            r = subprocess.run([sys.executable, '-B', '-c', PROBA_ZAKAZ, os.path.join(GRAF, kod)] + reszta, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            w = json.loads(r.stdout)
+            self.assertIn('plain continuation', str(w[0]), kod)
+            self.assertEqual(w[1:], [2, 1, 1, 1], kod)   # skrzyżowanie, środek drugiej drogi, pełny zakaz i nakaz: bez zmian
+
     def test_opis_pasow_i_ograniczen_nie_zamyka_drogi(self):
         for kod, reszta in (('code', []), ('durable/code', [os.path.join(GRAF, 'durable')])):
             r = subprocess.run([sys.executable, '-B', '-c', PROBA_DOSTEP, os.path.join(GRAF, kod)] + reszta, input=json.dumps([p[1] for p in self.PRZYPADKI]),
@@ -96,6 +105,28 @@ class Dostep(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             for (opis, _, chce), jest in zip(self.PRZYPADKI, json.loads(r.stdout)):
                 self.assertEqual(jest, chce, '%s (%s)' % (opis, kod))
+
+
+PROBA_ZAKAZ = """import sys, json
+sys.dont_write_bytecode = True
+sys.path[:0] = [sys.argv[1] + '/generator', sys.argv[1] + '/reference'] + sys.argv[2:]
+import source_resolution as r
+class C: pass
+def licz(drogi, czlonkowie, zakaz):
+    c = C()
+    c.ways = {w: (refs, {'highway': 'primary'}) for w, refs in drogi.items()}
+    c.nodes = {n: (0, 0) for refs in drogi.values() for n in refs}
+    c.source_incident = {n: {w for w, refs in drogi.items() if n in refs} for n in c.nodes}
+    try:
+        return len(r.interpretations(c, czlonkowie, zakaz)[0])
+    except r.Blocked as e:
+        return e.reason
+prosto = {1: [10, 11], 2: [11, 12]}
+bez_from = [('node', 11, 'via'), ('way', 2, 'to')]
+print(json.dumps([licz(prosto, bez_from, 'no_left_turn'), licz({**prosto, 3: [11, 13]}, bez_from, 'no_left_turn'),
+                  licz({1: [10, 11], 2: [9, 11, 12]}, bez_from, 'no_left_turn'),
+                  licz(prosto, [('way', 1, 'from')] + bez_from, 'no_left_turn'), licz(prosto, bez_from, 'only_straight_on')]))
+"""
 
 
 class _Ctx:

@@ -50,4 +50,5 @@ dowodów regionalnych), prg/prg-lines.geojsonseq.gz (zasób), START-HERE.md i CH
 - `physical_policy.py`: ograniczenie na pas albo w godzinach nie zamyka drogi, gdy każda jego wartość przepuszcza ten pojazd; `maxheight=below_default` bez znaku na drodze publicznej przepuszcza.
 - `lane_policy.py`: buspas nie zamyka ulicy, gdy jest choć jeden pas otwarty dla pojazdu.
 - `access_policy.py`: `oneway=alternating` (ruch wahadłowy) = oba kierunki.
+- `source_resolution.py`: zakaz skrętu bez „from” albo „to” w miejscu, gdzie droga tylko biegnie dalej (dwa odcinki, bez skrzyżowania), jest pomijany z ostrzeżeniem; dotąd zamykał DK86 Murckowską (relacja 9637955).
 Bez zmian: bramy i szlabany bez opisu dostępu, zakazy wjazdu, `oneway=reversible`, `CONDITIONAL_CONFLICT`.

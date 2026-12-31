@@ -221,6 +221,11 @@ def interpretations(comp, mem, value):
         if n not in comp.ways[w][0]:
             raise Blocked('SR-02', 'via not incident on source way (no connector inference)',
                           'source correction binding a connector to this relation')
+    if value.startswith('no_') and not value.endswith('u_turn') and (not fr or not to) and len(incident) == 2 and \
+            all(comp.ways[w][0].count(n) == 1 and n in (comp.ways[w][0][0], comp.ways[w][0][-1]) for w in incident):
+        # OF13 (31.12.2026): two pieces of one road meet here, there is no junction and nothing to turn into. Guessing the missing member
+        # closed the DK86 (Murckowska) in Katowice: relation 9637955 "Na czas przebudowy", no_left_turn without a from.
+        raise Blocked('SR-03', 'incomplete restriction on a plain continuation of a road', 'the missing from/to member')
     cf = fr if fr else incident
     ct = to if to else incident
     if not cf or not ct:
