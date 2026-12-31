@@ -162,7 +162,7 @@ class Dodatek(Wspolne, unittest.TestCase):
         p = [wolny() for _ in range(3)]
         dane = os.path.join(_T, "dodatek")
         os.makedirs(dane)
-        env = dict(os.environ, NT_DATA=dane, NT_RIDES=os.path.join(dane, "jazdy"), NT_INGRESS_PORT=str(p[0]), NT_INGEST_PORT=str(p[1]),
+        env = dict(os.environ, NT_DATA=dane, NT_SHARE=os.path.join(dane, "share"), NT_RIDES=os.path.join(dane, "jazdy"), NT_INGRESS_PORT=str(p[0]), NT_INGEST_PORT=str(p[1]),
                    NT_TLS_PORT=str(p[2]), PYTHONUNBUFFERED="1")
         cls.log = open(os.path.join(_T, "dodatek.log"), "w")
         cls.p = subprocess.Popen([sys.executable, os.path.join(HERE, "..", "nt1100_jazdy", "server.py")], env=env, stdout=cls.log, stderr=cls.log)
