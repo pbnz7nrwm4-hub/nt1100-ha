@@ -19,6 +19,9 @@ KMH={1:100,2:70,3:65,4:60,5:50,6:30,7:30,8:20,9:15,10:5,11:70,12:65,13:60,14:50,
 PAVED={'asphalt','concrete','concrete:plates','concrete:lanes','paved','paving_stones','sett','cobblestone','metal','wood'}
 GRAVEL={'gravel','fine_gravel','compacted','pebblestone'};DIRT={'unpaved','dirt','ground','grass','sand','mud','earth','woodchips','rock','unhewn_cobblestone'}
 RESTR={'no_u_turn','no_left_turn','no_right_turn','no_straight_on','no_entry','no_exit','only_straight_on','only_right_turn','only_left_turn','only_u_turn'}
+SETTS={'paving_stones','sett','cobblestone'}
+# Węzły, które nie są przeszkodą: bez flagi 128, za którą rdzeń liczy odcinek 20 razy drożej. Dostęp (maska) liczy się jak dotąd.
+NOT_AN_OBSTACLE={'toll_booth','entrance','cattle_grid'}
 UNRELATED={'hgv','goods','bus','psv','tourist_bus','hazmat','bicycle','foot','horse','moped','mofa','agricultural','emergency','taxi','motorhome','caravan','trailer'}
 CAP={'schema':'apex-map-d1-runtime-capabilities/1','graph_contracts':[CONTRACT],'features':{k:'SUPPORTED' for k in CAPS+[OVERLAY_CAP]}}
 
@@ -62,6 +65,8 @@ def speed(t,cls,s,direction):
     # OF12 (31.12.2026): brak tagu surface (3) to zwykła droga utwardzona, jak w silniku tras i build_map.py do 7.12; wolna jest tylko polna (klasa 9).
     # Limit 40 km/h dla każdej „nieznanej” zwalniał kawałki autostrad i co drugą ulicę.
     if s in (1,2) or s==3 and cls==9:v=min(v,40)
+    # Kostka (1.01.2027, Adrian po przeglądzie ustawień): bez znaku jak w silniku tras (GraphHopper CarAverageSpeedParser: zła nawierzchnia = 30); ze znakiem liczy się znak.
+    if not m and t.get('surface','').split(':')[0] in SETTS:v=min(v,30)
     return max(5,min(140,round(v)))
 
 def access_effect(v):
@@ -367,7 +372,7 @@ class Compiler:
                     # unless the profile has explicit permission and there is no conditional/physical ambiguity.
                     bst={}
                     for n in sorted({refs[a],refs[b]}&self.barriers.keys()):
-                        bt=self.barriers[n];flags|=128 if 'barrier' in bt else 0
+                        bt=self.barriers[n];flags|=128 if 'barrier' in bt and bt['barrier'] not in NOT_AN_OBSTACLE else 0
                         for bit,prof in PROFILES:
                             state,reason,receipt=barrier_mode(bt,prof,d)
                             bev.append((n,bit,state,reason))

@@ -89,6 +89,14 @@ class Dostep(unittest.TestCase):
         ('zakaz wjazdu', {'highway': 'secondary', 'access': 'no', 'maxwidth:lanes': '2|none', 'lanes': '2', 'oneway': 'yes'}, [0, 0]),
     ]
 
+    def test_kostka_i_wezly_ktore_nie_sa_przeszkoda(self):
+        for kod, reszta in (('code', []), ('durable/code', [os.path.join(GRAF, 'durable')])):
+            r = subprocess.run([sys.executable, '-B', '-c', PROBA_KOSTKA, os.path.join(GRAF, kod)] + reszta, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            predkosci, flagi = json.loads(r.stdout)
+            self.assertEqual(predkosci, [30, 30, 30, 45, 5, 60, 60], kod)   # bez znaku 30, ze znakiem 50 liczy sie znak, strefa zamieszkania dalej 5
+            self.assertEqual(flagi, [[0], [0], [0], [128], [128]], kod)
+
     def test_niepelny_zakaz_skretu_nie_zamyka_drogi_ktora_biegnie_dalej(self):
         # Murckowska w Katowicach (DK86), relacja 9637955 „Na czas przebudowy”: zakaz w lewo bez „from”, a w tym miejscu nie ma skrzyżowania
         for kod, reszta in (('code', []), ('durable/code', [os.path.join(GRAF, 'durable')])):
@@ -126,6 +134,24 @@ bez_from = [('node', 11, 'via'), ('way', 2, 'to')]
 print(json.dumps([licz(prosto, bez_from, 'no_left_turn'), licz({**prosto, 3: [11, 13]}, bez_from, 'no_left_turn'),
                   licz({1: [10, 11], 2: [9, 11, 12]}, bez_from, 'no_left_turn'),
                   licz(prosto, [('way', 1, 'from')] + bez_from, 'no_left_turn'), licz(prosto, bez_from, 'only_straight_on')]))
+"""
+
+
+PROBA_KOSTKA = """import sys, json
+sys.dont_write_bytecode = True
+sys.path[:0] = [sys.argv[1] + '/generator', sys.argv[1] + '/reference'] + sys.argv[2:]
+import osm_graph2 as g
+def v(cls, **t):
+    return g.speed(t, cls, g.surface(t), 'forward')
+nodes = {1: (50000000, 19000000), 2: (50001000, 19000000), 3: (50002000, 19000000)}
+flagi = []
+for tag in ('toll_booth', 'entrance', 'cattle_grid', 'gate', 'lift_gate'):
+    c = g.Compiler(nodes, {7: ([1, 2, 3], {'highway': 'primary'})}, {}, {2: {'barrier': tag, 'access': 'yes'}},
+                   g.Conditions(1798671600, 1798671600 + 86400, 'Europe/Warsaw'))
+    c.build_edges()
+    flagi.append(sorted({e['flags'] & 128 for e in c.edges}))
+print(json.dumps([[v(7, surface='paving_stones'), v(4, surface='sett'), v(5, surface='cobblestone:flattened'), v(4, surface='sett', maxspeed='50'),
+                   v(10, surface='paving_stones'), v(4, surface='asphalt'), v(4)], flagi]))
 """
 
 

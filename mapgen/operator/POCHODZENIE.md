@@ -52,3 +52,8 @@ dowodów regionalnych), prg/prg-lines.geojsonseq.gz (zasób), START-HERE.md i CH
 - `access_policy.py`: `oneway=alternating` (ruch wahadłowy) = oba kierunki.
 - `source_resolution.py`: zakaz skrętu bez „from” albo „to” w miejscu, gdzie droga tylko biegnie dalej (dwa odcinki, bez skrzyżowania), jest pomijany z ostrzeżeniem; dotąd zamykał DK86 Murckowską (relacja 9637955).
 Bez zmian: bramy i szlabany bez opisu dostępu, zakazy wjazdu, `oneway=reversible`, `CONDITIONAL_CONFLICT`.
+
+## Zmiana 1.01.2027 (przegląd ustawień, Adrian „rób”; testy/test_nawierzchnia.py)
+- `osm_graph2.py speed()`: kostka (`paving_stones`, `sett`, `cobblestone`) bez znaku ograniczenia najwyżej 30 km/h, jak w silniku tras; dotąd jak asfalt (ok. 17 000 km).
+- `osm_graph2.py`: węzły `toll_booth`, `entrance`, `cattle_grid` nie dostają flagi przeszkody 128 (rdzeń liczył przy nich odcinek 20 razy drożej; ok. 45 km).
+
